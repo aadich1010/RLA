@@ -2,7 +2,6 @@ import Image from "next/image";
 import { Scale } from "lucide-react";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { TEAM_MEMBERS, type TeamMember } from "@/config/team";
-import { cn } from "@/lib/utils/cn";
 
 function LeadershipCard({ member }: { member: TeamMember }) {
   return (
@@ -16,10 +15,8 @@ function LeadershipCard({ member }: { member: TeamMember }) {
               alt={`${member.name} — ${member.designation}`}
               fill
               sizes="(max-width: 640px) 100vw, (max-width: 1024px) 42vw, 24vw"
-              className={cn(
-                "object-cover transition-transform duration-500 group-hover:scale-[1.03]",
-                member.photoPosition || "object-top"
-              )}
+              style={{ objectPosition: member.photoPosition || "50% 15%" }}
+              className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
             />
           ) : (
             <div className="flex h-full w-full flex-col items-center justify-center bg-midnight text-champagne">
@@ -78,10 +75,8 @@ function PortraitCounselCard({ member }: { member: TeamMember }) {
             alt={`${member.name} — ${member.designation}`}
             fill
             sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-            className={cn(
-              "object-cover transition-transform duration-500 group-hover:scale-[1.03]",
-              member.photoPosition || "object-top"
-            )}
+            style={{ objectPosition: member.photoPosition || "50% 15%" }}
+            className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
           />
         )}
         <div
