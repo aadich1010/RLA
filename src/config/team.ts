@@ -56,7 +56,7 @@ export const TEAM_MEMBERS: TeamMember[] = [
     designation: "Advocate High Court",
     tier: "counsel",
     photo: "/images/team/syed-wasif-naeem-tirmizi.jpg",
-    photoPosition: "object-[50%_14%]",
+    photoPosition: "object-[50%_6%]",
     initials: "WT",
     focusAreas: ["High Court Advocacy", "Constitutional Writs", "Civil Disputes"],
     bio: "Represents clients before the Lahore High Court and subordinate forums in constitutional petitions, appellate proceedings, and complex litigation briefs.",
