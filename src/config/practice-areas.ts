@@ -193,6 +193,118 @@ export const PRACTICE_AREAS: PracticeArea[] = [
     ],
     relatedSlugs: ["corporate-commercial-law", "taxation-customs", "constitutional-writ-petitions"],
   },
+  {
+    slug: "cooperative-housing-societies",
+    title: "Cooperative Housing Societies & Departments",
+    shortTitle: "Cooperative & Housing Societies",
+    iconName: "Home",
+    summary:
+      "Institutional legal counsel and representation for cooperative housing societies, government housing departments, LDA matters, allotments, and society governance.",
+    description:
+      "We serve as dedicated legal advisors and litigation counsel for cooperative housing societies, development authorities, public departments, and plot holders across Lahore and Punjab. Our practice covers the Cooperative Societies Act, bylaws compliance, registrar proceedings, allotment disputes, and departmental representation.",
+    legalScope: [
+      "Legal advisor retainers for cooperative housing societies and government departments",
+      "Proceedings before the Registrar Cooperative Societies, LDA, and housing authorities",
+      "Plot allotment, transfer, cancellation, balloting, and title regularization disputes",
+      "Society bylaws drafting, AGM compliance, and managing committee election matters",
+      "Defense and prosecution of housing scheme litigation before civil courts and High Courts",
+    ],
+    clientRequirements: [
+      "Engaging ongoing legal advisors for a housing society or public department",
+      "Resolving contested plot transfers, cancellations, or encroachment claims",
+      "Navigating Registrar Cooperative Societies inquiries, audits, and statutory notices",
+      "Ensuring regulatory and governance compliance for housing society management",
+    ],
+    relatedSlugs: [
+      "civil-property-litigation",
+      "revenue-matters",
+      "legal-advisory-drafting-vetting",
+    ],
+  },
+  {
+    slug: "revenue-matters",
+    title: "Revenue Matters & Land Administration",
+    shortTitle: "Revenue Matters",
+    iconName: "MapPinned",
+    summary:
+      "Representation before Revenue Courts and Board of Revenue Punjab covering mutations (Intiqal), Jamabandi corrections, partition, and land revenue appeals.",
+    description:
+      "Land revenue proceedings in Punjab involve specialized statutory procedure under the Punjab Land Revenue Act, 1967. We represent landowners, agricultural estates, housing developers, and families before Tehsildars, Assistant Commissioners, Collectors, Commissioners, and the Board of Revenue.",
+    legalScope: [
+      "Contested mutation (Intiqal) proceedings, cancellation, and restoration",
+      "Correction of revenue records (Fard, Jamabandi, Khasra Girdawari, and Aks Shajra)",
+      "Partition of joint agricultural land and official demarcation (Nishandehi) applications",
+      "Appeals, revisions, and reviews before Collector, Commissioner, and Board of Revenue",
+      "Constitutional writ petitions challenging unlawful revenue orders before the High Court",
+    ],
+    clientRequirements: [
+      "Challenging fraudulent or irregular land mutations before revenue forums",
+      "Seeking legal partition or demarcation of jointly held agricultural holdings",
+      "Rectifying clerical or substantive discrepancies in computerized land records (PLRA)",
+      "Pursuing statutory appeals and revisions before the Board of Revenue Punjab",
+    ],
+    relatedSlugs: [
+      "civil-property-litigation",
+      "cooperative-housing-societies",
+      "constitutional-writ-petitions",
+    ],
+  },
+  {
+    slug: "service-matters",
+    title: "Service & Employment Matters",
+    shortTitle: "Service Matters",
+    iconName: "UserCog",
+    summary:
+      "Advocacy before Punjab & Federal Service Tribunals (PST/FST) and High Courts for promotions, seniority, PEEDA inquiries, regularization, and reinstatement.",
+    description:
+      "Public servants, departmental officers, and institutional employees rely on disciplined statutory remedies when career progression or tenure is affected. We represent civil servants and autonomous-body employees in departmental appeals, disciplinary inquiries, service tribunal proceedings, and writ petitions.",
+    legalScope: [
+      "Service appeals before the Punjab Service Tribunal (PST) and Federal Service Tribunal (FST)",
+      "Defense in disciplinary inquiries and show-cause proceedings under PEEDA and E&D Rules",
+      "Seniority, promotion, proforma promotion, and pay-scale fixation challenges",
+      "Reinstatement petitions against wrongful dismissal, compulsory retirement, or transfer",
+      "Pension, gratuity, regularization, and statutory service benefit claims",
+    ],
+    clientRequirements: [
+      "Responding to departmental charge sheets, inquiries, or suspension orders",
+      "Filing timely departmental representations and Service Tribunal appeals",
+      "Securing constitutional relief where statutory service remedies are bypassed",
+      "Protecting seniority lists, promotion eligibility, and post-retirement dues",
+    ],
+    relatedSlugs: [
+      "constitutional-writ-petitions",
+      "regulatory-business-advisory",
+      "legal-advisory-drafting-vetting",
+    ],
+  },
+  {
+    slug: "legal-advisory-drafting-vetting",
+    title: "Legal Advisory, Drafting, Vetting & Revocation",
+    shortTitle: "Drafting, Vetting & Revocation",
+    iconName: "FilePenLine",
+    summary:
+      "Retained legal advisors for departments, housing societies & enterprises — precision drafting, contract vetting, and legal revocation of deeds and powers of attorney.",
+    description:
+      "Sound documentation prevents costly litigation before disputes arise. Our chambers act as retained legal advisors to public departments, cooperative housing societies, corporations, and private clients — providing meticulous legal drafting, contract vetting, formal legal opinions, and lawful revocation or cancellation of legal instruments.",
+    legalScope: [
+      "Retainer-based legal advisory for public departments, housing societies, and businesses",
+      "Drafting of sale deeds, lease agreements, MOUs, society bylaws, and commercial contracts",
+      "Comprehensive legal vetting of tender documents, institutional policies, and agreements",
+      "Lawful revocation and cancellation of General/Special Powers of Attorney, deeds, and allotments",
+      "Issuance of statutory legal notices, formal written opinions, and compliance clearances",
+    ],
+    clientRequirements: [
+      "Engaging experienced legal advisors for routine institutional opinions and vetting",
+      "Revoking a Power of Attorney, gift deed, or authorization with full legal notice",
+      "Having commercial agreements, property deeds, or departmental tenders professionally vetted",
+      "Drafting airtight contracts, settlement deeds, and statutory notices tailored to Pakistani law",
+    ],
+    relatedSlugs: [
+      "cooperative-housing-societies",
+      "corporate-commercial-law",
+      "civil-property-litigation",
+    ],
+  },
 ];
 
 export function getPracticeAreaBySlug(slug: string): PracticeArea | undefined {

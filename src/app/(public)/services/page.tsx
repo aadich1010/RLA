@@ -15,7 +15,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return buildPageMetadata({
     title: "Practice Areas & Legal Services",
     description:
-      "Explore Rehmat Law Associates' legal services in Lahore: corporate & commercial law, constitutional writ petitions, civil & property litigation, criminal defense, family law, taxation & customs, intellectual property, and regulatory advisory.",
+      "Explore Rehmat Law Associates' legal services in Lahore: corporate & commercial law, constitutional writ petitions, civil & property litigation, criminal defense, family law, taxation & customs (FBR), cooperative housing societies, revenue matters, service matters, legal advisory, drafting, vetting, and revocation.",
     path: "/services",
     config,
   });

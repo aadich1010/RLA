@@ -38,7 +38,11 @@ export interface PracticeArea {
     | "Users"
     | "Receipt"
     | "FileCheck2"
-    | "Briefcase";
+    | "Briefcase"
+    | "Home"
+    | "MapPinned"
+    | "UserCog"
+    | "FilePenLine";
   legalScope: string[];
   clientRequirements: string[];
   relatedSlugs: string[];
