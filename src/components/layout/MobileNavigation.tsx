@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, type MouseEvent } from "react";
 import Link from "next/link";
 import { X, ArrowRight, Scale } from "lucide-react";
 import { PUBLIC_NAV_ITEMS } from "@/config/site";
@@ -31,6 +31,26 @@ export function MobileNavigation({
       window.removeEventListener("keydown", handleKey);
     };
   }, [open, onClose]);
+
+  const handleLinkClick = (
+    event: MouseEvent<HTMLAnchorElement>,
+    href: string
+  ) => {
+    if (href.startsWith("/#") && pathname === "/") {
+      const targetId = href.slice(2);
+      const targetElement = document.getElementById(targetId);
+      if (targetElement) {
+        event.preventDefault();
+        onClose();
+        window.requestAnimationFrame(() => {
+          targetElement.scrollIntoView({ behavior: "smooth", block: "start" });
+          window.history.replaceState(null, "", `#${targetId}`);
+        });
+        return;
+      }
+    }
+    onClose();
+  };
 
   if (!open) return null;
 
@@ -67,15 +87,18 @@ export function MobileNavigation({
         <nav className="flex-1 overflow-y-auto px-6 py-6" aria-label="Mobile links">
           <ul className="space-y-1">
             {PUBLIC_NAV_ITEMS.map((item) => {
-              const isActive =
-                item.href === "/"
+              const isHashLink = item.href.startsWith("/#");
+              const isActive = isHashLink
+                ? false
+                : item.href === "/"
                   ? pathname === "/"
-                  : pathname === item.href || pathname.startsWith(`${item.href}/`);
+                  : pathname === item.href ||
+                    pathname.startsWith(`${item.href}/`);
               return (
                 <li key={item.href}>
                   <Link
                     href={item.href}
-                    onClick={onClose}
+                    onClick={(event) => handleLinkClick(event, item.href)}
                     className={cn(
                       "flex items-center justify-between border-b border-white/5 py-3.5 text-sm font-medium tracking-wide transition-colors",
                       isActive

@@ -1,6 +1,12 @@
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, SearchCheck, ShieldCheck } from "lucide-react";
+import {
+  ArrowRight,
+  Briefcase,
+  Scale,
+  SearchCheck,
+  ShieldCheck,
+} from "lucide-react";
 
 export function HeroSection() {
   return (
@@ -92,11 +98,12 @@ export function HeroSection() {
       </div>
 
       {/* 2. REFINED INSTITUTIONAL PILLARS BAR */}
-      <div className="border-t border-white/10 bg-midnight text-ivory">
+      <div className="border-y border-white/10 border-b-champagne/30 bg-midnight text-ivory">
         <div className="container py-5">
           <div className="grid gap-5 sm:grid-cols-3 sm:gap-0 sm:divide-x sm:divide-white/10">
             <div className="sm:pr-7">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-champagne">
+              <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-champagne">
+                <Scale className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 Appellate &amp; Writ Advocacy
               </p>
               <p className="mt-1 text-xs leading-relaxed text-ivory/75 sm:text-[13px]">
@@ -104,7 +111,11 @@ export function HeroSection() {
               </p>
             </div>
             <div className="sm:px-7">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-champagne">
+              <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-champagne">
+                <Briefcase
+                  className="h-3.5 w-3.5 shrink-0"
+                  aria-hidden="true"
+                />
                 Corporate &amp; Commercial
               </p>
               <p className="mt-1 text-xs leading-relaxed text-ivory/75 sm:text-[13px]">
@@ -113,7 +124,10 @@ export function HeroSection() {
             </div>
             <div className="sm:pl-7">
               <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-champagne">
-                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                <ShieldCheck
+                  className="h-3.5 w-3.5 shrink-0"
+                  aria-hidden="true"
+                />
                 Client Discretion
               </p>
               <p className="mt-1 text-xs leading-relaxed text-ivory/75 sm:text-[13px]">

@@ -39,7 +39,7 @@ export function PracticeAreaCard({ area, index }: PracticeAreaCardProps) {
     >
       <div>
         <div className="mb-6 flex items-center justify-between">
-          <div className="flex h-11 w-11 items-center justify-center rounded-sm border border-midnight/10 bg-ivory text-midnight transition-colors duration-300 group-hover:border-champagne group-hover:bg-midnight group-hover:text-champagne">
+          <div className="flex h-11 w-11 items-center justify-center rounded-sm border border-champagne/60 bg-midnight text-champagne shadow-[0_2px_8px_-2px_rgba(10,17,40,0.3)] transition-colors duration-300 group-hover:border-imperial group-hover:bg-navy group-hover:text-imperial">
             <Icon className="h-5 w-5" aria-hidden="true" />
           </div>
           <span className="font-data text-xs font-semibold tracking-widest text-mutedslate/60 transition-colors group-hover:text-champagne">

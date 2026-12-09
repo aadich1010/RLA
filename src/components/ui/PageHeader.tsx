@@ -29,7 +29,7 @@ export function PageHeader({
           sizes="100vw"
           className="object-cover object-center opacity-[0.18]"
         />
-        <div className="absolute inset-0 bg-gradient-to-r from-midnight via-midnight/92 to-navy/80" />
+        <div className="absolute inset-0 bg-gradient-to-r from-midnight via-midnight/90 to-navy/80" />
         <div className="absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-champagne/60 to-transparent" />
       </div>
 

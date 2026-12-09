@@ -77,6 +77,7 @@ export const PUBLIC_NAV_ITEMS = [
   { label: "Practice Areas", href: "/services" },
   { label: "Previous Cases", href: "/cases" },
   { label: "Legal Insights", href: "/videos" },
+  { label: "Videos", href: "/#videos-section" },
   { label: "Case Tracking", href: "/track-case" },
   { label: "Contact", href: "/contact" },
 ] as const;
