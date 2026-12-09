@@ -169,7 +169,7 @@ export function TeamSection() {
   return (
     <section
       id="legal-team"
-      aria-labelledby="legal-team-heading"
+      aria-label="Our Legal Team"
       className="scroll-mt-20 border-y border-midnight/10 bg-white py-20 lg:py-24"
     >
       <div className="container">

@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SectionHeading } from "@/components/ui/SectionHeading";
+import { TeamSection } from "@/components/about/TeamSection";
 import { JsonLd } from "@/components/ui/JsonLd";
 import { getPublicFirmConfig } from "@/lib/data/public";
 import { buildPageMetadata } from "@/lib/seo/metadata";
@@ -109,8 +110,11 @@ export default async function AboutPage() {
         </div>
       </section>
 
+      {/* Our Legal Team */}
+      <TeamSection />
+
       {/* Mission & Vision */}
-      <section className="border-y border-midnight/10 bg-white py-20 lg:py-24">
+      <section className="border-b border-midnight/10 bg-ivory py-20 lg:py-24">
         <div className="container">
           <div className="grid gap-8 md:grid-cols-2">
             <div className="surface-card border-t-2 border-t-champagne p-8 sm:p-10">
@@ -143,7 +147,7 @@ export default async function AboutPage() {
       </section>
 
       {/* Legal Philosophy & Professional Standards */}
-      <section className="bg-ivory py-20 lg:py-24">
+      <section className="bg-white py-20 lg:py-24">
         <div className="container">
           <SectionHeading
             kicker="Legal & Practice Philosophy"
@@ -156,7 +160,7 @@ export default async function AboutPage() {
               const Icon = item.icon;
               return (
                 <div key={item.title} className="surface-card p-7 sm:p-8">
-                  <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-sm border border-champagne/35 bg-ivory text-champagne">
+                  <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-sm border border-champagne/60 bg-midnight text-champagne shadow-[0_2px_8px_-2px_rgba(10,17,40,0.3)]">
                     <Icon className="h-5 w-5" aria-hidden="true" />
                   </div>
                   <h3 className="font-serif text-xl font-medium text-midnight">
