@@ -1,0 +1,250 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { createSupabasePublicClient } from "@/lib/supabase/server";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { trackCaseLookupSchema } from "@/lib/validations";
+import { checkRateLimit, extractClientIp } from "@/lib/utils/rate-limit";
+import { normalizeCaseNumber } from "@/lib/utils/format";
+import { getCourtByCode } from "@/config/courts";
+import { fetchLiveCourtCase, getCourtAdapter } from "@/lib/court-providers";
+import type { CaseTrackApiResponse, TrackedCaseRow } from "@/types";
+
+const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
+
+function isWithinCacheWindow(timestamp: string | null | undefined): boolean {
+  if (!timestamp) return false;
+  const parsed = Date.parse(timestamp);
+  if (Number.isNaN(parsed)) return false;
+  return Date.now() - parsed < TWELVE_HOURS_MS;
+}
+
+function computeCacheValidUntil(timestamp: string | null | undefined): string | null {
+  if (!timestamp) return null;
+  const parsed = Date.parse(timestamp);
+  if (Number.isNaN(parsed)) return null;
+  return new Date(parsed + TWELVE_HOURS_MS).toISOString();
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    // Rate limiting: 25 lookups per 5 minutes per IP
+    const clientIp = extractClientIp(request.headers);
+    const rate = checkRateLimit(`track-case:${clientIp}`, 25, 5 * 60 * 1000);
+
+    if (!rate.allowed) {
+      return NextResponse.json(
+        {
+          error: `Rate limit exceeded. Please wait ${rate.retryAfterSeconds} seconds before trying again.`,
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rate.retryAfterSeconds) },
+        }
+      );
+    }
+
+    // STEP 1 — Input Validation with Zod
+    const body: unknown = await request.json().catch(() => null);
+    const parsed = trackCaseLookupSchema.safeParse(body);
+
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          error: "Please provide a valid court, case number, and 4-digit year.",
+          fieldErrors: parsed.error.flatten().fieldErrors,
+        },
+        { status: 400 }
+      );
+    }
+
+    const courtCode = parsed.data.court;
+    const caseNumber = normalizeCaseNumber(parsed.data.caseNumber);
+    const caseYear = parsed.data.year.trim();
+    const courtDef = getCourtByCode(courtCode);
+    const adapter = getCourtAdapter(courtCode);
+    const officialPortalUrl = adapter.getOfficialPortalUrl();
+
+    // STEP 2 — Supabase Cache Lookup (12-hour cache validity period)
+    const publicClient = createSupabasePublicClient();
+    let existingRecord: TrackedCaseRow | null = null;
+
+    if (publicClient) {
+      const { data, error } = await publicClient
+        .from("tracked_cases")
+        .select("*")
+        .eq("court_code", courtCode)
+        .eq("case_number", caseNumber)
+        .eq("case_year", caseYear)
+        .maybeSingle();
+
+      if (error) {
+        console.error("[API /track-case] Cache lookup error:", error.code);
+      } else {
+        existingRecord = data;
+      }
+    }
+
+    // If a fresh external court-portal cached record exists within 12 hours, return immediately
+    if (
+      existingRecord &&
+      existingRecord.source_type === "court_portal" &&
+      isWithinCacheWindow(existingRecord.last_synced_at)
+    ) {
+      const responseBody: CaseTrackApiResponse = {
+        found: true,
+        source: "cache_fresh",
+        liveVerificationAvailable: true,
+        isManualRecord: false,
+        cacheValidUntil: computeCacheValidUntil(existingRecord.last_synced_at),
+        officialPortalUrl: existingRecord.source_portal_url || officialPortalUrl,
+        notice:
+          "Showing verified court-portal data cached within the last 12 hours.",
+        record: existingRecord,
+      };
+      return NextResponse.json(responseBody, {
+        status: 200,
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
+
+    // STEP 3 — Attempt External Court Lookup (when permitted & enabled)
+    const liveResult = await fetchLiveCourtCase({
+      court: courtCode,
+      caseNumber,
+      year: caseYear,
+    });
+
+    if (liveResult.success && liveResult.data) {
+      const nowIso = new Date().toISOString();
+      const adminClient = createSupabaseAdminClient();
+
+      let savedRecord: TrackedCaseRow | null = null;
+
+      if (adminClient) {
+        const { data: upserted } = await adminClient
+          .from("tracked_cases")
+          .upsert(
+            {
+              court_code: courtCode,
+              court_name: courtDef.name,
+              case_number: caseNumber,
+              case_year: caseYear,
+              case_title: liveResult.data.caseTitle ?? existingRecord?.case_title ?? null,
+              petitioner_vs_respondent:
+                liveResult.data.petitionerVsRespondent ??
+                existingRecord?.petitioner_vs_respondent ??
+                null,
+              next_hearing_date:
+                liveResult.data.nextHearingDate ?? existingRecord?.next_hearing_date ?? null,
+              bench_judge: liveResult.data.benchJudge ?? existingRecord?.bench_judge ?? null,
+              case_status: liveResult.data.caseStatus ?? existingRecord?.case_status ?? null,
+              source_type: "court_portal",
+              source_portal_url: liveResult.officialPortalUrl ?? existingRecord?.source_portal_url ?? null,
+              last_synced_at: nowIso,
+            },
+            { onConflict: "court_code,case_number,case_year" }
+          )
+          .select("*")
+          .single();
+
+        savedRecord = upserted ?? null;
+      }
+
+      const finalRecord: TrackedCaseRow = savedRecord ?? {
+        id: existingRecord?.id ?? "live-ephemeral",
+        court_code: courtCode,
+        court_name: courtDef.name,
+        case_number: caseNumber,
+        case_year: caseYear,
+        case_title: liveResult.data.caseTitle,
+        petitioner_vs_respondent: liveResult.data.petitionerVsRespondent,
+        next_hearing_date: liveResult.data.nextHearingDate,
+        bench_judge: liveResult.data.benchJudge,
+        case_status: liveResult.data.caseStatus,
+        source_type: "court_portal",
+        source_portal_url: liveResult.officialPortalUrl,
+        clerk_notes: existingRecord?.clerk_notes ?? null,
+        last_synced_at: nowIso,
+        updated_by: null,
+        created_at: existingRecord?.created_at ?? nowIso,
+        updated_at: nowIso,
+      };
+
+      const responseBody: CaseTrackApiResponse = {
+        found: true,
+        source: "live_court_portal",
+        liveVerificationAvailable: true,
+        isManualRecord: false,
+        cacheValidUntil: computeCacheValidUntil(nowIso),
+        officialPortalUrl: finalRecord.source_portal_url || officialPortalUrl,
+        notice: `Live record retrieved directly from the official ${courtDef.name} public case management portal.`,
+        record: finalRecord,
+        additionalMatches: liveResult.data.additionalMatches,
+      };
+
+      return NextResponse.json(responseBody, {
+        status: 200,
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
+
+    // STEP 4 — Fallback to Clerk-Maintained or Last Cached Supabase Record
+    if (existingRecord) {
+      const isManual = existingRecord.source_type === "manual";
+      const responseBody: CaseTrackApiResponse = {
+        found: true,
+        source: isManual ? "manual_fallback" : "stale_cache_fallback",
+        liveVerificationAvailable: false,
+        isManualRecord: isManual,
+        cacheValidUntil: null,
+        officialPortalUrl: existingRecord.source_portal_url || officialPortalUrl,
+        notice: isManual
+          ? "Live automated verification is unavailable for this forum. Displaying the latest clerk-maintained case record verified internally by Rehmat Law Associates."
+          : "Live court portal refresh is currently unavailable. Displaying the most recently synchronized record from our database.",
+        record: existingRecord,
+      };
+
+      return NextResponse.json(responseBody, {
+        status: 200,
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
+
+    // No matching record found — provide court-specific helpful guidance + official portal link
+    let notFoundNotice =
+      "No matching case record was found for the specified court, case number, and year.";
+
+    if (courtCode === "LHC") {
+      notFoundNotice =
+        "No matching case was returned by the Lahore High Court public portal or our chambers registry for that case number and year. Double-check the exact numeric case number and institution year (for example, Case Number 12470 with Year 2021, or 12470/21).";
+    } else if (courtCode === "SCP") {
+      notFoundNotice =
+        "No clerk-maintained record was found in our tracker for this Supreme Court case. Because the Supreme Court of Pakistan portal uses automated access restrictions, you may verify directly on the official Supreme Court portal below or contact our chambers clerk.";
+    } else if (courtCode === "DSC_LHR") {
+      notFoundNotice =
+        "No clerk-maintained record was found in our tracker for this District & Sessions Court case. Because the Punjab District Judiciary portal requires human CAPTCHA verification, you may verify directly on the official portal below or contact our chambers clerk.";
+    }
+
+    const notFoundBody: CaseTrackApiResponse = {
+      found: false,
+      source: "not_found",
+      liveVerificationAvailable: false,
+      isManualRecord: false,
+      cacheValidUntil: null,
+      officialPortalUrl,
+      notice: notFoundNotice,
+      record: null,
+    };
+
+    return NextResponse.json(notFoundBody, {
+      status: 200,
+      headers: { "Cache-Control": "no-store" },
+    });
+  } catch {
+    return NextResponse.json(
+      {
+        error: "Unable to complete case lookup at this moment. Please try again shortly.",
+      },
+      { status: 500 }
+    );
+  }
+}

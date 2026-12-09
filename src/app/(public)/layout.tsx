@@ -1,0 +1,35 @@
+import type { ReactNode } from "react";
+import { Navbar } from "@/components/layout/Navbar";
+import { Footer } from "@/components/layout/Footer";
+import { WhatsAppButton } from "@/components/layout/WhatsAppButton";
+import { JsonLd } from "@/components/ui/JsonLd";
+import { getPublicFirmConfig } from "@/lib/data/public";
+import {
+  buildLegalServiceJsonLd,
+  buildOrganizationJsonLd,
+  buildWebSiteJsonLd,
+} from "@/lib/seo/json-ld";
+
+export default async function PublicLayout({
+  children,
+}: {
+  children: ReactNode;
+}) {
+  const firmConfig = await getPublicFirmConfig();
+
+  return (
+    <div className="flex min-h-screen flex-col bg-ivory">
+      <JsonLd data={buildOrganizationJsonLd(firmConfig)} />
+      <JsonLd data={buildLegalServiceJsonLd(firmConfig)} />
+      <JsonLd data={buildWebSiteJsonLd(firmConfig)} />
+
+      <Navbar firmName={firmConfig.firmName} />
+      <main className="flex-1">{children}</main>
+      <Footer config={firmConfig} />
+      <WhatsAppButton
+        whatsappNumber={firmConfig.whatsappNumber}
+        firmName={firmConfig.firmName}
+      />
+    </div>
+  );
+}

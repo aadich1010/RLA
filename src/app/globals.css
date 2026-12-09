@@ -1,0 +1,100 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 45 33% 97%; /* Ivory #FAF9F6 */
+    --foreground: 226 60% 10%; /* Midnight Navy #0A1128 */
+    --border: 215 16% 87%;
+    --input: 215 16% 84%;
+    --ring: 39 48% 56%; /* Champagne Gold #C5A059 */
+  }
+
+  html {
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    background-color: #faf9f6;
+    color: #0a1128;
+    font-feature-settings: "kern" 1, "liga" 1;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-playfair), Georgia, serif;
+    letter-spacing: -0.015em;
+  }
+
+  ::selection {
+    background-color: rgba(197, 160, 89, 0.25);
+    color: #0a1128;
+  }
+}
+
+@layer components {
+  .editorial-kicker {
+    @apply inline-flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.22em] text-champagne;
+  }
+
+  .editorial-kicker::before {
+    content: "";
+    @apply inline-block h-px w-8 bg-champagne;
+  }
+
+  .editorial-divider {
+    @apply h-px w-full bg-gradient-to-r from-transparent via-champagne/40 to-transparent;
+  }
+
+  .btn-gold {
+    @apply inline-flex items-center justify-center gap-2 rounded-sm bg-champagne px-6 py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-midnight transition-colors duration-200 hover:bg-imperial focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne focus-visible:ring-offset-2 focus-visible:ring-offset-midnight disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .btn-navy {
+    @apply inline-flex items-center justify-center gap-2 rounded-sm bg-midnight px-6 py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-ivory transition-colors duration-200 hover:bg-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .btn-outline-light {
+    @apply inline-flex items-center justify-center gap-2 rounded-sm border border-ivory/35 bg-transparent px-6 py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-ivory transition-colors duration-200 hover:border-champagne hover:bg-champagne/10 hover:text-champagne focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne focus-visible:ring-offset-2 focus-visible:ring-offset-midnight disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .btn-outline-navy {
+    @apply inline-flex items-center justify-center gap-2 rounded-sm border border-midnight/25 bg-transparent px-6 py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-midnight transition-colors duration-200 hover:border-champagne hover:bg-midnight hover:text-ivory focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .surface-card {
+    @apply rounded-sm border border-midnight/10 bg-white shadow-editorial transition-all duration-300;
+  }
+
+  .surface-card-dark {
+    @apply rounded-sm border border-white/10 bg-slatecard/90 shadow-editorial transition-all duration-300;
+  }
+
+  .form-input {
+    @apply block w-full rounded-sm border border-midnight/15 bg-white px-4 py-3 text-sm text-midnight placeholder:text-mutedslate/70 transition-colors focus:border-champagne focus:outline-none focus:ring-2 focus:ring-champagne/25 disabled:cursor-not-allowed disabled:bg-muted;
+  }
+
+  .form-label {
+    @apply mb-1.5 block text-xs font-semibold uppercase tracking-[0.12em] text-midnight/85;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

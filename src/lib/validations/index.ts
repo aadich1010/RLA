@@ -1,0 +1,236 @@
+import { z } from "zod";
+import { extractYouTubeId } from "@/lib/youtube";
+
+const optionalTrimmedString = (maxLength: number) =>
+  z
+    .string()
+    .trim()
+    .max(maxLength)
+    .optional()
+    .or(z.literal(""))
+    .transform((val) => (val && val.trim().length > 0 ? val.trim() : null));
+
+const optionalUrlString = z
+  .string()
+  .trim()
+  .max(500)
+  .optional()
+  .or(z.literal(""))
+  .refine(
+    (val) => {
+      if (!val || val.trim() === "") return true;
+      try {
+        const parsed = new URL(val.trim());
+        return parsed.protocol === "https:" || parsed.protocol === "http:";
+      } catch {
+        return false;
+      }
+    },
+    { message: "Please provide a valid http:// or https:// URL." }
+  );
+
+// ----------------------------------------------------------------------------
+// 1. PUBLIC CONSULTATION INQUIRY SCHEMA (Includes honeypot spam field)
+// ----------------------------------------------------------------------------
+export const inquiryFormSchema = z.object({
+  fullName: z
+    .string()
+    .trim()
+    .min(2, "Please enter your full name (at least 2 characters).")
+    .max(160, "Name must not exceed 160 characters."),
+  phone: z
+    .string()
+    .trim()
+    .min(7, "Please enter a valid contact phone number.")
+    .max(40, "Phone number is too long.")
+    .regex(/^[+\d\s()-]{7,40}$/, "Phone number contains invalid characters."),
+  email: z
+    .string()
+    .trim()
+    .max(254, "Email address is too long.")
+    .email("Please enter a valid email address.")
+    .optional()
+    .or(z.literal("")),
+  practiceArea: z
+    .string()
+    .trim()
+    .max(120, "Practice area selection is invalid.")
+    .optional()
+    .or(z.literal("")),
+  message: z
+    .string()
+    .trim()
+    .min(10, "Please briefly describe your legal matter (at least 10 characters).")
+    .max(5000, "Message must not exceed 5,000 characters."),
+  // Honeypot field — real users leave this blank
+  website: z.string().max(200).optional().or(z.literal("")),
+});
+
+export type InquiryFormInput = z.infer<typeof inquiryFormSchema>;
+
+export const inquiryStatusUpdateSchema = z.object({
+  id: z.string().uuid("Invalid inquiry identifier."),
+  status: z.enum(["pending", "contacted", "closed"]),
+  internalNotes: z.string().trim().max(3000).optional().or(z.literal("")),
+});
+
+// ----------------------------------------------------------------------------
+// 2. COURT CASE TRACKER LOOKUP SCHEMA (POST /api/track-case)
+// ----------------------------------------------------------------------------
+const currentMaxYear = new Date().getFullYear() + 1;
+
+export const trackCaseLookupSchema = z.object({
+  court: z.enum(["LHC", "SCP", "DSC_LHR"], {
+    errorMap: () => ({
+      message: "Please select a supported court (LHC, SCP, or DSC_LHR).",
+    }),
+  }),
+  caseNumber: z
+    .string()
+    .trim()
+    .min(1, "Please enter a valid case number.")
+    .max(60, "Case number must not exceed 60 characters.")
+    .regex(
+      /^[A-Za-z0-9\s/.-]+$/,
+      "Case number may only contain letters, digits, hyphens, slashes, and dots."
+    ),
+  year: z
+    .string()
+    .trim()
+    .regex(/^\d{4}$/, "Case year must be a 4-digit year (e.g., 2026).")
+    .refine((val) => {
+      const num = Number(val);
+      return num >= 1947 && num <= currentMaxYear;
+    }, `Case year must be between 1947 and ${currentMaxYear}.`),
+});
+
+export type TrackCaseLookupInput = z.infer<typeof trackCaseLookupSchema>;
+
+// ----------------------------------------------------------------------------
+// 3. ADMIN TRACKED CASE CRUD SCHEMA
+// ----------------------------------------------------------------------------
+export const trackedCaseAdminSchema = z.object({
+  id: z.string().uuid().optional(),
+  courtCode: z.enum(["LHC", "SCP", "DSC_LHR"]),
+  caseNumber: z
+    .string()
+    .trim()
+    .min(1, "Case number is required.")
+    .max(80)
+    .regex(/^[A-Za-z0-9\s/.-]+$/, "Invalid characters in case number."),
+  caseYear: z
+    .string()
+    .trim()
+    .regex(/^\d{4}$/, "Year must be a 4-digit number."),
+  caseTitle: optionalTrimmedString(300),
+  petitionerVsRespondent: optionalTrimmedString(300),
+  nextHearingDate: optionalTrimmedString(100),
+  benchJudge: optionalTrimmedString(200),
+  caseStatus: optionalTrimmedString(200),
+  sourcePortalUrl: optionalUrlString,
+  clerkNotes: optionalTrimmedString(2000),
+});
+
+export type TrackedCaseAdminInput = z.input<typeof trackedCaseAdminSchema>;
+
+// ----------------------------------------------------------------------------
+// 4. ADMIN PAST CASES CMS SCHEMA
+// ----------------------------------------------------------------------------
+export const pastCaseSchema = z.object({
+  id: z.string().uuid().optional(),
+  caseTitle: z
+    .string()
+    .trim()
+    .min(3, "Case title must be at least 3 characters.")
+    .max(300, "Case title cannot exceed 300 characters."),
+  caseNumber: optionalTrimmedString(120),
+  year: z
+    .string()
+    .trim()
+    .optional()
+    .or(z.literal(""))
+    .refine((val) => !val || /^\d{4}$/.test(val), {
+      message: "Year must be a 4-digit year (e.g., 2025).",
+    })
+    .transform((val) => (val && val.trim().length > 0 ? val.trim() : null)),
+  courtName: optionalTrimmedString(160),
+  category: optionalTrimmedString(120),
+  summary: optionalTrimmedString(4000),
+  outcome: optionalTrimmedString(500),
+  isPublished: z.boolean().default(true),
+});
+
+export type PastCaseInput = z.input<typeof pastCaseSchema>;
+
+// ----------------------------------------------------------------------------
+// 5. ADMIN LEGAL VIDEOS CMS SCHEMA
+// ----------------------------------------------------------------------------
+export const legalVideoSchema = z.object({
+  id: z.string().uuid().optional(),
+  title: z
+    .string()
+    .trim()
+    .min(3, "Video title must be at least 3 characters.")
+    .max(240, "Video title cannot exceed 240 characters."),
+  youtubeUrl: z
+    .string()
+    .trim()
+    .min(10, "Please enter a valid YouTube URL.")
+    .max(500)
+    .refine((val) => extractYouTubeId(val) !== null, {
+      message:
+        "Please enter a valid YouTube URL (watch?v=, youtu.be/, embed/, shorts/, or youtube-nocookie.com).",
+    }),
+  category: optionalTrimmedString(120),
+  description: optionalTrimmedString(3000),
+  isPublished: z.boolean().default(true),
+});
+
+export type LegalVideoInput = z.input<typeof legalVideoSchema>;
+
+// ----------------------------------------------------------------------------
+// 6. ADMIN SITE SETTINGS SCHEMA
+// ----------------------------------------------------------------------------
+export const siteSettingsSchema = z.object({
+  firmName: z.string().trim().min(2, "Firm name is required.").max(140),
+  tagline: z.string().trim().min(5, "Tagline is required.").max(260),
+  phone: z.string().trim().max(40).optional().or(z.literal("")),
+  whatsappNumber: z
+    .string()
+    .trim()
+    .max(30)
+    .optional()
+    .or(z.literal(""))
+    .refine((val) => !val || /^[\d+\s()-]{10,30}$/.test(val), {
+      message: "Enter a valid WhatsApp number with country code (e.g., 923001234567).",
+    }),
+  email: z
+    .string()
+    .trim()
+    .max(254)
+    .email("Please enter a valid email address.")
+    .optional()
+    .or(z.literal("")),
+  officeAddress: z.string().trim().min(5, "Office address is required.").max(400),
+  officeHours: z.string().trim().min(3, "Office hours are required.").max(160),
+  googleMapsEmbedUrl: optionalUrlString,
+  linkedinUrl: optionalUrlString,
+  facebookUrl: optionalUrlString,
+  xUrl: optionalUrlString,
+  youtubeChannelUrl: optionalUrlString,
+  seoDefaultTitle: z.string().trim().min(5).max(160),
+  seoDefaultDescription: z.string().trim().min(20).max(320),
+  verificationNotice: z.string().trim().max(400).optional().or(z.literal("")),
+});
+
+export type SiteSettingsInput = z.infer<typeof siteSettingsSchema>;
+
+// ----------------------------------------------------------------------------
+// 7. ADMIN LOGIN SCHEMA
+// ----------------------------------------------------------------------------
+export const adminLoginSchema = z.object({
+  email: z.string().trim().email("Please enter a valid administrator email address."),
+  password: z.string().min(6, "Password must be at least 6 characters."),
+});
+
+export type AdminLoginInput = z.infer<typeof adminLoginSchema>;
