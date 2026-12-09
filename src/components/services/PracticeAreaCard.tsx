@@ -4,10 +4,14 @@ import {
   Briefcase,
   Building2,
   FileCheck2,
+  FilePenLine,
+  Home,
   Landmark,
+  MapPinned,
   Receipt,
   Scale,
   Shield,
+  UserCog,
   Users,
 } from "lucide-react";
 import type { PracticeArea } from "@/types";
@@ -21,6 +25,10 @@ const ICON_MAP = {
   Receipt,
   FileCheck2,
   Briefcase,
+  Home,
+  MapPinned,
+  UserCog,
+  FilePenLine,
 } as const;
 
 interface PracticeAreaCardProps {

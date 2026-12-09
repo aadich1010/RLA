@@ -112,7 +112,7 @@ export function Footer({ config }: FooterProps) {
               Practice Areas
             </h3>
             <ul className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
-              {PRACTICE_AREAS.map((area) => (
+              {PRACTICE_AREAS.slice(0, 8).map((area) => (
                 <li key={area.slug}>
                   <Link
                     href={`/services#${area.slug}`}

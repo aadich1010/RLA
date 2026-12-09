@@ -6,13 +6,17 @@ import {
   Briefcase,
   Building2,
   FileCheck2,
+  FilePenLine,
   Gavel,
+  Home,
   Landmark,
+  MapPinned,
   Receipt,
   Scale,
   SearchCheck,
   Shield,
   ShieldCheck,
+  UserCog,
   Users,
 } from "lucide-react";
 import { HeroSection } from "@/components/home/HeroSection";
@@ -53,6 +57,10 @@ const PRACTICE_ICON_MAP = {
   Receipt,
   FileCheck2,
   Briefcase,
+  Home,
+  MapPinned,
+  UserCog,
+  FilePenLine,
 } as const;
 
 export default async function HomePage() {
@@ -193,7 +201,7 @@ export default async function HomePage() {
             <div>
               <p className="editorial-kicker mb-2">Practice Areas</p>
               <h2 className="font-serif text-xl font-medium tracking-tight text-midnight sm:text-2xl">
-                Core Legal Services Across Eight Domains
+                Core Legal Services &amp; Practice Domains
               </h2>
             </div>
             <Link
