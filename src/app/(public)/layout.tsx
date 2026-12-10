@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
-import { WhatsAppButton } from "@/components/layout/WhatsAppButton";
 import { JsonLd } from "@/components/ui/JsonLd";
 import { getPublicFirmConfig } from "@/lib/data/public";
 import {
@@ -26,10 +25,6 @@ export default async function PublicLayout({
       <Navbar firmName={firmConfig.firmName} />
       <main className="flex-1">{children}</main>
       <Footer config={firmConfig} />
-      <WhatsAppButton
-        whatsappNumber={firmConfig.whatsappNumber}
-        firmName={firmConfig.firmName}
-      />
     </div>
   );
 }

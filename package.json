@@ -8,7 +8,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint src",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "create-superadmin": "node scripts/create-superadmin.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

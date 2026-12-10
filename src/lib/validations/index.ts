@@ -226,10 +226,37 @@ export const siteSettingsSchema = z.object({
 export type SiteSettingsInput = z.infer<typeof siteSettingsSchema>;
 
 // ----------------------------------------------------------------------------
-// 7. ADMIN LOGIN SCHEMA
+// 7. ADMIN LOGIN SCHEMA (Supports administrator email or bare username)
 // ----------------------------------------------------------------------------
+export const DEFAULT_ADMIN_EMAIL_DOMAIN = "rehmatlaw.pk";
+
+export function resolveAdminLoginEmail(identifier: string): string {
+  const trimmed = identifier.trim().toLowerCase();
+  if (!trimmed) return "";
+  return trimmed.includes("@")
+    ? trimmed
+    : `${trimmed}@${DEFAULT_ADMIN_EMAIL_DOMAIN}`;
+}
+
 export const adminLoginSchema = z.object({
-  email: z.string().trim().email("Please enter a valid administrator email address."),
+  email: z
+    .string()
+    .trim()
+    .min(3, "Please enter your administrator username or email address.")
+    .max(254, "Administrator identifier is too long.")
+    .refine(
+      (val) => {
+        const lower = val.toLowerCase();
+        if (lower.includes("@")) {
+          return z.string().email().safeParse(lower).success;
+        }
+        return /^[a-z0-9._-]{3,64}$/.test(lower);
+      },
+      {
+        message:
+          "Enter a valid administrator username (e.g., superadmin) or email address.",
+      }
+    ),
   password: z.string().min(6, "Password must be at least 6 characters."),
 });
 

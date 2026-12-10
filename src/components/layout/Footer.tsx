@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Scale, Phone, Mail, MapPin, Clock, Lock } from "lucide-react";
+import { Scale, Phone, Mail, MapPin, Clock } from "lucide-react";
 import { PUBLIC_NAV_ITEMS } from "@/config/site";
 import { PRACTICE_AREAS } from "@/config/practice-areas";
 import { buildTelUrl } from "@/lib/utils/format";
@@ -186,13 +186,6 @@ export function Footer({ config }: FooterProps) {
             <div className="flex items-center gap-5">
               <Link href="/contact" className="hover:text-champagne">
                 Request Consultation
-              </Link>
-              <Link
-                href="/admin/login"
-                className="inline-flex items-center gap-1.5 text-ivory/45 transition-colors hover:text-champagne"
-              >
-                <Lock className="h-3 w-3" />
-                Counsel Portal
               </Link>
             </div>
           </div>

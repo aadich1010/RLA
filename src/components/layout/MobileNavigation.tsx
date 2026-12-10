@@ -2,7 +2,7 @@
 
 import { useEffect, type MouseEvent } from "react";
 import Link from "next/link";
-import { X, ArrowRight, Scale } from "lucide-react";
+import { X, ArrowRight, Scale, Lock } from "lucide-react";
 import { PUBLIC_NAV_ITEMS } from "@/config/site";
 import { cn } from "@/lib/utils/cn";
 
@@ -114,6 +114,18 @@ export function MobileNavigation({
                 </li>
               );
             })}
+            <li>
+              <Link
+                href="/admin/login"
+                onClick={onClose}
+                className="flex items-center justify-between border-b border-white/5 py-3.5 text-sm font-medium tracking-wide text-ivory/85 transition-colors hover:text-champagne"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Lock className="h-3.5 w-3.5 text-champagne" aria-hidden="true" />
+                  Counsel Portal
+                </span>
+              </Link>
+            </li>
           </ul>
         </nav>
 

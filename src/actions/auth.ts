@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { adminLoginSchema } from "@/lib/validations";
+import { adminLoginSchema, resolveAdminLoginEmail } from "@/lib/validations";
 import { sanitizeAdminRedirect } from "@/lib/auth/admin";
 import type { ActionResult } from "@/types";
 
@@ -20,7 +20,7 @@ export async function adminLoginAction(input: {
   if (!parsed.success) {
     return {
       success: false,
-      error: "Please enter a valid email address and password.",
+      error: "Please enter a valid administrator username/email and password.",
       fieldErrors: parsed.error.flatten().fieldErrors,
     };
   }
@@ -34,15 +34,17 @@ export async function adminLoginAction(input: {
     };
   }
 
+  const resolvedEmail = resolveAdminLoginEmail(parsed.data.email);
+
   const { data: authData, error: signInError } = await supabase.auth.signInWithPassword({
-    email: parsed.data.email,
+    email: resolvedEmail,
     password: parsed.data.password,
   });
 
   if (signInError || !authData.user) {
     return {
       success: false,
-      error: "Invalid administrator email or password.",
+      error: "Invalid administrator username/email or password.",
     };
   }
 
