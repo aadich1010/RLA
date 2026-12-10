@@ -200,14 +200,24 @@ export async function lookupAndTrackCourtCaseAction(input: {
     }
 
     // 3) Clear, honest court-specific explanation
+    const runningOnVercel = Boolean(process.env.VERCEL);
     let message = `No matching case was found on ${courtDef.name} for ${caseNumber}/${caseYear}.`;
     if (input.courtCode === "LHC") {
-      message =
-        live.reason === "timeout" || live.reason === "http_error"
-          ? `Lahore High Court portal did not respond in time (${live.reason}). Please retry or verify directly on the official LHC portal.`
-          : `No matching case was returned by Lahore High Court (Last Hearing Status, Regular & Urgent Cause Lists across Lahore, Rawalpindi, Multan, and Bahawalpur benches) for ${caseNumber}/${caseYear}.`;
+      if (live.reason === "timeout" || live.reason === "http_error" || live.reason === "captcha_or_blocked") {
+        message = runningOnVercel
+          ? `Lahore High Court (data.lhc.gov.pk) geo-blocks overseas cloud servers (including Vercel). Run start-local.bat on your Pakistan office PC and open http://localhost:3000/admin/tracker to fetch live directly into this shared Supabase database — or open the official LHC portal below and add manually.`
+          : `Lahore High Court portal did not respond in time (${live.reason}). Please retry or verify directly on the official LHC portal.`;
+      } else {
+        message = `No matching case was returned by Lahore High Court (Last Hearing Status, Regular & Urgent Cause Lists across Lahore, Rawalpindi, Multan, and Bahawalpur benches) for ${caseNumber}/${caseYear}.`;
+      }
     } else if (input.courtCode === "SCP") {
-      message = `Case ${caseNumber}/${caseYear} is not listed on the current active Supreme Court of Pakistan cause list. For older or unfixed Supreme Court cases, check the official reCAPTCHA-protected portal or add a clerk-maintained record below.`;
+      if (live.reason === "captcha_or_blocked" || live.reason === "timeout" || live.reason === "http_error") {
+        message = runningOnVercel
+          ? `Supreme Court of Pakistan (scp.gov.pk) blocks overseas cloud datacenter IPs (Cloudflare 403 on Vercel). Run start-local.bat on your Pakistan office PC (http://localhost:3000/admin/tracker) to fetch active SCP cause-list cases live into this shared Supabase database — or verify on the official portal below.`
+          : `Supreme Court of Pakistan portal could not be reached (${live.reason}). Verify directly on the official portal below or add a clerk-maintained record.`;
+      } else {
+        message = `Case ${caseNumber}/${caseYear} is not listed on the current active Supreme Court of Pakistan cause list. For older or unfixed Supreme Court cases, check the official reCAPTCHA-protected portal or add a clerk-maintained record below.`;
+      }
     } else if (input.courtCode === "DSC_LHR") {
       message = `District & Sessions Courts Lahore (dsj.punjab.gov.pk) requires human CAPTCHA verification and does not permit automated scraping. Verify directly on the official portal and save as a clerk-maintained record.`;
     }
