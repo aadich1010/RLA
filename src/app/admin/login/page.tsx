@@ -27,7 +27,7 @@ export default async function AdminLoginPage({
   const params = await searchParams;
 
   return (
-    <main className="flex h-[100dvh] flex-col justify-between overflow-y-auto bg-midnight px-4 py-3 text-ivory sm:px-6 sm:py-4">
+    <main className="flex h-[100dvh] flex-col justify-between overflow-y-auto bg-midnight px-4 py-2.5 text-ivory sm:px-6 sm:py-3">
       <div className="mx-auto w-full max-w-md shrink-0">
         <Link
           href="/"
@@ -38,28 +38,28 @@ export default async function AdminLoginPage({
         </Link>
       </div>
 
-      <div className="mx-auto my-auto w-full max-w-md py-2">
-        <div className="mb-3.5 text-center">
-          <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-sm border border-champagne/50 bg-navy text-champagne">
-            <Scale className="h-5 w-5" />
+      <div className="mx-auto my-auto w-full max-w-md py-1">
+        <div className="mb-2.5 text-center">
+          <div className="mx-auto mb-1.5 flex h-9 w-9 items-center justify-center rounded-sm border border-champagne/50 bg-navy text-champagne">
+            <Scale className="h-4 w-4" />
           </div>
-          <p className="editorial-kicker mb-1 justify-center text-[10px]">
+          <p className="editorial-kicker mb-0.5 justify-center text-[10px]">
             Restricted Access
           </p>
           <h1 className="font-serif text-2xl font-medium leading-tight text-ivory">
             Rehmat Law Associates
           </h1>
-          <p className="mt-1 text-xs text-ivory/65">
+          <p className="mt-0.5 text-xs text-ivory/65">
             Chambers CMS &amp; Case Management Portal
           </p>
         </div>
 
-        <div className="rounded-sm border border-champagne/25 bg-white p-5 text-midnight shadow-editorial-lg sm:p-6">
+        <div className="rounded-sm border border-champagne/25 bg-white p-4 text-midnight shadow-editorial-lg sm:p-5">
           <AdminLoginForm
             redirectTo={params.redirectTo}
             initialError={params.error}
           />
-          <div className="mt-3.5 flex items-start gap-2 border-t border-midnight/10 pt-3 text-[11px] leading-snug text-mutedslate">
+          <div className="mt-3 flex items-start gap-2 border-t border-midnight/10 pt-2.5 text-[10.5px] leading-snug text-mutedslate">
             <Shield className="mt-0.5 h-3.5 w-3.5 shrink-0 text-champagne" />
             <p>
               Protected by Supabase Authentication and strict server-side

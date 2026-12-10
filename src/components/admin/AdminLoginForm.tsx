@@ -60,11 +60,11 @@ export function AdminLoginForm({
   }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-3.5">
+    <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-3">
       {serverError && (
         <div
           role="alert"
-          className="flex items-start gap-2 rounded-sm border border-red-900/25 bg-red-50 p-2.5 text-[11px] leading-snug text-red-900"
+          className="flex items-start gap-2 rounded-sm border border-red-900/25 bg-red-50 p-2 text-[11px] leading-snug text-red-900"
         >
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>{serverError}</span>
@@ -79,8 +79,8 @@ export function AdminLoginForm({
           id="admin-email"
           type="text"
           autoComplete="username"
-          placeholder="superadmin or counsel@rehmatlaw.pk"
-          className="form-input py-2.5"
+          placeholder="Superadmin or counsel@rehmatlaw.pk"
+          className="form-input py-2"
           aria-invalid={Boolean(errors.email)}
           {...register("email")}
         />
@@ -98,7 +98,7 @@ export function AdminLoginForm({
           type="password"
           autoComplete="current-password"
           placeholder="Enter administrator password"
-          className="form-input py-2.5"
+          className="form-input py-2"
           aria-invalid={Boolean(errors.password)}
           {...register("password")}
         />
