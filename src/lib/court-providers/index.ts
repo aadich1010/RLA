@@ -11,20 +11,21 @@ import { isSafeHttpUrl, sanitizePlainText } from "@/lib/utils/sanitize";
  * Verified Public Portal Status:
  * 1. Lahore High Court (LHC):
  *    - Official Public Portal: https://data.lhc.gov.pk/case_management/last_hearing_status
- *    - Verified Public HTML Lookup Endpoint (no CAPTCHA, no login):
- *      https://data.lhc.gov.pk/dynamic/case_status_result.php
+ *    - Verified Zero-CAPTCHA Public HTML Endpoints:
+ *      • Last Hearing Status:  https://data.lhc.gov.pk/dynamic/case_status_result.php
+ *      • Regular Cause List:   https://data.lhc.gov.pk/dynamic/cause_list_regular_result.php
+ *      • Urgent Cause List:    https://data.lhc.gov.pk/dynamic/cause_list_urgent2_result.php
  * 2. Supreme Court of Pakistan (SCP):
- *    - Official Public Portal: https://www.supremecourt.gov.pk/online-case-search/
- *    - Protected by WAF/403 anti-bot controls — automated scraping is NOT
- *      performed. Returns clerk-maintained Supabase records + official link.
+ *    - Official Online Case Portal: https://scp.gov.pk/OnlineCaseInformation (reCAPTCHA-protected for archive search)
+ *    - Verified Public Active Cause List: https://scp.gov.pk/CauseListSearch
+ *      (Publicly serves active Supreme Court cause lists in #MainContent_hfJsonData on GET — no CAPTCHA bypass.)
  * 3. District & Sessions Courts Lahore (DSC_LHR):
  *    - Official Public Portal: https://dsj.punjab.gov.pk/
- *    - Protected by CAPTCHA — automated scraping is NOT performed. Returns
- *      clerk-maintained Supabase records + official link.
+ *    - Protected by human CAPTCHA on search & cause-list forms — automated scraping
+ *      is NOT performed. Returns clerk-maintained Supabase records + official link.
  *
- * All external lookups respect an 8-second timeout, validate HTML responses,
- * abort immediately if CAPTCHA/anti-bot signals appear, and remain overridable
- * via server-only environment variables.
+ * All external lookups respect a strict timeout, validate responses, abort if
+ * blocked, and remain overridable via server-only environment variables.
  */
 
 export interface CourtLookupRequest {
@@ -60,17 +61,23 @@ export interface CourtAdapterResult {
 
 const DEFAULT_VERIFIED_PORTAL_URLS: Record<CourtCode, string> = {
   LHC: "https://data.lhc.gov.pk/case_management/last_hearing_status",
-  SCP: "https://www.supremecourt.gov.pk/online-case-search/",
+  SCP: "https://scp.gov.pk/OnlineCaseInformation",
   DSC_LHR: "https://dsj.punjab.gov.pk/",
 };
 
 const DEFAULT_VERIFIED_LOOKUP_ENDPOINTS: Record<CourtCode, string | null> = {
   // Verified publicly accessible, zero-CAPTCHA LHC Case Management HTML endpoint
   LHC: "https://data.lhc.gov.pk/dynamic/case_status_result.php",
-  // SCP (WAF-protected) and DSJ Lahore (CAPTCHA-protected) are never scraped automatically
-  SCP: null,
+  // Verified public SCP Cause List page serving active benches JSON on GET
+  SCP: "https://scp.gov.pk/CauseListSearch",
+  // DSJ Lahore is CAPTCHA-protected and never scraped automatically
   DSC_LHR: null,
 };
+
+const LHC_REGULAR_CAUSE_LIST_ENDPOINT =
+  "https://data.lhc.gov.pk/dynamic/cause_list_regular_result.php";
+const LHC_URGENT_CAUSE_LIST_ENDPOINT =
+  "https://data.lhc.gov.pk/dynamic/cause_list_urgent2_result.php";
 
 interface CourtSelectorProfile {
   caseTitleSelectors: string[];
@@ -155,161 +162,22 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/**
- * Formats user case input into Lahore High Court's native `caseNumber` token.
- * Examples:
- *  - caseNumber="12470/21", year="2026" -> "12470/21"
- *  - caseNumber="12470", year="2021"    -> "12470/21"
- *  - caseNumber="W.P. 12470", year="2021" -> "12470/21"
- */
-function buildLhcSearchToken(caseNumber: string, year: string): string {
-  const cleaned = caseNumber.trim().replace(/\s+/g, " ");
+const REQUEST_TIMEOUT_MS = 10000;
 
-  // If user already included "/YY" or "/YYYY" (e.g. "12470/21" or "12470/2021")
-  const explicitYearMatch = cleaned.match(/(\d+)\s*\/\s*(\d{2,4})$/);
-  if (explicitYearMatch && explicitYearMatch[1] && explicitYearMatch[2]) {
-    const shortYr =
-      explicitYearMatch[2].length === 4
-        ? explicitYearMatch[2].slice(-2)
-        : explicitYearMatch[2];
-    return `${explicitYearMatch[1]}/${shortYr}`;
-  }
-
-  // Otherwise combine numeric part with 2-digit year suffix
-  const digitsMatch = cleaned.match(/(\d+)/);
-  const shortYear = year.trim().slice(-2);
-  if (digitsMatch && digitsMatch[1] && shortYear.length === 2) {
-    return `${digitsMatch[1]}/${shortYear}`;
-  }
-
-  return cleaned;
-}
-
-/**
- * Parses Lahore High Court's verified HTML structure from
- * `https://data.lhc.gov.pk/dynamic/case_status_result.php`.
- *
- * Verified layout:
- *   <table><tr><th><h3>Judge / Bench Name</h3></th></tr></table>
- *   <table><tr><th>Case #</th><th>Location</th><th>Title</th><th>Last Hearing Date</th><th>Short Result</th></tr></table>
- *   <table><tr><td>Category<br/>Number/YY</td><td>Location</td><td>Party A Vs Party B</td><td>DD-MM-YYYY</td><td>Short Result</td></tr></table>
- */
-function parseLhcCaseStatusHtml(
-  html: string,
-  searchToken: string
-): ParsedCourtCaseData | null {
-  const $ = cheerio.load(html);
-  let currentJudge = "";
-  const allRows: AdditionalTrackedMatch[] = [];
-
-  $("table").each((_, tableEl) => {
-    const headingText = sanitizePlainText($(tableEl).find("th h3").first().text());
-    if (headingText) {
-      currentJudge = headingText;
-      return;
-    }
-
-    const firstRow = $(tableEl).find("tr").first();
-    const cells = firstRow.find("td");
-    if (cells.length < 5) return;
-
-    // Replace <br> with space so "Crl. Appeal<BR/>12470/21" becomes "Crl. Appeal 12470/21"
-    const caseCellHtml = $(cells[0]).html() ?? "";
-    const caseTitle = sanitizePlainText(
-      cheerio.load(caseCellHtml.replace(/<br\s*\/?>/gi, " ")).text()
-    ).replace(/\s+/g, " ");
-    const location = sanitizePlainText($(cells[1]).text());
-    const parties = sanitizePlainText($(cells[2]).text());
-    const hearingDate = sanitizePlainText($(cells[3]).text());
-    const shortResult = sanitizePlainText($(cells[4]).text());
-
-    if (!caseTitle) return;
-
-    allRows.push({
-      caseTitle,
-      petitionerVsRespondent: parties || "Not listed on portal",
-      benchJudge: currentJudge
-        ? location
-          ? `${currentJudge} (${location})`
-          : currentJudge
-        : location || "Lahore High Court Bench",
-      hearingDate: hearingDate
-        ? `${hearingDate} (Last Recorded Hearing)`
-        : "Not recorded on portal",
-      caseStatus: shortResult || "Recorded on LHC Portal (short order pending)",
-      location: location || "Lahore",
-    });
-  });
-
-  if (allRows.length === 0) {
-    return null;
-  }
-
-  // LHC does substring matching ("100/26" returns "6100/26" too). Prioritize exact number boundaries.
-  const exactRegex = new RegExp(`(?:^|\\s)${escapeRegExp(searchToken)}$`, "i");
-  const exactMatches = allRows.filter((row) => exactRegex.test(row.caseTitle));
-  const prioritized = exactMatches.length > 0 ? exactMatches : allRows;
-
-  // Prefer main case rows over miscellaneous applications ("CM/1/...") as the primary summary
-  prioritized.sort((a, b) => {
-    const aIsCm = /\bCM\//i.test(a.caseTitle) ? 1 : 0;
-    const bIsCm = /\bCM\//i.test(b.caseTitle) ? 1 : 0;
-    return aIsCm - bIsCm;
-  });
-
-  const primary = prioritized[0]!;
-  const additionalMatches = prioritized.slice(1, 10);
-
-  return {
-    caseTitle: primary.caseTitle,
-    petitionerVsRespondent: primary.petitionerVsRespondent,
-    nextHearingDate: primary.hearingDate,
-    benchJudge: primary.benchJudge,
-    caseStatus: primary.caseStatus,
-    additionalMatches: additionalMatches.length > 0 ? additionalMatches : undefined,
-  };
-}
-
-function extractBySelectors($: cheerio.CheerioAPI, selectors: string[]): string | null {
-  for (const selector of selectors) {
-    const text = sanitizePlainText($(selector).first().text());
-    if (text.length > 0) {
-      return text.slice(0, 300);
-    }
-  }
-  return null;
-}
-
-function extractByTableLabel($: cheerio.CheerioAPI, labelPatterns: RegExp[]): string | null {
-  let matchedValue: string | null = null;
-
-  $("tr").each((_, row) => {
-    if (matchedValue) return;
-    const cells = $(row).find("th, td");
-    if (cells.length < 2) return;
-
-    const labelText = sanitizePlainText($(cells[0]).text());
-    const valueText = sanitizePlainText($(cells[1]).text());
-    if (!labelText || !valueText) return;
-
-    if (labelPatterns.some((pattern) => pattern.test(labelText))) {
-      matchedValue = valueText.slice(0, 300);
-    }
-  });
-
-  return matchedValue;
-}
-
-const REQUEST_TIMEOUT_MS = 8000;
-
-async function fetchHtml(url: string): Promise<{ ok: true; html: string } | { ok: false; reason: CourtAdapterResult["reason"] }> {
+async function fetchHtml(
+  url: string,
+  options?: { allowRecaptchaScriptOnPublicGet?: boolean }
+): Promise<
+  { ok: true; html: string } | { ok: false; reason: CourtAdapterResult["reason"] }
+> {
   try {
     const response = await fetch(url, {
       method: "GET",
       headers: {
         Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
         "Accept-Language": "en-US,en;q=0.9",
-        "User-Agent": "RehmatLawAssociates-CaseTracker/1.0 (+public-permitted-lookup)",
+        "User-Agent":
+          "Mozilla/5.0 (compatible; RehmatLawAssociates-CaseTracker/1.0; +https://rla-eight.vercel.app)",
       },
       cache: "no-store",
       redirect: "follow",
@@ -327,7 +195,10 @@ async function fetchHtml(url: string): Promise<{ ok: true; html: string } | { ok
     }
 
     const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
-    if (!contentType.includes("text/html") && !contentType.includes("application/xhtml")) {
+    if (
+      !contentType.includes("text/html") &&
+      !contentType.includes("application/xhtml")
+    ) {
       return { ok: false, reason: "invalid_html" };
     }
 
@@ -336,7 +207,10 @@ async function fetchHtml(url: string): Promise<{ ok: true; html: string } | { ok
       return { ok: false, reason: "invalid_html" };
     }
 
-    if (detectCaptchaOrAccessRestriction(html)) {
+    if (
+      !options?.allowRecaptchaScriptOnPublicGet &&
+      detectCaptchaOrAccessRestriction(html)
+    ) {
       return { ok: false, reason: "captcha_or_blocked" };
     }
 
@@ -347,6 +221,705 @@ async function fetchHtml(url: string): Promise<{ ok: true; html: string } | { ok
       (error.name === "TimeoutError" || error.name === "AbortError");
     return { ok: false, reason: isTimeout ? "timeout" : "http_error" };
   }
+}
+
+// ============================================================================
+// 1. LAHORE HIGH COURT (LHC) VERIFIED MULTI-SOURCE ADAPTER
+// ============================================================================
+
+const LHC_BENCH_LABELS: Record<"L" | "R" | "M" | "B", string> = {
+  L: "Lahore",
+  R: "Rawalpindi",
+  M: "Multan",
+  B: "Bahawalpur",
+};
+
+/**
+ * Formats user case input into Lahore High Court's native `caseNumber` token.
+ * Examples:
+ *  - caseNumber="62386/26", year="2026"    -> "62386/26"
+ *  - caseNumber="62386", year="2026"       -> "62386/26"
+ *  - caseNumber="W.P. 12470", year="2021"  -> "12470/21"
+ *  - caseNumber="CM/1/62386", year="2026"  -> "CM/1/62386/26"
+ */
+function buildLhcSearchToken(caseNumber: string, year: string): string {
+  const cleaned = caseNumber.trim().replace(/\s+/g, " ");
+
+  // Preserve explicit CM prefix if user typed "CM/1/62386/26" or "CM/1/62386"
+  const cmWithYear = cleaned.match(/^(CM\/\d+\/\d+)\s*\/\s*(\d{2,4})$/i);
+  if (cmWithYear && cmWithYear[1] && cmWithYear[2]) {
+    const shortYr = cmWithYear[2].slice(-2);
+    return `${cmWithYear[1].toUpperCase()}/${shortYr}`;
+  }
+
+  const cmWithoutYear = cleaned.match(/^(CM\/\d+\/\d+)$/i);
+  if (cmWithoutYear && cmWithoutYear[1]) {
+    const shortYr = year.trim().slice(-2);
+    return shortYr.length === 2
+      ? `${cmWithoutYear[1].toUpperCase()}/${shortYr}`
+      : cmWithoutYear[1].toUpperCase();
+  }
+
+  // If user already included "/YY" or "/YYYY" (e.g. "62386/26" or "12470/2021")
+  const explicitYearMatch = cleaned.match(/(\d+)\s*\/\s*(\d{2,4})$/);
+  if (explicitYearMatch && explicitYearMatch[1] && explicitYearMatch[2]) {
+    const shortYr = explicitYearMatch[2].slice(-2);
+    return `${explicitYearMatch[1]}/${shortYr}`;
+  }
+
+  // Otherwise combine the last numeric sequence with 2-digit year suffix
+  const allDigitGroups = cleaned.match(/\d+/g);
+  const lastDigits = allDigitGroups?.[allDigitGroups.length - 1];
+  const shortYear = year.trim().slice(-2);
+  if (lastDigits && shortYear.length === 2) {
+    return `${lastDigits}/${shortYear}`;
+  }
+
+  return cleaned;
+}
+
+interface LhcLastHearingRow {
+  caseTitle: string;
+  petitionerVsRespondent: string;
+  benchJudge: string;
+  rawDate: string;
+  hearingDate: string;
+  caseStatus: string;
+  location: string;
+}
+
+interface LhcCauseListRow {
+  caseTitle: string;
+  caseNo: string;
+  petitionerVsRespondent: string;
+  benchJudge: string;
+  rawDate: string;
+  hearingDate: string;
+  listLabel: "Urgent" | "Regular";
+  lawyers: string;
+  remarks: string;
+  location: string;
+}
+
+/**
+ * Parses LHC Last Hearing Status HTML (`case_status_result.php`).
+ */
+function parseLhcLastHearingRows(
+  html: string,
+  searchToken: string
+): LhcLastHearingRow[] {
+  const $ = cheerio.load(html);
+  let currentJudge = "";
+  const allRows: LhcLastHearingRow[] = [];
+
+  $("table").each((_, tableEl) => {
+    const headingText = sanitizePlainText($(tableEl).find("th h3").first().text());
+    if (headingText) {
+      currentJudge = headingText;
+      return;
+    }
+
+    const firstRow = $(tableEl).find("tr").first();
+    const cells = firstRow.find("td");
+    if (cells.length < 5) return;
+
+    const caseCellHtml = $(cells[0]).html() ?? "";
+    const caseTitle = sanitizePlainText(
+      cheerio.load(caseCellHtml.replace(/<br\s*\/?>/gi, " ")).text()
+    ).replace(/\s+/g, " ");
+    const location = sanitizePlainText($(cells[1]).text());
+    const parties = sanitizePlainText($(cells[2]).text());
+    const rawDate = sanitizePlainText($(cells[3]).text());
+    const shortResult = sanitizePlainText($(cells[4]).text());
+
+    if (!caseTitle) return;
+
+    allRows.push({
+      caseTitle,
+      petitionerVsRespondent: parties || "Not listed on portal",
+      benchJudge: currentJudge
+        ? location
+          ? `${currentJudge} (${location})`
+          : currentJudge
+        : location || "Lahore High Court Bench",
+      rawDate,
+      hearingDate: rawDate
+        ? `${rawDate} (Last Recorded Hearing)`
+        : "Not recorded on portal",
+      caseStatus: shortResult || "Recorded on LHC Portal (short order pending)",
+      location: location || "Lahore",
+    });
+  });
+
+  if (allRows.length === 0) return [];
+
+  // LHC performs substring matching ("100/26" returns "6100/26"). Prioritize exact token boundaries.
+  const exactRegex = new RegExp(`(?:^|\\s|\\/)${escapeRegExp(searchToken)}$`, "i");
+  const exactMatches = allRows.filter((row) => exactRegex.test(row.caseTitle));
+  const prioritized = exactMatches.length > 0 ? exactMatches : allRows;
+
+  // Prefer main case rows over miscellaneous applications ("CM/1/...")
+  prioritized.sort((a, b) => {
+    const aIsCm = /\bCM\//i.test(a.caseTitle) ? 1 : 0;
+    const bIsCm = /\bCM\//i.test(b.caseTitle) ? 1 : 0;
+    return aIsCm - bIsCm;
+  });
+
+  return prioritized;
+}
+
+/**
+ * Parses LHC Regular & Urgent Cause List HTML (`cause_list_regular_result.php`
+ * and `cause_list_urgent2_result.php`).
+ */
+function parseLhcCauseListRows(
+  html: string,
+  searchToken: string,
+  listLabel: "Urgent" | "Regular",
+  benchLocation: string
+): LhcCauseListRow[] {
+  const $ = cheerio.load(html);
+  let currentDate = "";
+  let currentBench = "";
+  const allRows: LhcCauseListRow[] = [];
+
+  $("table").each((_, tableEl) => {
+    const thEl = $(tableEl).find("th").first();
+    if (thEl.length > 0 && $(tableEl).find("th").length === 1) {
+      const thHtml = thEl.html() ?? "";
+      const lines = thHtml
+        .split(/<br\s*\/?>/gi)
+        .map((segment) => sanitizePlainText(cheerio.load(segment).text()))
+        .filter((line) => line.length > 0);
+
+      if (lines[0] && /^\d{2}-\d{2}-\d{4}$/.test(lines[0])) {
+        currentDate = lines[0];
+        currentBench = lines.slice(1).join(" — ");
+        return;
+      }
+    }
+
+    const firstRow = $(tableEl).find("tr").first();
+    const cells = firstRow.find("td");
+    if (cells.length < 6) return;
+
+    const category = sanitizePlainText($(cells[1]).text());
+    const caseNo = sanitizePlainText($(cells[2]).text());
+    const parties = sanitizePlainText($(cells[3]).text());
+    const lawyers = sanitizePlainText($(cells[4]).text());
+    const remarks = sanitizePlainText($(cells[5]).text());
+
+    if (!caseNo || !/\d/.test(caseNo)) return;
+
+    const shortCategory = category.split(" - ").slice(0, 2).join(" — ");
+    const caseTitle = shortCategory ? `${shortCategory} (${caseNo})` : caseNo;
+
+    allRows.push({
+      caseTitle,
+      caseNo,
+      petitionerVsRespondent: parties || "Not listed on portal",
+      benchJudge: currentBench
+        ? `${currentBench} (${benchLocation})`
+        : `Lahore High Court Bench (${benchLocation})`,
+      rawDate: currentDate,
+      hearingDate: currentDate
+        ? `${currentDate} (${listLabel} Cause List)`
+        : `Fixed on ${listLabel} Cause List`,
+      listLabel,
+      lawyers,
+      remarks,
+      location: benchLocation,
+    });
+  });
+
+  if (allRows.length === 0) return [];
+
+  const exactRegex = new RegExp(`(?:^|\\s|\\/)${escapeRegExp(searchToken)}$`, "i");
+  const exactMatches = allRows.filter((row) => exactRegex.test(row.caseNo));
+  const prioritized = exactMatches.length > 0 ? exactMatches : allRows;
+
+  prioritized.sort((a, b) => {
+    const aIsCm = /\bCM\//i.test(a.caseNo) ? 1 : 0;
+    const bIsCm = /\bCM\//i.test(b.caseNo) ? 1 : 0;
+    return aIsCm - bIsCm;
+  });
+
+  return prioritized;
+}
+
+function mergeLhcBenchResults(
+  lastHearingRows: LhcLastHearingRow[],
+  causeListRows: LhcCauseListRow[]
+): ParsedCourtCaseData | null {
+  if (lastHearingRows.length === 0 && causeListRows.length === 0) {
+    return null;
+  }
+
+  const primaryLast = lastHearingRows[0] ?? null;
+  const primaryCause = causeListRows[0] ?? null;
+
+  const additionalMatches: AdditionalTrackedMatch[] = [];
+  const seenKeys = new Set<string>();
+
+  if (primaryLast && primaryCause) {
+    const statusParts = [primaryLast.caseStatus];
+    if (primaryLast.rawDate) {
+      statusParts.push(`Last Hearing: ${primaryLast.rawDate}`);
+    }
+    statusParts.push(
+      primaryCause.remarks
+        ? `${primaryCause.listLabel} Cause List (${primaryCause.remarks})`
+        : `Fixed on ${primaryCause.listLabel} Cause List`
+    );
+
+    seenKeys.add(primaryLast.caseTitle.toLowerCase());
+    seenKeys.add(primaryCause.caseNo.toLowerCase());
+
+    for (const row of lastHearingRows.slice(1)) {
+      const key = row.caseTitle.toLowerCase();
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      additionalMatches.push({
+        caseTitle: row.caseTitle,
+        petitionerVsRespondent: row.petitionerVsRespondent,
+        benchJudge: row.benchJudge,
+        hearingDate: row.hearingDate,
+        caseStatus: row.caseStatus,
+        location: row.location,
+      });
+    }
+
+    for (const row of causeListRows.slice(1)) {
+      const key = row.caseNo.toLowerCase();
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      additionalMatches.push({
+        caseTitle: row.caseTitle,
+        petitionerVsRespondent: row.petitionerVsRespondent,
+        benchJudge: row.benchJudge,
+        hearingDate: row.hearingDate,
+        caseStatus: row.remarks
+          ? `${row.listLabel} Cause List (${row.remarks})`
+          : `Fixed on ${row.listLabel} Cause List`,
+        location: row.location,
+      });
+    }
+
+    return {
+      caseTitle: primaryLast.caseTitle,
+      petitionerVsRespondent:
+        primaryCause.petitionerVsRespondent || primaryLast.petitionerVsRespondent,
+      nextHearingDate: primaryCause.hearingDate,
+      benchJudge: primaryCause.benchJudge || primaryLast.benchJudge,
+      caseStatus: statusParts.join(" • "),
+      additionalMatches:
+        additionalMatches.length > 0 ? additionalMatches.slice(0, 10) : undefined,
+    };
+  }
+
+  if (primaryCause) {
+    const primaryStatus = primaryCause.remarks
+      ? `Fixed on LHC ${primaryCause.listLabel} Cause List (${primaryCause.remarks})`
+      : `Fixed on LHC ${primaryCause.listLabel} Cause List`;
+
+    for (const row of causeListRows.slice(1, 10)) {
+      additionalMatches.push({
+        caseTitle: row.caseTitle,
+        petitionerVsRespondent: row.petitionerVsRespondent,
+        benchJudge: row.benchJudge,
+        hearingDate: row.hearingDate,
+        caseStatus: row.remarks
+          ? `${row.listLabel} Cause List (${row.remarks})`
+          : `Fixed on ${row.listLabel} Cause List`,
+        location: row.location,
+      });
+    }
+
+    return {
+      caseTitle: primaryCause.caseTitle,
+      petitionerVsRespondent: primaryCause.petitionerVsRespondent,
+      nextHearingDate: primaryCause.hearingDate,
+      benchJudge: primaryCause.benchJudge,
+      caseStatus: primaryCause.lawyers
+        ? `${primaryStatus} • Counsel: ${primaryCause.lawyers}`
+        : primaryStatus,
+      additionalMatches:
+        additionalMatches.length > 0 ? additionalMatches : undefined,
+    };
+  }
+
+  // Only Last Hearing rows matched
+  const primary = primaryLast!;
+  for (const row of lastHearingRows.slice(1, 10)) {
+    additionalMatches.push({
+      caseTitle: row.caseTitle,
+      petitionerVsRespondent: row.petitionerVsRespondent,
+      benchJudge: row.benchJudge,
+      hearingDate: row.hearingDate,
+      caseStatus: row.caseStatus,
+      location: row.location,
+    });
+  }
+
+  return {
+    caseTitle: primary.caseTitle,
+    petitionerVsRespondent: primary.petitionerVsRespondent,
+    nextHearingDate: primary.hearingDate,
+    benchJudge: primary.benchJudge,
+    caseStatus: primary.caseStatus,
+    additionalMatches:
+      additionalMatches.length > 0 ? additionalMatches : undefined,
+  };
+}
+
+async function queryLhcBench(
+  endpoint: string,
+  bench: "L" | "R" | "M" | "B",
+  searchToken: string,
+  includeCauseLists: boolean
+): Promise<{
+  parsed: ParsedCourtCaseData | null;
+  networkErrorReason: CourtAdapterResult["reason"] | null;
+}> {
+  const statusUrl = new URL(endpoint);
+  statusUrl.searchParams.set("courtName", "All Courts");
+  statusUrl.searchParams.set("bench", bench);
+  statusUrl.searchParams.set("caseNumber", searchToken);
+  statusUrl.searchParams.set("hearingDate", "");
+  statusUrl.searchParams.set("partyName", "");
+
+  if (!includeCauseLists) {
+    const statusRes = await fetchHtml(statusUrl.toString());
+    if (!statusRes.ok) {
+      return { parsed: null, networkErrorReason: statusRes.reason };
+    }
+    const rows = parseLhcLastHearingRows(statusRes.html, searchToken);
+    return {
+      parsed: mergeLhcBenchResults(rows, []),
+      networkErrorReason: null,
+    };
+  }
+
+  const regularUrl = new URL(LHC_REGULAR_CAUSE_LIST_ENDPOINT);
+  regularUrl.searchParams.set("weekDay", "0");
+  regularUrl.searchParams.set("courtName", "All Courts");
+  regularUrl.searchParams.set("color", "0");
+  regularUrl.searchParams.set("location", "0");
+  regularUrl.searchParams.set("bench", bench);
+  regularUrl.searchParams.set("caseNumber", searchToken);
+  regularUrl.searchParams.set("lawyerCode", "");
+  regularUrl.searchParams.set("lawyerName", "");
+  regularUrl.searchParams.set("partyName", "");
+  regularUrl.searchParams.set("lawyer_cnic", "");
+  regularUrl.searchParams.set("lawyer_mobile", "");
+
+  const urgentUrl = new URL(LHC_URGENT_CAUSE_LIST_ENDPOINT);
+  urgentUrl.searchParams.set("courtName", "All Courts");
+  urgentUrl.searchParams.set("bench", bench);
+  urgentUrl.searchParams.set("location", "0");
+  urgentUrl.searchParams.set("caseNumber", searchToken);
+  urgentUrl.searchParams.set("lawyerCode", "");
+  urgentUrl.searchParams.set("lawyerName", "");
+  urgentUrl.searchParams.set("partyName", "");
+  urgentUrl.searchParams.set("lawyer_cnic", "");
+  urgentUrl.searchParams.set("lawyer_mobile", "");
+
+  const [statusRes, urgentRes, regularRes] = await Promise.all([
+    fetchHtml(statusUrl.toString()),
+    fetchHtml(urgentUrl.toString()),
+    fetchHtml(regularUrl.toString()),
+  ]);
+
+  if (!statusRes.ok && !urgentRes.ok && !regularRes.ok) {
+    return { parsed: null, networkErrorReason: statusRes.reason };
+  }
+
+  const benchLocation = LHC_BENCH_LABELS[bench];
+  const lastHearingRows = statusRes.ok
+    ? parseLhcLastHearingRows(statusRes.html, searchToken)
+    : [];
+  const urgentRows = urgentRes.ok
+    ? parseLhcCauseListRows(urgentRes.html, searchToken, "Urgent", benchLocation)
+    : [];
+  const regularRows = regularRes.ok
+    ? parseLhcCauseListRows(regularRes.html, searchToken, "Regular", benchLocation)
+    : [];
+
+  // Prefer urgent cause list ahead of regular cause list when both exist
+  const causeListRows = [...urgentRows, ...regularRows];
+  return {
+    parsed: mergeLhcBenchResults(lastHearingRows, causeListRows),
+    networkErrorReason: null,
+  };
+}
+
+// ============================================================================
+// 2. SUPREME COURT OF PAKISTAN (SCP) PUBLIC CAUSE LIST ADAPTER
+// ============================================================================
+
+interface ScpCauseListCaseItem {
+  SNoDisp?: string;
+  CaseNo?: string;
+  PartiesName?: string;
+  LawyersName?: string;
+  FixTime?: string;
+}
+
+interface ScpCauseListSubGroup {
+  SubHeader?: string;
+  Cases?: ScpCauseListCaseItem[];
+}
+
+interface ScpCauseListGroup {
+  Header?: string;
+  SubGroups?: ScpCauseListSubGroup[];
+}
+
+interface ScpCauseListPayload {
+  Groups?: ScpCauseListGroup[];
+}
+
+interface FlatScpCauseListEntry {
+  caseNo: string;
+  compactCaseNo: string;
+  numericPart: string;
+  branchSuffix: string;
+  yearPart: string;
+  parties: string;
+  lawyers: string;
+  benchHeader: string;
+  hearingDate: string;
+  causeListCode: string;
+  fixTime: string;
+  srNo: string;
+}
+
+const SCP_CACHE_TTL_MS = 10 * 60 * 1000;
+let scpCauseListCache: {
+  fetchedAt: number;
+  entries: FlatScpCauseListEntry[];
+} | null = null;
+
+function compactCaseIdentifier(val: string): string {
+  return val.replace(/[\s.]+/g, "").toUpperCase();
+}
+
+function parseScpCauseListEntries(html: string): FlatScpCauseListEntry[] | null {
+  const $ = cheerio.load(html);
+  const rawJson = $("#MainContent_hfJsonData").attr("value");
+  if (!rawJson) return null;
+
+  try {
+    const parsed = JSON.parse(rawJson) as ScpCauseListPayload;
+    if (!parsed || !Array.isArray(parsed.Groups)) return null;
+
+    const entries: FlatScpCauseListEntry[] = [];
+
+    for (const group of parsed.Groups) {
+      const benchHeader = sanitizePlainText(
+        (group.Header ?? "").replace(/\r?\n+/g, " — ")
+      );
+
+      for (const subGroup of group.SubGroups ?? []) {
+        const subLines = (subGroup.SubHeader ?? "")
+          .split(/\r?\n/)
+          .map((line) => sanitizePlainText(line))
+          .filter(Boolean);
+        const hearingDate = subLines[0] ?? "";
+        const causeListCode = subLines[1] ?? "";
+
+        for (const item of subGroup.Cases ?? []) {
+          const caseNo = sanitizePlainText(
+            (item.CaseNo ?? "").replace(/\r?\n+/g, " ")
+          );
+          if (!caseNo) continue;
+
+          const numYearMatch = caseNo.match(
+            /(\d+)(?:-([A-Z]))?\s*\/\s*(\d{4})$/i
+          );
+          entries.push({
+            caseNo,
+            compactCaseNo: compactCaseIdentifier(caseNo),
+            numericPart: numYearMatch?.[1] ?? "",
+            branchSuffix: (numYearMatch?.[2] ?? "").toUpperCase(),
+            yearPart: numYearMatch?.[3] ?? "",
+            parties: sanitizePlainText(
+              (item.PartiesName ?? "").replace(/\r?\n+/g, " ")
+            ),
+            lawyers: sanitizePlainText(
+              (item.LawyersName ?? "").replace(/\r?\n+/g, "; ")
+            ),
+            benchHeader: benchHeader || "Supreme Court of Pakistan Bench",
+            hearingDate,
+            causeListCode,
+            fixTime: sanitizePlainText(item.FixTime ?? ""),
+            srNo: sanitizePlainText(item.SNoDisp ?? ""),
+          });
+        }
+      }
+    }
+
+    return entries;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchScpCauseListCase(
+  endpoint: string,
+  req: CourtLookupRequest,
+  officialPortalUrl: string | null
+): Promise<CourtAdapterResult> {
+  let entries: FlatScpCauseListEntry[] | null = null;
+
+  if (
+    scpCauseListCache &&
+    Date.now() - scpCauseListCache.fetchedAt < SCP_CACHE_TTL_MS
+  ) {
+    entries = scpCauseListCache.entries;
+  } else {
+    const res = await fetchHtml(endpoint, {
+      allowRecaptchaScriptOnPublicGet: true,
+    });
+    if (!res.ok) {
+      console.warn(`[CourtTracker] SCP cause-list lookup failed: ${res.reason}`);
+      return {
+        attempted: true,
+        success: false,
+        reason: res.reason,
+        officialPortalUrl,
+        data: null,
+      };
+    }
+
+    entries = parseScpCauseListEntries(res.html);
+    if (!entries) {
+      return {
+        attempted: true,
+        success: false,
+        reason: "invalid_html",
+        officialPortalUrl,
+        data: null,
+      };
+    }
+
+    scpCauseListCache = { fetchedAt: Date.now(), entries };
+  }
+
+  const cleanedInput = req.caseNumber.trim();
+  const compactQueryWithYear = compactCaseIdentifier(
+    cleanedInput.includes("/") ? cleanedInput : `${cleanedInput}/${req.year}`
+  );
+  const inputNumBranchMatch = cleanedInput.match(/(\d+)(?:-([A-Z]))?(?:\s*\/\s*\d{2,4})?$/i);
+  const queryNum = inputNumBranchMatch?.[1] ?? "";
+  const queryBranch = (inputNumBranchMatch?.[2] ?? "").toUpperCase();
+  const queryYear = req.year.trim();
+
+  // 1) Exact compact match (e.g. "CPLA1283/2026" === "CPLA1283/2026")
+  let matches = entries.filter(
+    (entry) => entry.compactCaseNo === compactQueryWithYear
+  );
+
+  // 2) Fallback: match by exact case number + optional registry branch + 4-digit year
+  if (matches.length === 0 && queryNum) {
+    matches = entries.filter((entry) => {
+      if (entry.numericPart !== queryNum) return false;
+      if (queryYear && entry.yearPart && entry.yearPart !== queryYear) return false;
+      if (queryBranch && entry.branchSuffix !== queryBranch) return false;
+      return true;
+    });
+  }
+
+  if (matches.length === 0) {
+    return {
+      attempted: true,
+      success: false,
+      reason: "case_not_found_in_html",
+      officialPortalUrl,
+      data: null,
+    };
+  }
+
+  const primary = matches[0]!;
+  const formatHearing = (e: FlatScpCauseListEntry) => {
+    const parts: string[] = [];
+    if (e.hearingDate) parts.push(e.hearingDate);
+    if (e.fixTime) parts.push(`at ${e.fixTime}`);
+    if (e.causeListCode) parts.push(`(${e.causeListCode})`);
+    return parts.join(" ") || "Fixed on Supreme Court Cause List";
+  };
+
+  const formatStatus = (e: FlatScpCauseListEntry) => {
+    const sr = e.srNo ? `Sr. #${e.srNo}` : "Fixed";
+    return `Fixed on Supreme Court Cause List (${sr})`;
+  };
+
+  const additionalMatches: AdditionalTrackedMatch[] = matches
+    .slice(1, 10)
+    .map((m) => ({
+      caseTitle: m.caseNo,
+      petitionerVsRespondent: m.parties || "Not listed on portal",
+      benchJudge: m.benchHeader,
+      hearingDate: formatHearing(m),
+      caseStatus: formatStatus(m),
+      location: "Supreme Court of Pakistan",
+    }));
+
+  return {
+    attempted: true,
+    success: true,
+    reason: "live_parsed",
+    officialPortalUrl,
+    data: {
+      caseTitle: primary.caseNo,
+      petitionerVsRespondent: primary.parties || "Not listed on portal",
+      nextHearingDate: formatHearing(primary),
+      benchJudge: primary.benchHeader,
+      caseStatus: formatStatus(primary),
+      additionalMatches:
+        additionalMatches.length > 0 ? additionalMatches : undefined,
+    },
+  };
+}
+
+// ============================================================================
+// 3. GENERIC ADAPTER HELPERS & MAIN ENTRYPOINT
+// ============================================================================
+
+function extractBySelectors(
+  $: cheerio.CheerioAPI,
+  selectors: string[]
+): string | null {
+  for (const selector of selectors) {
+    const text = sanitizePlainText($(selector).first().text());
+    if (text.length > 0) {
+      return text.slice(0, 300);
+    }
+  }
+  return null;
+}
+
+function extractByTableLabel(
+  $: cheerio.CheerioAPI,
+  labelPatterns: RegExp[]
+): string | null {
+  let matchedValue: string | null = null;
+
+  $("tr").each((_, row) => {
+    if (matchedValue) return;
+    const cells = $(row).find("th, td");
+    if (cells.length < 2) return;
+
+    const labelText = sanitizePlainText($(cells[0]).text());
+    const valueText = sanitizePlainText($(cells[1]).text());
+    if (!labelText || !valueText) return;
+
+    if (labelPatterns.some((pattern) => pattern.test(labelText))) {
+      matchedValue = valueText.slice(0, 300);
+    }
+  });
+
+  return matchedValue;
 }
 
 export async function fetchLiveCourtCase(
@@ -379,44 +952,52 @@ export async function fetchLiveCourtCase(
 
   const courtDef = getCourtByCode(req.court);
 
-  // Specialized verified adapter for Lahore High Court public case status endpoint
+  // 1) Lahore High Court — Principal Seat (L) across Last Hearing + Urgent + Regular Cause Lists,
+  //    then parallel fallback across Rawalpindi (R), Multan (M), and Bahawalpur (B) benches.
   if (req.court === "LHC") {
     const searchToken = buildLhcSearchToken(req.caseNumber, req.year);
-    const benches = ["L", "R", "M", "B"] as const;
 
-    for (const bench of benches) {
-      const url = new URL(endpoint);
-      url.searchParams.set("courtName", "All Courts");
-      url.searchParams.set("bench", bench);
-      url.searchParams.set("caseNumber", searchToken);
-      url.searchParams.set("hearingDate", "");
-      url.searchParams.set("partyName", "");
+    const lahoreResult = await queryLhcBench(endpoint, "L", searchToken, true);
+    if (lahoreResult.parsed) {
+      return {
+        attempted: true,
+        success: true,
+        reason: "live_parsed",
+        officialPortalUrl,
+        data: lahoreResult.parsed,
+      };
+    }
 
-      const res = await fetchHtml(url.toString());
-      if (!res.ok) {
-        console.warn(`[CourtTracker] LHC lookup (${bench}) failed: ${res.reason}`);
-        if (bench === "L") {
-          return {
-            attempted: true,
-            success: false,
-            reason: res.reason,
-            officialPortalUrl,
-            data: null,
-          };
-        }
-        continue;
-      }
+    if (lahoreResult.networkErrorReason) {
+      console.warn(
+        `[CourtTracker] LHC Lahore bench lookup failed: ${lahoreResult.networkErrorReason}`
+      );
+      return {
+        attempted: true,
+        success: false,
+        reason: lahoreResult.networkErrorReason,
+        officialPortalUrl,
+        data: null,
+      };
+    }
 
-      const parsed = parseLhcCaseStatusHtml(res.html, searchToken);
-      if (parsed) {
-        return {
-          attempted: true,
-          success: true,
-          reason: "live_parsed",
-          officialPortalUrl,
-          data: parsed,
-        };
-      }
+    // Check remaining regional benches (R, M, B) in parallel
+    const regionalBenches = ["R", "M", "B"] as const;
+    const regionalResults = await Promise.all(
+      regionalBenches.map((bench) =>
+        queryLhcBench(endpoint, bench, searchToken, true)
+      )
+    );
+
+    const matchedRegional = regionalResults.find((r) => r.parsed !== null);
+    if (matchedRegional?.parsed) {
+      return {
+        attempted: true,
+        success: true,
+        reason: "live_parsed",
+        officialPortalUrl,
+        data: matchedRegional.parsed,
+      };
     }
 
     return {
@@ -428,7 +1009,15 @@ export async function fetchLiveCourtCase(
     };
   }
 
-  // Generic adapter for any admin-configured custom permitted endpoint (SCP / DSC_LHR)
+  // 2) Supreme Court of Pakistan — Public Active Cause List lookup (scp.gov.pk/CauseListSearch)
+  if (
+    req.court === "SCP" &&
+    endpoint.toLowerCase().includes("scp.gov.pk/causelistsearch")
+  ) {
+    return fetchScpCauseListCase(endpoint, req, officialPortalUrl);
+  }
+
+  // 3) Generic adapter for any admin-configured custom permitted endpoint (SCP / DSC_LHR)
   const targetUrl = new URL(endpoint);
   targetUrl.searchParams.set("caseNumber", req.caseNumber);
   targetUrl.searchParams.set("year", req.year);
