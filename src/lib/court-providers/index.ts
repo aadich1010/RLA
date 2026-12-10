@@ -353,19 +353,20 @@ function parseLhcLastHearingRows(
 
   if (allRows.length === 0) return [];
 
-  // LHC performs substring matching ("100/26" returns "6100/26"). Prioritize exact token boundaries.
+  // LHC performs substring matching ("76808/26" also returns "176808/26").
+  // Strictly require exact token boundary so unrelated cases are never merged.
   const exactRegex = new RegExp(`(?:^|\\s|\\/)${escapeRegExp(searchToken)}$`, "i");
   const exactMatches = allRows.filter((row) => exactRegex.test(row.caseTitle));
-  const prioritized = exactMatches.length > 0 ? exactMatches : allRows;
+  if (exactMatches.length === 0) return [];
 
   // Prefer main case rows over miscellaneous applications ("CM/1/...")
-  prioritized.sort((a, b) => {
+  exactMatches.sort((a, b) => {
     const aIsCm = /\bCM\//i.test(a.caseTitle) ? 1 : 0;
     const bIsCm = /\bCM\//i.test(b.caseTitle) ? 1 : 0;
     return aIsCm - bIsCm;
   });
 
-  return prioritized;
+  return exactMatches;
 }
 
 /**
@@ -436,15 +437,15 @@ function parseLhcCauseListRows(
 
   const exactRegex = new RegExp(`(?:^|\\s|\\/)${escapeRegExp(searchToken)}$`, "i");
   const exactMatches = allRows.filter((row) => exactRegex.test(row.caseNo));
-  const prioritized = exactMatches.length > 0 ? exactMatches : allRows;
+  if (exactMatches.length === 0) return [];
 
-  prioritized.sort((a, b) => {
+  exactMatches.sort((a, b) => {
     const aIsCm = /\bCM\//i.test(a.caseNo) ? 1 : 0;
     const bIsCm = /\bCM\//i.test(b.caseNo) ? 1 : 0;
     return aIsCm - bIsCm;
   });
 
-  return prioritized;
+  return exactMatches;
 }
 
 function mergeLhcBenchResults(
