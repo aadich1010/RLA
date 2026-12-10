@@ -378,6 +378,12 @@ export async function refreshTrackedCaseAction(
       };
     }
 
+    const isCloudBlocked =
+      Boolean(process.env.VERCEL) &&
+      (live.reason === "timeout" ||
+        live.reason === "captcha_or_blocked" ||
+        live.reason === "http_error");
+
     return {
       success: true,
       data: {
@@ -385,7 +391,9 @@ export async function refreshTrackedCaseAction(
         message:
           live.reason === "disabled_by_config" || live.reason === "endpoint_unconfigured"
             ? "Automated lookup is not permitted on this court portal (CAPTCHA/restriction). Record remains clerk-maintained."
-            : "External court portal did not return live data for this case (not on current cause list, timeout, or unmatched record). Existing values preserved.",
+            : isCloudBlocked
+              ? "Pakistan court portals block overseas cloud servers like Vercel. Run start-local.bat on your Pakistan PC (http://localhost:3000/admin/tracker) to refresh live into this shared Supabase database."
+              : "External court portal did not return live data for this case (not on current cause list, timeout, or unmatched record). Existing values preserved.",
       },
     };
   } catch (err) {
