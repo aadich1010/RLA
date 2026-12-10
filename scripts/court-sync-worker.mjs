@@ -26,14 +26,38 @@ const SCP_CACHE_TTL_MS = 10 * 60 * 1000;
 
 const PORTAL_URLS = {
   LHC: "https://data.lhc.gov.pk/case_management/last_hearing_status",
+  LHC_MULTAN: "https://data.lhc.gov.pk/case_management/last_hearing_status",
+  LHC_RAWALPINDI: "https://data.lhc.gov.pk/case_management/last_hearing_status",
   SCP: "https://scp.gov.pk/OnlineCaseInformation",
   DSC_LHR: "https://dsj.punjab.gov.pk/",
+  PCD_SECRETARY: null,
+  RCS: null,
+  DRCS: null,
+  CRCS: null,
+  ARCS: null,
+  SESSION_COURT: "https://dsj.punjab.gov.pk/",
+  CIVIL_COURT: "https://dsj.punjab.gov.pk/",
+  DISTRICT_COURT: "https://dsj.punjab.gov.pk/",
+  MODEL_TOWN_COURT: "https://dsj.punjab.gov.pk/",
+  JUDICIAL_COMPLEX: "https://dsj.punjab.gov.pk/",
 };
 
 const COURT_NAMES = {
   LHC: "Lahore High Court",
+  LHC_MULTAN: "Multan Bench (LHC)",
+  LHC_RAWALPINDI: "Rawalpindi Bench (LHC)",
   SCP: "Supreme Court of Pakistan",
   DSC_LHR: "District & Sessions Courts Lahore",
+  PCD_SECRETARY: "PCD Secretary Court",
+  RCS: "RCS Court",
+  DRCS: "DRCS Court",
+  CRCS: "CRCS Court",
+  ARCS: "ARCS Court",
+  SESSION_COURT: "Session Court",
+  CIVIL_COURT: "Civil Court",
+  DISTRICT_COURT: "District Court",
+  MODEL_TOWN_COURT: "Model Town Court",
+  JUDICIAL_COMPLEX: "Judicial Complex",
 };
 
 const LHC_STATUS_ENDPOINT = "https://data.lhc.gov.pk/dynamic/case_status_result.php";
@@ -410,8 +434,21 @@ async function queryLhcBench(bench, searchToken) {
   };
 }
 
-async function lookupLhc(caseNumber, caseYear) {
+async function lookupLhc(caseNumber, caseYear, specificBench = null) {
   const token = buildLhcSearchToken(caseNumber, caseYear);
+
+  if (specificBench) {
+    const res = await queryLhcBench(specificBench, token);
+    if (res.parsed) {
+      return { found: true, data: res.parsed, officialPortalUrl: PORTAL_URLS.LHC };
+    }
+    return {
+      found: false,
+      reason: res.errorReason || "case_not_found_in_html",
+      officialPortalUrl: PORTAL_URLS.LHC,
+    };
+  }
+
   const lahore = await queryLhcBench("L", token);
   if (lahore.parsed) {
     return { found: true, data: lahore.parsed, officialPortalUrl: PORTAL_URLS.LHC };
@@ -542,12 +579,14 @@ async function lookupScp(caseNumber, caseYear) {
 }
 
 async function runCourtLookup(courtCode, caseNumber, caseYear) {
-  if (courtCode === "LHC") return lookupLhc(caseNumber, caseYear);
+  if (courtCode === "LHC") return lookupLhc(caseNumber, caseYear, null);
+  if (courtCode === "LHC_MULTAN") return lookupLhc(caseNumber, caseYear, "M");
+  if (courtCode === "LHC_RAWALPINDI") return lookupLhc(caseNumber, caseYear, "R");
   if (courtCode === "SCP") return lookupScp(caseNumber, caseYear);
   return {
     found: false,
     reason: "endpoint_unconfigured",
-    officialPortalUrl: PORTAL_URLS.DSC_LHR,
+    officialPortalUrl: PORTAL_URLS[courtCode] ?? null,
   };
 }
 

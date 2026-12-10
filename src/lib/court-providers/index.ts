@@ -59,19 +59,43 @@ export interface CourtAdapterResult {
   data: ParsedCourtCaseData | null;
 }
 
-const DEFAULT_VERIFIED_PORTAL_URLS: Record<CourtCode, string> = {
+const DEFAULT_VERIFIED_PORTAL_URLS: Record<CourtCode, string | null> = {
   LHC: "https://data.lhc.gov.pk/case_management/last_hearing_status",
+  LHC_MULTAN: "https://data.lhc.gov.pk/case_management/last_hearing_status",
+  LHC_RAWALPINDI: "https://data.lhc.gov.pk/case_management/last_hearing_status",
   SCP: "https://scp.gov.pk/OnlineCaseInformation",
   DSC_LHR: "https://dsj.punjab.gov.pk/",
+  PCD_SECRETARY: null,
+  RCS: null,
+  DRCS: null,
+  CRCS: null,
+  ARCS: null,
+  SESSION_COURT: "https://dsj.punjab.gov.pk/",
+  CIVIL_COURT: "https://dsj.punjab.gov.pk/",
+  DISTRICT_COURT: "https://dsj.punjab.gov.pk/",
+  MODEL_TOWN_COURT: "https://dsj.punjab.gov.pk/",
+  JUDICIAL_COMPLEX: "https://dsj.punjab.gov.pk/",
 };
 
 const DEFAULT_VERIFIED_LOOKUP_ENDPOINTS: Record<CourtCode, string | null> = {
   // Verified publicly accessible, zero-CAPTCHA LHC Case Management HTML endpoint
   LHC: "https://data.lhc.gov.pk/dynamic/case_status_result.php",
+  LHC_MULTAN: "https://data.lhc.gov.pk/dynamic/case_status_result.php",
+  LHC_RAWALPINDI: "https://data.lhc.gov.pk/dynamic/case_status_result.php",
   // Verified public SCP Cause List page serving active benches JSON on GET
   SCP: "https://scp.gov.pk/CauseListSearch",
-  // DSJ Lahore is CAPTCHA-protected and never scraped automatically
+  // District/Sessions/Cooperative courts are CAPTCHA-protected or clerk-maintained
   DSC_LHR: null,
+  PCD_SECRETARY: null,
+  RCS: null,
+  DRCS: null,
+  CRCS: null,
+  ARCS: null,
+  SESSION_COURT: null,
+  CIVIL_COURT: null,
+  DISTRICT_COURT: null,
+  MODEL_TOWN_COURT: null,
+  JUDICIAL_COMPLEX: null,
 };
 
 const LHC_REGULAR_CAUSE_LIST_ENDPOINT =
@@ -110,39 +134,22 @@ function readSafeEnvUrl(key: string): string | null {
   return value;
 }
 
-const ADAPTERS: Record<CourtCode, CourtPortalAdapter> = {
-  LHC: {
-    courtCode: "LHC",
+function buildCourtAdapter(courtCode: CourtCode): CourtPortalAdapter {
+  const courtDef = getCourtByCode(courtCode);
+  return {
+    courtCode,
     getOfficialPortalUrl: () =>
-      readSafeEnvUrl("COURT_LHC_PORTAL_URL") ?? DEFAULT_VERIFIED_PORTAL_URLS.LHC,
+      readSafeEnvUrl(courtDef.portalUrlEnvKey) ??
+      DEFAULT_VERIFIED_PORTAL_URLS[courtCode],
     getLookupEndpoint: () =>
-      readSafeEnvUrl("COURT_LHC_LOOKUP_ENDPOINT") ??
-      DEFAULT_VERIFIED_LOOKUP_ENDPOINTS.LHC,
+      readSafeEnvUrl(courtDef.lookupEndpointEnvKey) ??
+      DEFAULT_VERIFIED_LOOKUP_ENDPOINTS[courtCode],
     selectorProfile: DEFAULT_TABLE_FALLBACK_SELECTORS,
-  },
-  SCP: {
-    courtCode: "SCP",
-    getOfficialPortalUrl: () =>
-      readSafeEnvUrl("COURT_SCP_PORTAL_URL") ?? DEFAULT_VERIFIED_PORTAL_URLS.SCP,
-    getLookupEndpoint: () =>
-      readSafeEnvUrl("COURT_SCP_LOOKUP_ENDPOINT") ??
-      DEFAULT_VERIFIED_LOOKUP_ENDPOINTS.SCP,
-    selectorProfile: DEFAULT_TABLE_FALLBACK_SELECTORS,
-  },
-  DSC_LHR: {
-    courtCode: "DSC_LHR",
-    getOfficialPortalUrl: () =>
-      readSafeEnvUrl("COURT_DSC_LHR_PORTAL_URL") ??
-      DEFAULT_VERIFIED_PORTAL_URLS.DSC_LHR,
-    getLookupEndpoint: () =>
-      readSafeEnvUrl("COURT_DSC_LHR_LOOKUP_ENDPOINT") ??
-      DEFAULT_VERIFIED_LOOKUP_ENDPOINTS.DSC_LHR,
-    selectorProfile: DEFAULT_TABLE_FALLBACK_SELECTORS,
-  },
-};
+  };
+}
 
 export function getCourtAdapter(court: CourtCode): CourtPortalAdapter {
-  return ADAPTERS[court];
+  return buildCourtAdapter(court);
 }
 
 function detectCaptchaOrAccessRestriction(html: string): boolean {
@@ -953,10 +960,49 @@ export async function fetchLiveCourtCase(
 
   const courtDef = getCourtByCode(req.court);
 
-  // 1) Lahore High Court — Principal Seat (L) across Last Hearing + Urgent + Regular Cause Lists,
-  //    then parallel fallback across Rawalpindi (R), Multan (M), and Bahawalpur (B) benches.
-  if (req.court === "LHC") {
+  // 1) Lahore High Court — supports Principal Seat (LHC), Multan Bench (LHC_MULTAN),
+  //    and Rawalpindi Bench (LHC_RAWALPINDI) across Last Hearing + Urgent + Regular Cause Lists.
+  if (
+    req.court === "LHC" ||
+    req.court === "LHC_MULTAN" ||
+    req.court === "LHC_RAWALPINDI"
+  ) {
     const searchToken = buildLhcSearchToken(req.caseNumber, req.year);
+
+    if (req.court === "LHC_MULTAN" || req.court === "LHC_RAWALPINDI") {
+      const targetBench = req.court === "LHC_MULTAN" ? "M" : "R";
+      const benchResult = await queryLhcBench(
+        endpoint,
+        targetBench,
+        searchToken,
+        true
+      );
+      if (benchResult.parsed) {
+        return {
+          attempted: true,
+          success: true,
+          reason: "live_parsed",
+          officialPortalUrl,
+          data: benchResult.parsed,
+        };
+      }
+      if (benchResult.networkErrorReason) {
+        return {
+          attempted: true,
+          success: false,
+          reason: benchResult.networkErrorReason,
+          officialPortalUrl,
+          data: null,
+        };
+      }
+      return {
+        attempted: true,
+        success: false,
+        reason: "case_not_found_in_html",
+        officialPortalUrl,
+        data: null,
+      };
+    }
 
     const lahoreResult = await queryLhcBench(endpoint, "L", searchToken, true);
     if (lahoreResult.parsed) {
