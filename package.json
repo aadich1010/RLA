@@ -9,7 +9,8 @@
     "start": "next start",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",
-    "create-superadmin": "node scripts/create-superadmin.mjs"
+    "create-superadmin": "node scripts/create-superadmin.mjs",
+    "court-sync": "node scripts/court-sync-worker.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",
