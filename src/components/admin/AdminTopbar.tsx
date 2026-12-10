@@ -11,6 +11,7 @@ const ROUTE_TITLES: Record<string, string> = {
   "/admin": "Executive Overview",
   "/admin/inquiries": "Client Consultation Inquiries",
   "/admin/cases": "Previous Cases & Judgments CMS",
+  "/admin/rla-cases": "RLA Cases — Rehmat Law Associates",
   "/admin/tracker": "Court Case Tracker CMS",
   "/admin/videos": "Legal Insights Video Library",
   "/admin/settings": "Firm Configuration & SEO Settings",

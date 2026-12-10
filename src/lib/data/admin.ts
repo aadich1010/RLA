@@ -2,6 +2,7 @@ import "server-only";
 import { format, subDays } from "date-fns";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { requireAdminApi } from "@/lib/auth/admin";
+import { isValidCourtCode } from "@/config/courts";
 import type {
   DashboardMetrics,
   InquiryRow,
@@ -9,6 +10,7 @@ import type {
   LegalVideoRow,
   PaginatedResult,
   PastCaseRow,
+  RlaCaseRow,
   SiteSettingsRow,
   TrackedCaseRow,
 } from "@/types";
@@ -190,8 +192,8 @@ export async function getAdminTrackedCases(params: {
 
   let query = supabase.from("tracked_cases").select("*", { count: "exact" });
 
-  if (params.court && params.court !== "all") {
-    query = query.eq("court_code", params.court as "LHC" | "SCP" | "DSC_LHR");
+  if (params.court && params.court !== "all" && isValidCourtCode(params.court)) {
+    query = query.eq("court_code", params.court);
   }
 
   const rawSearch = params.search?.trim().replace(/[%_,]/g, "");
@@ -206,6 +208,57 @@ export async function getAdminTrackedCases(params: {
     } else {
       query = query.or(
         `case_number.ilike.%${rawSearch}%,case_title.ilike.%${rawSearch}%,petitioner_vs_respondent.ilike.%${rawSearch}%,bench_judge.ilike.%${rawSearch}%`
+      );
+    }
+  }
+
+  const from = (page - 1) * pageSize;
+  const to = from + pageSize - 1;
+
+  const { data, count } = await query
+    .order("updated_at", { ascending: false })
+    .range(from, to);
+
+  const total = count ?? 0;
+  return {
+    items: data ?? [],
+    total,
+    page,
+    pageSize,
+    totalPages: Math.ceil(total / pageSize),
+  };
+}
+
+export async function getAdminRlaCases(params: {
+  search?: string;
+  court?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<PaginatedResult<RlaCaseRow>> {
+  await requireAdminApi();
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) throw new Error("Supabase unavailable.");
+
+  const page = Math.max(1, params.page || 1);
+  const pageSize = Math.min(50, Math.max(1, params.pageSize || 10));
+
+  let query = supabase.from("rla_cases").select("*", { count: "exact" });
+
+  if (params.court && params.court !== "all" && isValidCourtCode(params.court)) {
+    query = query.eq("court_code", params.court);
+  }
+
+  const rawSearch = params.search?.trim().replace(/[%_,]/g, "");
+  if (rawSearch) {
+    const slashMatch = rawSearch.match(/^(.+?)\s*\/\s*(\d{2}|\d{4})$/);
+    if (slashMatch && slashMatch[1]) {
+      const baseNum = slashMatch[1].trim();
+      query = query.or(
+        `case_number.ilike.%${rawSearch}%,case_number.ilike.%${baseNum}%,case_title.ilike.%${rawSearch}%,petitioner_vs_respondent.ilike.%${rawSearch}%,bench_judge.ilike.%${rawSearch}%,court_name.ilike.%${rawSearch}%`
+      );
+    } else {
+      query = query.or(
+        `case_number.ilike.%${rawSearch}%,case_title.ilike.%${rawSearch}%,petitioner_vs_respondent.ilike.%${rawSearch}%,bench_judge.ilike.%${rawSearch}%,court_name.ilike.%${rawSearch}%`
       );
     }
   }

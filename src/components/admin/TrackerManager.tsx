@@ -508,8 +508,10 @@ export function TrackerManager({
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-mutedslate">
           <p>
             <strong className="text-midnight">Live Portal Sync:</strong> Select{" "}
-            <span className="font-medium text-midnight">Lahore High Court</span>{" "}
-            (Last Hearing + Regular &amp; Urgent Cause Lists across all 4 benches) or{" "}
+            <span className="font-medium text-midnight">
+              Lahore High Court (Principal Seat, Multan &amp; Rawalpindi Benches)
+            </span>{" "}
+            or{" "}
             <span className="font-medium text-midnight">
               Supreme Court of Pakistan
             </span>{" "}

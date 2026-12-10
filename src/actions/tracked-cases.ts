@@ -219,13 +219,37 @@ export async function lookupAndTrackCourtCaseAction(input: {
 
     // 3) Clear, honest court-specific explanation
     let message = `No matching case was found on ${courtDef.name} for ${caseNumber}/${caseYear}.`;
-    if (input.courtCode === "LHC") {
+    const isLhcCourt =
+      input.courtCode === "LHC" ||
+      input.courtCode === "LHC_MULTAN" ||
+      input.courtCode === "LHC_RAWALPINDI";
+    const isDistrictPunjabCourt =
+      input.courtCode === "DSC_LHR" ||
+      input.courtCode === "SESSION_COURT" ||
+      input.courtCode === "CIVIL_COURT" ||
+      input.courtCode === "DISTRICT_COURT" ||
+      input.courtCode === "MODEL_TOWN_COURT" ||
+      input.courtCode === "JUDICIAL_COMPLEX";
+    const isCooperativeCourt =
+      input.courtCode === "PCD_SECRETARY" ||
+      input.courtCode === "RCS" ||
+      input.courtCode === "DRCS" ||
+      input.courtCode === "CRCS" ||
+      input.courtCode === "ARCS";
+
+    if (isLhcCourt) {
       if (live.reason === "timeout" || live.reason === "http_error" || live.reason === "captcha_or_blocked") {
         message = runningOnVercel
-          ? `Lahore High Court (data.lhc.gov.pk) requires a Pakistan IP. Start start-court-sync.bat on your Lahore chambers PC to enable live fetching directly on this web portal — or open the official LHC portal below.`
-          : `Lahore High Court portal did not respond in time (${live.reason}). Please retry or verify directly on the official LHC portal.`;
+          ? `${courtDef.name} (data.lhc.gov.pk) requires a Pakistan IP. Start start-court-sync.bat on your Lahore chambers PC to enable live fetching directly on this web portal — or open the official LHC portal below.`
+          : `${courtDef.name} portal did not respond in time (${live.reason}). Please retry or verify directly on the official LHC portal.`;
       } else {
-        message = `No matching case was returned by Lahore High Court (Last Hearing Status, Regular & Urgent Cause Lists across Lahore, Rawalpindi, Multan, and Bahawalpur benches) for ${caseNumber}/${caseYear}.`;
+        const benchHint =
+          input.courtCode === "LHC_MULTAN"
+            ? "Multan Bench (Last Hearing Status, Regular & Urgent Cause Lists)"
+            : input.courtCode === "LHC_RAWALPINDI"
+              ? "Rawalpindi Bench (Last Hearing Status, Regular & Urgent Cause Lists)"
+              : "Last Hearing Status, Regular & Urgent Cause Lists across Lahore, Rawalpindi, Multan, and Bahawalpur benches";
+        message = `No matching case was returned by ${courtDef.name} (${benchHint}) for ${caseNumber}/${caseYear}.`;
       }
     } else if (input.courtCode === "SCP") {
       if (live.reason === "captcha_or_blocked" || live.reason === "timeout" || live.reason === "http_error") {
@@ -235,8 +259,10 @@ export async function lookupAndTrackCourtCaseAction(input: {
       } else {
         message = `Case ${caseNumber}/${caseYear} is not listed on the current active Supreme Court of Pakistan cause list. For older or unfixed Supreme Court cases, check the official reCAPTCHA-protected portal or add a clerk-maintained record below.`;
       }
-    } else if (input.courtCode === "DSC_LHR") {
-      message = `District & Sessions Courts Lahore (dsj.punjab.gov.pk) requires human CAPTCHA verification and does not permit automated scraping. Verify directly on the official portal and save as a clerk-maintained record.`;
+    } else if (isDistrictPunjabCourt) {
+      message = `${courtDef.name} (dsj.punjab.gov.pk) requires human CAPTCHA verification and does not permit automated scraping. Verify directly on the official portal and save as a clerk-maintained record.`;
+    } else if (isCooperativeCourt) {
+      message = `${courtDef.name} does not expose an automated public case API. Enter the hearing details below to maintain an internal clerk-verified record.`;
     }
 
     return {
@@ -424,7 +450,7 @@ export async function refreshTrackedCaseAction(
           live.reason === "disabled_by_config" || live.reason === "endpoint_unconfigured"
             ? "Automated lookup is not permitted on this court portal (CAPTCHA/restriction). Record remains clerk-maintained."
             : isCloudBlocked
-              ? "Pakistan court portals block overseas cloud servers like Vercel. Run start-local.bat on your Pakistan PC (http://localhost:3000/admin/tracker) to refresh live into this shared Supabase database."
+              ? "Pakistan court portals block overseas cloud servers like Vercel. Start start-court-sync.bat on your Lahore chambers PC to refresh live directly from this portal."
               : "External court portal did not return live data for this case (not on current cause list, timeout, or unmatched record). Existing values preserved.",
       },
     };

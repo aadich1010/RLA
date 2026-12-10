@@ -233,17 +233,42 @@ export async function POST(request: NextRequest) {
     let notFoundNotice =
       "No matching case record was found for the specified court, case number, and year.";
 
-    if (courtCode === "LHC") {
+    const isLhcCourt =
+      courtCode === "LHC" ||
+      courtCode === "LHC_MULTAN" ||
+      courtCode === "LHC_RAWALPINDI";
+    const isDistrictPunjabCourt =
+      courtCode === "DSC_LHR" ||
+      courtCode === "SESSION_COURT" ||
+      courtCode === "CIVIL_COURT" ||
+      courtCode === "DISTRICT_COURT" ||
+      courtCode === "MODEL_TOWN_COURT" ||
+      courtCode === "JUDICIAL_COMPLEX";
+    const isCooperativeCourt =
+      courtCode === "PCD_SECRETARY" ||
+      courtCode === "RCS" ||
+      courtCode === "DRCS" ||
+      courtCode === "CRCS" ||
+      courtCode === "ARCS";
+
+    if (isLhcCourt) {
+      const benchScope =
+        courtCode === "LHC_MULTAN"
+          ? "Multan Bench (Last Hearing Status, Regular & Urgent Cause Lists)"
+          : courtCode === "LHC_RAWALPINDI"
+            ? "Rawalpindi Bench (Last Hearing Status, Regular & Urgent Cause Lists)"
+            : "Last Hearing Status, Regular & Urgent Cause Lists across Lahore, Rawalpindi, Multan, and Bahawalpur benches";
       notFoundNotice =
         liveResult.reason === "timeout" || liveResult.reason === "http_error"
-          ? "The Lahore High Court portal did not respond in time and no cached record was found in our chambers registry. Please try again shortly or verify directly on the official portal below."
-          : "No matching case was returned by the Lahore High Court public portal (Last Hearing Status, Regular & Urgent Cause Lists across Lahore, Rawalpindi, Multan, and Bahawalpur benches) or our chambers registry. Double-check the exact case number and institution year (e.g., 62386/26 or 12470/21).";
+          ? `The ${courtDef.name} portal did not respond in time and no cached record was found in our chambers registry. Please try again shortly or verify directly on the official portal below.`
+          : `No matching case was returned by the ${courtDef.name} public portal (${benchScope}) or our chambers registry. Double-check the exact case number and institution year (e.g., 62386/26 or 12470/21).`;
     } else if (courtCode === "SCP") {
       notFoundNotice =
         "This case was not found on the current active Supreme Court of Pakistan cause list or in our chambers registry. For historical or unfixed Supreme Court cases, verify directly on the official Supreme Court Online Case Information portal (reCAPTCHA-protected) below or contact our chambers clerk.";
-    } else if (courtCode === "DSC_LHR") {
-      notFoundNotice =
-        "No clerk-maintained record was found in our tracker for this District & Sessions Court case. Because the Punjab District Judiciary portal requires human CAPTCHA verification, you may verify directly on the official portal below or contact our chambers clerk.";
+    } else if (isDistrictPunjabCourt) {
+      notFoundNotice = `No clerk-maintained record was found in our tracker for this ${courtDef.name} case. Because the Punjab District Judiciary portal requires human CAPTCHA verification, you may verify directly on the official portal below or contact our chambers clerk.`;
+    } else if (isCooperativeCourt) {
+      notFoundNotice = `No clerk-maintained record was found in our tracker for this ${courtDef.name} matter. Please contact our chambers clerk for the latest cooperative court hearing status.`;
     }
 
     const notFoundBody: CaseTrackApiResponse = {
