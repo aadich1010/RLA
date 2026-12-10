@@ -194,11 +194,20 @@ export async function getAdminTrackedCases(params: {
     query = query.eq("court_code", params.court as "LHC" | "SCP" | "DSC_LHR");
   }
 
-  const search = params.search?.trim().replace(/[%_,]/g, "");
-  if (search) {
-    query = query.or(
-      `case_number.ilike.%${search}%,case_title.ilike.%${search}%,petitioner_vs_respondent.ilike.%${search}%,bench_judge.ilike.%${search}%`
-    );
+  const rawSearch = params.search?.trim().replace(/[%_,]/g, "");
+  if (rawSearch) {
+    // Also support combined queries like "62386/26" or "12470/2021" against split case_number + case_year
+    const slashMatch = rawSearch.match(/^(.+?)\s*\/\s*(\d{2}|\d{4})$/);
+    if (slashMatch && slashMatch[1]) {
+      const baseNum = slashMatch[1].trim();
+      query = query.or(
+        `case_number.ilike.%${rawSearch}%,case_number.ilike.%${baseNum}%,case_title.ilike.%${rawSearch}%,petitioner_vs_respondent.ilike.%${rawSearch}%,bench_judge.ilike.%${rawSearch}%`
+      );
+    } else {
+      query = query.or(
+        `case_number.ilike.%${rawSearch}%,case_title.ilike.%${rawSearch}%,petitioner_vs_respondent.ilike.%${rawSearch}%,bench_judge.ilike.%${rawSearch}%`
+      );
+    }
   }
 
   const from = (page - 1) * pageSize;

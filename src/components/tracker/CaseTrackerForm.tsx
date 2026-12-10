@@ -18,7 +18,7 @@ import {
 import { COURTS } from "@/config/courts";
 import { trackCaseLookupSchema, type TrackCaseLookupInput } from "@/lib/validations";
 import type { CaseTrackApiResponse } from "@/types";
-import { formatDateTime, formatRelativeTime } from "@/lib/utils/format";
+import { formatDateTime, formatRelativeTime, parseCaseNumberAndYear } from "@/lib/utils/format";
 
 export function CaseTrackerForm() {
   const [result, setResult] = useState<CaseTrackApiResponse | null>(null);
@@ -27,6 +27,7 @@ export function CaseTrackerForm() {
   const {
     register,
     handleSubmit,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<TrackCaseLookupInput>({
     resolver: zodResolver(trackCaseLookupSchema),
@@ -34,6 +35,16 @@ export function CaseTrackerForm() {
       court: "LHC",
       caseNumber: "",
       year: String(new Date().getFullYear()),
+    },
+  });
+
+  const caseNumberField = register("caseNumber", {
+    onChange: (event) => {
+      const value = String(event.target.value ?? "");
+      if (/\/\s*(\d{2}|\d{4})\s*$/.test(value)) {
+        const parsed = parseCaseNumberAndYear(value);
+        setValue("year", parsed.caseYear, { shouldValidate: true });
+      }
     },
   });
 
@@ -113,10 +124,10 @@ export function CaseTrackerForm() {
             <input
               id="tracker-case-number"
               type="text"
-              placeholder="e.g., 1234 or W.P. 1234"
+              placeholder="e.g., 62386/26, 12470, or C.P.L.A.1283/2026"
               className="form-input font-data"
               aria-invalid={Boolean(errors.caseNumber)}
-              {...register("caseNumber")}
+              {...caseNumberField}
             />
             {errors.caseNumber && (
               <p className="mt-1.5 text-xs text-red-800">

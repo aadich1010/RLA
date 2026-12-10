@@ -3,7 +3,7 @@ import { createSupabasePublicClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { trackCaseLookupSchema } from "@/lib/validations";
 import { checkRateLimit, extractClientIp } from "@/lib/utils/rate-limit";
-import { normalizeCaseNumber } from "@/lib/utils/format";
+import { parseCaseNumberAndYear } from "@/lib/utils/format";
 import { getCourtByCode } from "@/config/courts";
 import { fetchLiveCourtCase, getCourtAdapter } from "@/lib/court-providers";
 import type { CaseTrackApiResponse, TrackedCaseRow } from "@/types";
@@ -57,8 +57,10 @@ export async function POST(request: NextRequest) {
     }
 
     const courtCode = parsed.data.court;
-    const caseNumber = normalizeCaseNumber(parsed.data.caseNumber);
-    const caseYear = parsed.data.year.trim();
+    const { caseNumber, caseYear } = parseCaseNumberAndYear(
+      parsed.data.caseNumber,
+      parsed.data.year
+    );
     const courtDef = getCourtByCode(courtCode);
     const adapter = getCourtAdapter(courtCode);
     const officialPortalUrl = adapter.getOfficialPortalUrl();
@@ -215,10 +217,12 @@ export async function POST(request: NextRequest) {
 
     if (courtCode === "LHC") {
       notFoundNotice =
-        "No matching case was returned by the Lahore High Court public portal or our chambers registry for that case number and year. Double-check the exact numeric case number and institution year (for example, Case Number 12470 with Year 2021, or 12470/21).";
+        liveResult.reason === "timeout" || liveResult.reason === "http_error"
+          ? "The Lahore High Court portal did not respond in time and no cached record was found in our chambers registry. Please try again shortly or verify directly on the official portal below."
+          : "No matching case was returned by the Lahore High Court public portal (Last Hearing Status, Regular & Urgent Cause Lists across Lahore, Rawalpindi, Multan, and Bahawalpur benches) or our chambers registry. Double-check the exact case number and institution year (e.g., 62386/26 or 12470/21).";
     } else if (courtCode === "SCP") {
       notFoundNotice =
-        "No clerk-maintained record was found in our tracker for this Supreme Court case. Because the Supreme Court of Pakistan portal uses automated access restrictions, you may verify directly on the official Supreme Court portal below or contact our chambers clerk.";
+        "This case was not found on the current active Supreme Court of Pakistan cause list or in our chambers registry. For historical or unfixed Supreme Court cases, verify directly on the official Supreme Court Online Case Information portal (reCAPTCHA-protected) below or contact our chambers clerk.";
     } else if (courtCode === "DSC_LHR") {
       notFoundNotice =
         "No clerk-maintained record was found in our tracker for this District & Sessions Court case. Because the Punjab District Judiciary portal requires human CAPTCHA verification, you may verify directly on the official portal below or contact our chambers clerk.";
