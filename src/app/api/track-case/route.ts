@@ -6,7 +6,10 @@ import { checkRateLimit, extractClientIp } from "@/lib/utils/rate-limit";
 import { parseCaseNumberAndYear } from "@/lib/utils/format";
 import { getCourtByCode } from "@/config/courts";
 import { fetchLiveCourtCase, getCourtAdapter } from "@/lib/court-providers";
+import { dispatchCourtSyncJob } from "@/lib/court-providers/sync-queue";
 import type { CaseTrackApiResponse, TrackedCaseRow } from "@/types";
+
+export const maxDuration = 30;
 
 const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
 
@@ -109,15 +112,30 @@ export async function POST(request: NextRequest) {
     }
 
     // STEP 3 — Attempt External Court Lookup (when permitted & enabled)
-    const liveResult = await fetchLiveCourtCase({
-      court: courtCode,
-      caseNumber,
-      year: caseYear,
-    });
+    // On overseas Vercel servers, dispatch to the firm's Pakistan Chambers Sync Worker if online.
+    const adminClient = createSupabaseAdminClient();
+    let liveResult =
+      process.env.VERCEL && adminClient
+        ? await dispatchCourtSyncJob(adminClient, {
+            courtCode,
+            caseNumber,
+            caseYear,
+            autoSave: true,
+            officialPortalUrl,
+            timeoutMs: 8500,
+          })
+        : null;
+
+    if (!liveResult) {
+      liveResult = await fetchLiveCourtCase({
+        court: courtCode,
+        caseNumber,
+        year: caseYear,
+      });
+    }
 
     if (liveResult.success && liveResult.data) {
       const nowIso = new Date().toISOString();
-      const adminClient = createSupabaseAdminClient();
 
       let savedRecord: TrackedCaseRow | null = null;
 

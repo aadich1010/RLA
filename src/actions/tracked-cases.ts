@@ -8,6 +8,7 @@ import { getCourtByCode } from "@/config/courts";
 import { parseCaseNumberAndYear } from "@/lib/utils/format";
 import { sanitizePlainText } from "@/lib/utils/sanitize";
 import { fetchLiveCourtCase, getCourtAdapter } from "@/lib/court-providers";
+import { dispatchCourtSyncJob } from "@/lib/court-providers/sync-queue";
 import type {
   ActionResult,
   AdditionalTrackedMatch,
@@ -67,12 +68,29 @@ export async function lookupAndTrackCourtCaseAction(input: {
       return { success: false, error: "Database unavailable." };
     }
 
-    // 1) Query live court portal
-    const live = await fetchLiveCourtCase({
-      court: input.courtCode,
-      caseNumber,
-      year: caseYear,
-    });
+    // 1) Query live court portal:
+    //    - On Vercel (overseas), dispatch to the firm's Pakistan Chambers Sync Worker if online.
+    //    - Otherwise (or locally in Pakistan), query the official court portal directly.
+    const runningOnVercel = Boolean(process.env.VERCEL);
+    let live = runningOnVercel
+      ? await dispatchCourtSyncJob(supabase, {
+          courtCode: input.courtCode,
+          caseNumber,
+          caseYear,
+          autoSave,
+          requestedBy: admin.userId,
+          officialPortalUrl: defaultPortalUrl,
+          timeoutMs: 8500,
+        })
+      : null;
+
+    if (!live) {
+      live = await fetchLiveCourtCase({
+        court: input.courtCode,
+        caseNumber,
+        year: caseYear,
+      });
+    }
 
     if (live.success && live.data) {
       const nowIso = new Date().toISOString();
@@ -200,12 +218,11 @@ export async function lookupAndTrackCourtCaseAction(input: {
     }
 
     // 3) Clear, honest court-specific explanation
-    const runningOnVercel = Boolean(process.env.VERCEL);
     let message = `No matching case was found on ${courtDef.name} for ${caseNumber}/${caseYear}.`;
     if (input.courtCode === "LHC") {
       if (live.reason === "timeout" || live.reason === "http_error" || live.reason === "captcha_or_blocked") {
         message = runningOnVercel
-          ? `Lahore High Court (data.lhc.gov.pk) geo-blocks overseas cloud servers (including Vercel). Run start-local.bat on your Pakistan office PC and open http://localhost:3000/admin/tracker to fetch live directly into this shared Supabase database — or open the official LHC portal below and add manually.`
+          ? `Lahore High Court (data.lhc.gov.pk) requires a Pakistan IP. Start start-court-sync.bat on your Lahore chambers PC to enable live fetching directly on this web portal — or open the official LHC portal below.`
           : `Lahore High Court portal did not respond in time (${live.reason}). Please retry or verify directly on the official LHC portal.`;
       } else {
         message = `No matching case was returned by Lahore High Court (Last Hearing Status, Regular & Urgent Cause Lists across Lahore, Rawalpindi, Multan, and Bahawalpur benches) for ${caseNumber}/${caseYear}.`;
@@ -213,7 +230,7 @@ export async function lookupAndTrackCourtCaseAction(input: {
     } else if (input.courtCode === "SCP") {
       if (live.reason === "captcha_or_blocked" || live.reason === "timeout" || live.reason === "http_error") {
         message = runningOnVercel
-          ? `Supreme Court of Pakistan (scp.gov.pk) blocks overseas cloud datacenter IPs (Cloudflare 403 on Vercel). Run start-local.bat on your Pakistan office PC (http://localhost:3000/admin/tracker) to fetch active SCP cause-list cases live into this shared Supabase database — or verify on the official portal below.`
+          ? `Supreme Court of Pakistan (scp.gov.pk) blocks overseas datacenter IPs. Start start-court-sync.bat on your Lahore chambers PC to enable live active cause-list fetching directly here — or verify on the official portal below.`
           : `Supreme Court of Pakistan portal could not be reached (${live.reason}). Verify directly on the official portal below or add a clerk-maintained record.`;
       } else {
         message = `Case ${caseNumber}/${caseYear} is not listed on the current active Supreme Court of Pakistan cause list. For older or unfixed Supreme Court cases, check the official reCAPTCHA-protected portal or add a clerk-maintained record below.`;
@@ -344,11 +361,26 @@ export async function refreshTrackedCaseAction(
       return { success: false, error: "Tracked case not found." };
     }
 
-    const live = await fetchLiveCourtCase({
-      court: existing.court_code,
-      caseNumber: existing.case_number,
-      year: existing.case_year,
-    });
+    const adapter = getCourtAdapter(existing.court_code);
+    let live = process.env.VERCEL
+      ? await dispatchCourtSyncJob(supabase, {
+          courtCode: existing.court_code,
+          caseNumber: existing.case_number,
+          caseYear: existing.case_year,
+          autoSave: false,
+          requestedBy: admin.userId,
+          officialPortalUrl: adapter.getOfficialPortalUrl(),
+          timeoutMs: 8500,
+        })
+      : null;
+
+    if (!live) {
+      live = await fetchLiveCourtCase({
+        court: existing.court_code,
+        caseNumber: existing.case_number,
+        year: existing.case_year,
+      });
+    }
 
     if (live.success && live.data) {
       await supabase
