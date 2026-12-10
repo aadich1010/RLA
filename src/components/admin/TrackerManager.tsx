@@ -38,6 +38,7 @@ interface TrackerManagerProps {
   data: PaginatedResult<TrackedCaseRow>;
   initialSearch: string;
   initialCourt: string;
+  syncWorkerOnline?: boolean;
 }
 
 function looksLikeCaseNumberQuery(query: string): boolean {
@@ -50,6 +51,7 @@ export function TrackerManager({
   data,
   initialSearch,
   initialCourt,
+  syncWorkerOnline = false,
 }: TrackerManagerProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -503,18 +505,26 @@ export function TrackerManager({
           </button>
         </div>
 
-        <p className="text-[11px] text-mutedslate">
-          <strong className="text-midnight">Live Portal Sync:</strong> Select{" "}
-          <span className="font-medium text-midnight">Lahore High Court</span>{" "}
-          (Last Hearing + Regular &amp; Urgent Cause Lists across all 4 benches) or{" "}
-          <span className="font-medium text-midnight">
-            Supreme Court of Pakistan
-          </span>{" "}
-          (active cause list), enter a case number like{" "}
-          <code className="font-data text-midnight">62386/26</code>, and click{" "}
-          <strong>Search</strong> or <strong>Fetch Live from Court</strong> to fetch
-          and save automatically.
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-mutedslate">
+          <p>
+            <strong className="text-midnight">Live Portal Sync:</strong> Select{" "}
+            <span className="font-medium text-midnight">Lahore High Court</span>{" "}
+            (Last Hearing + Regular &amp; Urgent Cause Lists across all 4 benches) or{" "}
+            <span className="font-medium text-midnight">
+              Supreme Court of Pakistan
+            </span>{" "}
+            (active cause list), enter a case number like{" "}
+            <code className="font-data text-midnight">62386/26</code>, and click{" "}
+            <strong>Search</strong> or <strong>Fetch Live from Court</strong> to fetch
+            and save automatically.
+          </p>
+          {syncWorkerOnline && (
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-sm border border-emerald-700/25 bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-emerald-900">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
+              Pakistan Court Sync Online
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Live Court Lookup Result Card */}
