@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { extractYouTubeId } from "@/lib/youtube";
+import { COURT_CODES } from "@/config/courts";
 
 const optionalTrimmedString = (maxLength: number) =>
   z
@@ -80,9 +81,9 @@ export const inquiryStatusUpdateSchema = z.object({
 const currentMaxYear = new Date().getFullYear() + 1;
 
 export const trackCaseLookupSchema = z.object({
-  court: z.enum(["LHC", "SCP", "DSC_LHR"], {
+  court: z.enum(COURT_CODES, {
     errorMap: () => ({
-      message: "Please select a supported court (LHC, SCP, or DSC_LHR).",
+      message: "Please select a supported court forum.",
     }),
   }),
   caseNumber: z
@@ -111,7 +112,7 @@ export type TrackCaseLookupInput = z.infer<typeof trackCaseLookupSchema>;
 // ----------------------------------------------------------------------------
 export const trackedCaseAdminSchema = z.object({
   id: z.string().uuid().optional(),
-  courtCode: z.enum(["LHC", "SCP", "DSC_LHR"]),
+  courtCode: z.enum(COURT_CODES),
   caseNumber: z
     .string()
     .trim()

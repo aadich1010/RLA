@@ -1,6 +1,21 @@
 export type InquiryStatus = "pending" | "contacted" | "closed";
 export type AdminRole = "super_admin" | "admin" | "clerk";
-export type CourtCode = "LHC" | "SCP" | "DSC_LHR";
+export type CourtCode =
+  | "LHC"
+  | "LHC_MULTAN"
+  | "LHC_RAWALPINDI"
+  | "SCP"
+  | "DSC_LHR"
+  | "PCD_SECRETARY"
+  | "RCS"
+  | "DRCS"
+  | "CRCS"
+  | "ARCS"
+  | "SESSION_COURT"
+  | "CIVIL_COURT"
+  | "DISTRICT_COURT"
+  | "MODEL_TOWN_COURT"
+  | "JUDICIAL_COMPLEX";
 export type TrackedCaseSourceType = "manual" | "court_portal";
 export type CourtSyncJobStatus =
   | "pending"
@@ -112,6 +127,27 @@ export type TrackedCaseRow = {
   source_portal_url: string | null;
   clerk_notes: string | null;
   last_synced_at: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type RlaCaseRow = {
+  id: string;
+  court_code: CourtCode;
+  court_name: string;
+  case_number: string;
+  case_year: string;
+  case_title: string | null;
+  petitioner_vs_respondent: string | null;
+  next_hearing_date: string | null;
+  bench_judge: string | null;
+  case_status: string | null;
+  source_type: TrackedCaseSourceType;
+  source_portal_url: string | null;
+  clerk_notes: string | null;
+  last_synced_at: string | null;
+  created_by: string | null;
   updated_by: string | null;
   created_at: string;
   updated_at: string;
@@ -270,6 +306,45 @@ export type Database = {
           source_portal_url?: string | null;
           clerk_notes?: string | null;
           last_synced_at?: string | null;
+          updated_by?: string | null;
+        };
+        Update: {
+          court_code?: CourtCode;
+          court_name?: string;
+          case_number?: string;
+          case_year?: string;
+          case_title?: string | null;
+          petitioner_vs_respondent?: string | null;
+          next_hearing_date?: string | null;
+          bench_judge?: string | null;
+          case_status?: string | null;
+          source_type?: TrackedCaseSourceType;
+          source_portal_url?: string | null;
+          clerk_notes?: string | null;
+          last_synced_at?: string | null;
+          updated_by?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      rla_cases: {
+        Row: RlaCaseRow;
+        Insert: {
+          id?: string;
+          court_code: CourtCode;
+          court_name: string;
+          case_number: string;
+          case_year: string;
+          case_title?: string | null;
+          petitioner_vs_respondent?: string | null;
+          next_hearing_date?: string | null;
+          bench_judge?: string | null;
+          case_status?: string | null;
+          source_type?: TrackedCaseSourceType;
+          source_portal_url?: string | null;
+          clerk_notes?: string | null;
+          last_synced_at?: string | null;
+          created_by?: string | null;
           updated_by?: string | null;
         };
         Update: {
