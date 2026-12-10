@@ -122,7 +122,7 @@ export async function POST(request: NextRequest) {
             caseYear,
             autoSave: true,
             officialPortalUrl,
-            timeoutMs: 8500,
+            timeoutMs: 15000,
           })
         : null;
 

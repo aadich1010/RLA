@@ -80,7 +80,7 @@ export async function lookupAndTrackCourtCaseAction(input: {
           autoSave,
           requestedBy: admin.userId,
           officialPortalUrl: defaultPortalUrl,
-          timeoutMs: 8500,
+          timeoutMs: 15000,
         })
       : null;
 
@@ -370,7 +370,7 @@ export async function refreshTrackedCaseAction(
           autoSave: false,
           requestedBy: admin.userId,
           officialPortalUrl: adapter.getOfficialPortalUrl(),
-          timeoutMs: 8500,
+          timeoutMs: 15000,
         })
       : null;
 

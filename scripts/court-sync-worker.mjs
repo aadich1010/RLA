@@ -610,7 +610,20 @@ async function main() {
   const { supabase, adminUserId } = await createAuthenticatedClient();
   const workerId = `pk-chambers-${os.hostname().toLowerCase().replace(/[^a-z0-9-]/g, "")}`;
 
+  async function ensureSession() {
+    const email = process.env.COURT_SYNC_ADMIN_EMAIL?.trim();
+    const password = process.env.COURT_SYNC_ADMIN_PASSWORD;
+    if (!email || !password || !isPlaceholder(process.env.SUPABASE_SERVICE_ROLE_KEY)) {
+      return;
+    }
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) {
+      await supabase.auth.signInWithPassword({ email, password });
+    }
+  }
+
   async function sendHeartbeat() {
+    await ensureSession();
     const { error } = await supabase.from("court_sync_workers").upsert(
       {
         worker_id: workerId,
