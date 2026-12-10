@@ -2,6 +2,36 @@ export type InquiryStatus = "pending" | "contacted" | "closed";
 export type AdminRole = "super_admin" | "admin" | "clerk";
 export type CourtCode = "LHC" | "SCP" | "DSC_LHR";
 export type TrackedCaseSourceType = "manual" | "court_portal";
+export type CourtSyncJobStatus =
+  | "pending"
+  | "processing"
+  | "completed"
+  | "not_found"
+  | "failed";
+
+export type CourtSyncWorkerRow = {
+  worker_id: string;
+  label: string;
+  last_seen_at: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CourtSyncJobRow = {
+  id: string;
+  court_code: CourtCode;
+  case_number: string;
+  case_year: string;
+  auto_save: boolean;
+  status: CourtSyncJobStatus;
+  result_payload: Record<string, unknown> | null;
+  error_message: string | null;
+  requested_by: string | null;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+};
 
 export type AdminUserRow = {
   id: string;
@@ -280,6 +310,45 @@ export type Database = {
           category?: string | null;
           description?: string | null;
           is_published?: boolean;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      court_sync_workers: {
+        Row: CourtSyncWorkerRow;
+        Insert: {
+          worker_id: string;
+          label?: string;
+          last_seen_at?: string;
+          metadata?: Record<string, unknown>;
+        };
+        Update: {
+          label?: string;
+          last_seen_at?: string;
+          metadata?: Record<string, unknown>;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      court_sync_jobs: {
+        Row: CourtSyncJobRow;
+        Insert: {
+          id?: string;
+          court_code: CourtCode;
+          case_number: string;
+          case_year: string;
+          auto_save?: boolean;
+          status?: CourtSyncJobStatus;
+          result_payload?: Record<string, unknown> | null;
+          error_message?: string | null;
+          requested_by?: string | null;
+          completed_at?: string | null;
+        };
+        Update: {
+          status?: CourtSyncJobStatus;
+          result_payload?: Record<string, unknown> | null;
+          error_message?: string | null;
+          completed_at?: string | null;
           updated_at?: string;
         };
         Relationships: [];
