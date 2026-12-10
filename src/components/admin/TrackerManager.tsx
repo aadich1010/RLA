@@ -12,6 +12,12 @@ import {
   X,
   CheckCircle2,
   UserCheck,
+  Globe,
+  ExternalLink,
+  CalendarClock,
+  Gavel,
+  Info,
+  Loader2,
 } from "lucide-react";
 import type { CourtCode, PaginatedResult, TrackedCaseRow } from "@/types";
 import { COURTS } from "@/config/courts";
@@ -21,15 +27,23 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
 import {
   deleteTrackedCaseAction,
+  lookupAndTrackCourtCaseAction,
   refreshTrackedCaseAction,
   saveTrackedCaseAction,
+  type AdminLiveLookupResult,
 } from "@/actions/tracked-cases";
-import { formatDateTime } from "@/lib/utils/format";
+import { formatDateTime, parseCaseNumberAndYear } from "@/lib/utils/format";
 
 interface TrackerManagerProps {
   data: PaginatedResult<TrackedCaseRow>;
   initialSearch: string;
   initialCourt: string;
+}
+
+function looksLikeCaseNumberQuery(query: string): boolean {
+  const trimmed = query.trim();
+  if (!trimmed) return false;
+  return /\d/.test(trimmed) && /^[A-Za-z0-9\s/.-]+$/.test(trimmed);
 }
 
 export function TrackerManager({
@@ -43,9 +57,13 @@ export function TrackerManager({
 
   const [search, setSearch] = useState(initialSearch);
   const [courtFilter, setCourtFilter] = useState(initialCourt);
+  const [fetchingLive, setFetchingLive] = useState(false);
+  const [liveResult, setLiveResult] = useState<AdminLiveLookupResult | null>(null);
+
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<TrackedCaseRow | null>(null);
   const [saving, setSaving] = useState(false);
+  const [modalFetching, setModalFetching] = useState(false);
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<TrackedCaseRow | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -62,17 +80,25 @@ export function TrackerManager({
   const [sourcePortalUrl, setSourcePortalUrl] = useState("");
   const [clerkNotes, setClerkNotes] = useState("");
 
-  function openCreate() {
+  function openCreate(prefill?: {
+    court?: CourtCode;
+    number?: string;
+    year?: string;
+    portalUrl?: string | null;
+  }) {
     setEditing(null);
-    setCourtCode("LHC");
-    setCaseNumber("");
-    setCaseYear(String(new Date().getFullYear()));
+    setCourtCode(
+      prefill?.court ??
+        (courtFilter !== "all" ? (courtFilter as CourtCode) : "LHC")
+    );
+    setCaseNumber(prefill?.number ?? "");
+    setCaseYear(prefill?.year ?? String(new Date().getFullYear()));
     setCaseTitle("");
     setParties("");
     setNextHearingDate("");
     setBenchJudge("");
     setCaseStatus("Pending / Fixed for Hearing");
-    setSourcePortalUrl("");
+    setSourcePortalUrl(prefill?.portalUrl ?? "");
     setClerkNotes("");
     setModalOpen(true);
   }
@@ -101,6 +127,107 @@ export function TrackerManager({
         qs.toString() ? `/admin/tracker?${qs.toString()}` : "/admin/tracker"
       );
     });
+  }
+
+  async function runLiveCourtFetch(targetCourt?: CourtCode, rawQuery?: string) {
+    const selectedCourt: CourtCode =
+      targetCourt ??
+      (courtFilter !== "all" ? (courtFilter as CourtCode) : "LHC");
+    const queryValue = (rawQuery ?? search).trim();
+
+    if (!queryValue) {
+      toast.error("Enter a case number first (e.g., 62386/26 or 12470/21).");
+      return;
+    }
+
+    if (courtFilter === "all" && !targetCourt) {
+      setCourtFilter("LHC");
+    }
+
+    setFetchingLive(true);
+    setLiveResult(null);
+
+    const res = await lookupAndTrackCourtCaseAction({
+      courtCode: selectedCourt,
+      caseNumber: queryValue,
+      autoSave: true,
+    });
+
+    setFetchingLive(false);
+
+    if (!res.success || !res.data) {
+      toast.error(res.error || "Failed to fetch live court data.");
+      return;
+    }
+
+    setLiveResult(res.data);
+
+    if (res.data.found && res.data.record) {
+      toast.success(res.data.message);
+      applyFilter(res.data.parsedCaseNumber, selectedCourt);
+      router.refresh();
+    } else {
+      toast.info(res.data.message);
+    }
+  }
+
+  async function handleToolbarSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = search.trim();
+
+    // When a specific court is selected and the admin enters a case number (e.g., 62386/26),
+    // fetch directly from the live court portal and sync into the tracked cases registry.
+    if (courtFilter !== "all" && looksLikeCaseNumberQuery(trimmed)) {
+      await runLiveCourtFetch(courtFilter as CourtCode, trimmed);
+      return;
+    }
+
+    setLiveResult(null);
+    applyFilter(trimmed, courtFilter);
+  }
+
+  async function handleModalFetchLive() {
+    if (!caseNumber.trim()) {
+      toast.error("Enter a case number first to fetch live details.");
+      return;
+    }
+
+    setModalFetching(true);
+    const res = await lookupAndTrackCourtCaseAction({
+      courtCode,
+      caseNumber,
+      caseYear,
+      autoSave: false,
+    });
+    setModalFetching(false);
+
+    if (!res.success || !res.data) {
+      toast.error(res.error || "Live lookup failed.");
+      return;
+    }
+
+    if (res.data.found && res.data.record) {
+      setCaseNumber(res.data.parsedCaseNumber);
+      setCaseYear(res.data.parsedYear);
+      if (res.data.record.case_title) setCaseTitle(res.data.record.case_title);
+      if (res.data.record.petitioner_vs_respondent) {
+        setParties(res.data.record.petitioner_vs_respondent);
+      }
+      if (res.data.record.next_hearing_date) {
+        setNextHearingDate(res.data.record.next_hearing_date);
+      }
+      if (res.data.record.bench_judge) setBenchJudge(res.data.record.bench_judge);
+      if (res.data.record.case_status) setCaseStatus(res.data.record.case_status);
+      if (res.data.officialPortalUrl) {
+        setSourcePortalUrl(res.data.officialPortalUrl);
+      }
+      toast.success(res.data.message);
+    } else {
+      toast.info(res.data.message);
+      if (res.data.officialPortalUrl && !sourcePortalUrl) {
+        setSourcePortalUrl(res.data.officialPortalUrl);
+      }
+    }
   }
 
   function buildPageHref(page: number) {
@@ -248,7 +375,7 @@ export function TrackerManager({
             type="button"
             onClick={() => handleRefresh(row)}
             disabled={refreshingId === row.id}
-            title="Attempt live external court portal sync"
+            title="Refresh live from official court portal"
             className="inline-flex items-center justify-center rounded-sm border border-midnight/15 bg-white p-1.5 text-midnight hover:border-champagne hover:text-champagne disabled:opacity-50"
           >
             <RefreshCw
@@ -280,56 +407,281 @@ export function TrackerManager({
 
   return (
     <div className="space-y-6">
-      <div className="surface-card flex flex-col gap-4 p-4 lg:flex-row lg:items-center lg:justify-between">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            applyFilter(search, courtFilter);
-          }}
-          className="flex flex-wrap items-center gap-2"
-        >
-          <select
-            value={courtFilter}
-            onChange={(e) => {
-              setCourtFilter(e.target.value);
-              applyFilter(search, e.target.value);
-            }}
-            aria-label="Filter by court"
-            className="form-input w-auto py-2 text-xs"
+      {/* Live Court Search & Registry Filter Bar */}
+      <div className="surface-card space-y-3 p-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <form
+            onSubmit={handleToolbarSubmit}
+            className="flex flex-wrap items-center gap-2"
           >
-            <option value="all">All Courts</option>
-            {COURTS.map((c) => (
-              <option key={c.code} value={c.code}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+            <select
+              value={courtFilter}
+              onChange={(e) => {
+                setCourtFilter(e.target.value);
+                setLiveResult(null);
+                applyFilter(search, e.target.value);
+              }}
+              aria-label="Select court forum"
+              className="form-input w-auto py-2 text-xs"
+            >
+              <option value="all">All Courts</option>
+              {COURTS.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
 
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-mutedslate" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Case no., parties, bench..."
-              className="form-input py-2 pl-9 text-xs sm:w-64"
-            />
-          </div>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-mutedslate" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="e.g., 62386/26, 12470/21, C.P.L.A.1283/2026..."
+                className="form-input py-2 pl-9 text-xs sm:w-72"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={isPending || fetchingLive}
+              className="btn-outline-navy px-4 py-2 text-[11px]"
+            >
+              {fetchingLive ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Fetching...
+                </>
+              ) : (
+                "Search"
+              )}
+            </button>
+
+            <button
+              type="button"
+              disabled={fetchingLive || !search.trim()}
+              onClick={() =>
+                runLiveCourtFetch(
+                  courtFilter !== "all" ? (courtFilter as CourtCode) : "LHC",
+                  search
+                )
+              }
+              className="btn-gold px-4 py-2 text-[11px]"
+            >
+              {fetchingLive ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Globe className="h-3.5 w-3.5" />
+              )}
+              Fetch Live from Court
+            </button>
+
+            {(search || courtFilter !== "all") && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch("");
+                  setCourtFilter("all");
+                  setLiveResult(null);
+                  applyFilter("", "all");
+                }}
+                className="px-2 py-2 text-xs font-medium text-mutedslate hover:text-midnight"
+              >
+                Reset
+              </button>
+            )}
+          </form>
 
           <button
-            type="submit"
-            disabled={isPending}
-            className="btn-outline-navy px-4 py-2 text-[11px]"
+            type="button"
+            onClick={() => openCreate()}
+            className="btn-navy px-5 py-2.5"
           >
-            Search
+            <Plus className="h-4 w-4 text-champagne" />
+            Add Tracked Case
           </button>
-        </form>
+        </div>
 
-        <button type="button" onClick={openCreate} className="btn-navy px-5 py-2.5">
-          <Plus className="h-4 w-4 text-champagne" />
-          Add Tracked Case
-        </button>
+        <p className="text-[11px] text-mutedslate">
+          <strong className="text-midnight">Live Portal Sync:</strong> Select{" "}
+          <span className="font-medium text-midnight">Lahore High Court</span>{" "}
+          (Last Hearing + Regular &amp; Urgent Cause Lists across all 4 benches) or{" "}
+          <span className="font-medium text-midnight">
+            Supreme Court of Pakistan
+          </span>{" "}
+          (active cause list), enter a case number like{" "}
+          <code className="font-data text-midnight">62386/26</code>, and click{" "}
+          <strong>Search</strong> or <strong>Fetch Live from Court</strong> to fetch
+          and save automatically.
+        </p>
       </div>
+
+      {/* Live Court Lookup Result Card */}
+      {liveResult && liveResult.found && liveResult.record && (
+        <div className="surface-card overflow-hidden border-emerald-700/25">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-champagne/25 bg-midnight px-5 py-4 text-ivory">
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-champagne">
+                {liveResult.record.court_name} &bull; Live Portal Sync
+              </p>
+              <h3 className="mt-0.5 font-serif text-lg font-medium text-ivory">
+                {liveResult.record.case_title ||
+                  `Case No. ${liveResult.record.case_number} / ${liveResult.record.case_year}`}
+              </h3>
+            </div>
+            <div className="flex items-center gap-2">
+              {liveResult.officialPortalUrl && (
+                <a
+                  href={liveResult.officialPortalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-sm border border-white/20 px-3 py-1.5 text-[11px] font-medium text-ivory/90 hover:border-champagne hover:text-champagne"
+                >
+                  Official Portal
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => setLiveResult(null)}
+                aria-label="Dismiss live lookup card"
+                className="rounded-sm p-1 text-ivory/70 hover:bg-white/10 hover:text-ivory"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="grid gap-4 bg-emerald-50/40 p-5 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-mutedslate">
+                Petitioner vs. Respondent
+              </p>
+              <p className="mt-1 text-xs font-semibold text-midnight">
+                {liveResult.record.petitioner_vs_respondent || "—"}
+              </p>
+            </div>
+            <div>
+              <p className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-mutedslate">
+                <CalendarClock className="h-3 w-3 text-champagne" />
+                Hearing Date
+              </p>
+              <p className="mt-1 font-data text-xs font-semibold text-midnight">
+                {liveResult.record.next_hearing_date || "—"}
+              </p>
+            </div>
+            <div>
+              <p className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-mutedslate">
+                <Gavel className="h-3 w-3 text-champagne" />
+                Bench / Judge
+              </p>
+              <p className="mt-1 text-xs font-semibold text-midnight">
+                {liveResult.record.bench_judge || "—"}
+              </p>
+            </div>
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-mutedslate">
+                Status / Short Result
+              </p>
+              <p className="mt-1 text-xs font-semibold text-midnight">
+                {liveResult.record.case_status || "—"}
+              </p>
+            </div>
+          </div>
+
+          {liveResult.additionalMatches &&
+            liveResult.additionalMatches.length > 0 && (
+              <div className="border-t border-midnight/10 bg-white px-5 py-4">
+                <p className="mb-2.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-champagne">
+                  Related Applications / Matching Entries (
+                  {liveResult.additionalMatches.length})
+                </p>
+                <div className="overflow-x-auto rounded-sm border border-midnight/10">
+                  <table className="w-full min-w-[540px] border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-midnight/10 bg-ivory/80 text-[10px] uppercase tracking-wider text-mutedslate">
+                        <th className="px-3 py-2">Case / CM #</th>
+                        <th className="px-3 py-2">Parties</th>
+                        <th className="px-3 py-2">Bench / Judge</th>
+                        <th className="px-3 py-2">Hearing Date</th>
+                        <th className="px-3 py-2">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-midnight/10">
+                      {liveResult.additionalMatches.map((m, idx) => (
+                        <tr key={`${m.caseTitle}-${idx}`}>
+                          <td className="px-3 py-2 font-data font-semibold text-midnight">
+                            {m.caseTitle}
+                          </td>
+                          <td className="px-3 py-2 text-midnight">
+                            {m.petitionerVsRespondent}
+                          </td>
+                          <td className="px-3 py-2 text-mutedslate">
+                            {m.benchJudge}
+                          </td>
+                          <td className="px-3 py-2 font-data text-midnight">
+                            {m.hearingDate}
+                          </td>
+                          <td className="px-3 py-2 text-midnight">
+                            {m.caseStatus}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+        </div>
+      )}
+
+      {/* Live Court Lookup Not-Found / CAPTCHA Notice */}
+      {liveResult && !liveResult.found && (
+        <div className="surface-card flex flex-col gap-4 border-amber-700/25 bg-amber-50/70 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <Info className="mt-0.5 h-5 w-5 shrink-0 text-amber-800" />
+            <div>
+              <p className="text-sm font-semibold text-midnight">
+                Live Portal Result ({liveResult.parsedCaseNumber}/
+                {liveResult.parsedYear})
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-midnight/80">
+                {liveResult.message}
+              </p>
+            </div>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {liveResult.officialPortalUrl && (
+              <a
+                href={liveResult.officialPortalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-outline-navy px-3.5 py-2 text-[11px]"
+              >
+                Open Official Portal
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={() =>
+                openCreate({
+                  court:
+                    courtFilter !== "all" ? (courtFilter as CourtCode) : "LHC",
+                  number: liveResult.parsedCaseNumber,
+                  year: liveResult.parsedYear,
+                  portalUrl: liveResult.officialPortalUrl,
+                })
+              }
+              className="btn-navy px-3.5 py-2 text-[11px]"
+            >
+              <Plus className="h-3.5 w-3.5 text-champagne" />
+              Add Manually
+            </button>
+          </div>
+        </div>
+      )}
 
       <DataTable
         columns={columns}
@@ -338,12 +690,36 @@ export function TrackerManager({
         emptyState={
           <EmptyState
             title="No Tracked Cases Registered"
-            description="Add active client court matters here so clients can check their hearing dates, bench assignments, and clerk-verified updates on /track-case."
+            description="Search any Lahore High Court or Supreme Court active cause-list case above to fetch and track it live, or add a clerk-maintained court matter manually."
             action={
-              <button type="button" onClick={openCreate} className="btn-navy">
-                <Plus className="h-4 w-4 text-champagne" />
-                Add First Tracked Case
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                {search.trim() && (
+                  <button
+                    type="button"
+                    disabled={fetchingLive}
+                    onClick={() =>
+                      runLiveCourtFetch(
+                        courtFilter !== "all"
+                          ? (courtFilter as CourtCode)
+                          : "LHC",
+                        search
+                      )
+                    }
+                    className="btn-gold"
+                  >
+                    <Globe className="h-4 w-4" />
+                    Fetch &ldquo;{search.trim()}&rdquo; Live
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => openCreate()}
+                  className="btn-navy"
+                >
+                  <Plus className="h-4 w-4 text-champagne" />
+                  Add First Tracked Case
+                </button>
+              </div>
             }
           />
         }
@@ -366,10 +742,13 @@ export function TrackerManager({
             <div className="flex items-center justify-between border-b border-midnight/10 bg-midnight px-6 py-4 text-ivory">
               <div>
                 <h2 className="font-serif text-xl font-medium">
-                  {editing ? "Update Tracked Court Case" : "Register Tracked Court Case"}
+                  {editing
+                    ? "Update Tracked Court Case"
+                    : "Register Tracked Court Case"}
                 </h2>
                 <p className="mt-0.5 text-xs text-ivory/65">
-                  Manual updates are transparently labeled as Clerk-Maintained Records.
+                  Fetch live details from supported portals or enter clerk-verified
+                  case updates.
                 </p>
               </div>
               <button
@@ -409,8 +788,15 @@ export function TrackerManager({
                     id="tc-num"
                     required
                     value={caseNumber}
-                    onChange={(e) => setCaseNumber(e.target.value)}
-                    placeholder="e.g., 1234"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCaseNumber(val);
+                      if (/\/\s*(\d{2}|\d{4})\s*$/.test(val)) {
+                        const parsed = parseCaseNumberAndYear(val);
+                        setCaseYear(parsed.caseYear);
+                      }
+                    }}
+                    placeholder="e.g., 62386/26 or 12470"
                     className="form-input font-data"
                   />
                 </div>
@@ -428,6 +814,32 @@ export function TrackerManager({
                     className="form-input font-data"
                   />
                 </div>
+              </div>
+
+              {/* Auto-Fill Live Button inside Modal */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-champagne/30 bg-ivory/70 px-3.5 py-2.5">
+                <p className="text-xs text-mutedslate">
+                  Auto-fill title, parties, hearing date, and bench from official
+                  portal:
+                </p>
+                <button
+                  type="button"
+                  disabled={modalFetching || !caseNumber.trim()}
+                  onClick={handleModalFetchLive}
+                  className="btn-gold px-3.5 py-1.5 text-[11px]"
+                >
+                  {modalFetching ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Fetching...
+                    </>
+                  ) : (
+                    <>
+                      <Globe className="h-3.5 w-3.5" />
+                      Fetch Live Details
+                    </>
+                  )}
+                </button>
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
@@ -532,7 +944,11 @@ export function TrackerManager({
                 >
                   Cancel
                 </button>
-                <button type="submit" disabled={saving} className="btn-navy px-6 py-2.5">
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="btn-navy px-6 py-2.5"
+                >
                   {saving ? "Saving..." : "Save Tracked Case"}
                 </button>
               </div>

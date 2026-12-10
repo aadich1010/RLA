@@ -5,10 +5,237 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { requireAdminApi } from "@/lib/auth/admin";
 import { trackedCaseAdminSchema, type TrackedCaseAdminInput } from "@/lib/validations";
 import { getCourtByCode } from "@/config/courts";
-import { normalizeCaseNumber } from "@/lib/utils/format";
+import { parseCaseNumberAndYear } from "@/lib/utils/format";
 import { sanitizePlainText } from "@/lib/utils/sanitize";
-import { fetchLiveCourtCase } from "@/lib/court-providers";
-import type { ActionResult, TrackedCaseRow } from "@/types";
+import { fetchLiveCourtCase, getCourtAdapter } from "@/lib/court-providers";
+import type {
+  ActionResult,
+  AdditionalTrackedMatch,
+  CourtCode,
+  TrackedCaseRow,
+} from "@/types";
+
+export interface AdminLiveLookupResult {
+  found: boolean;
+  saved: boolean;
+  source: "live_court_portal" | "database_existing" | "not_found";
+  reason: string;
+  message: string;
+  officialPortalUrl: string | null;
+  parsedCaseNumber: string;
+  parsedYear: string;
+  record: TrackedCaseRow | null;
+  additionalMatches?: AdditionalTrackedMatch[];
+}
+
+export async function lookupAndTrackCourtCaseAction(input: {
+  courtCode: CourtCode;
+  caseNumber: string;
+  caseYear?: string;
+  autoSave?: boolean;
+}): Promise<ActionResult<AdminLiveLookupResult>> {
+  try {
+    const admin = await requireAdminApi();
+    const rawNumber = input.caseNumber?.trim() ?? "";
+
+    if (!rawNumber || rawNumber.length > 80) {
+      return {
+        success: false,
+        error: "Please enter a valid case number (e.g., 62386/26 or 12470).",
+      };
+    }
+
+    if (!/^[A-Za-z0-9\s/.-]+$/.test(rawNumber)) {
+      return {
+        success: false,
+        error:
+          "Case number may only contain letters, digits, hyphens, slashes, and dots.",
+      };
+    }
+
+    const { caseNumber, caseYear } = parseCaseNumberAndYear(
+      rawNumber,
+      input.caseYear
+    );
+    const courtDef = getCourtByCode(input.courtCode);
+    const adapter = getCourtAdapter(input.courtCode);
+    const defaultPortalUrl = adapter.getOfficialPortalUrl();
+    const autoSave = input.autoSave !== false;
+
+    const supabase = await createSupabaseServerClient();
+    if (!supabase) {
+      return { success: false, error: "Database unavailable." };
+    }
+
+    // 1) Query live court portal
+    const live = await fetchLiveCourtCase({
+      court: input.courtCode,
+      caseNumber,
+      year: caseYear,
+    });
+
+    if (live.success && live.data) {
+      const nowIso = new Date().toISOString();
+      const portalUrl = live.officialPortalUrl ?? defaultPortalUrl;
+
+      if (autoSave) {
+        const { data: upserted, error: upsertError } = await supabase
+          .from("tracked_cases")
+          .upsert(
+            {
+              court_code: input.courtCode,
+              court_name: courtDef.name,
+              case_number: caseNumber,
+              case_year: caseYear,
+              case_title: live.data.caseTitle
+                ? sanitizePlainText(live.data.caseTitle)
+                : null,
+              petitioner_vs_respondent: live.data.petitionerVsRespondent
+                ? sanitizePlainText(live.data.petitionerVsRespondent)
+                : null,
+              next_hearing_date: live.data.nextHearingDate
+                ? sanitizePlainText(live.data.nextHearingDate)
+                : null,
+              bench_judge: live.data.benchJudge
+                ? sanitizePlainText(live.data.benchJudge)
+                : null,
+              case_status: live.data.caseStatus
+                ? sanitizePlainText(live.data.caseStatus)
+                : null,
+              source_type: "court_portal",
+              source_portal_url: portalUrl,
+              last_synced_at: nowIso,
+              updated_by: admin.userId,
+            },
+            { onConflict: "court_code,case_number,case_year" }
+          )
+          .select("*")
+          .single();
+
+        if (!upsertError && upserted) {
+          revalidatePath("/track-case");
+          revalidatePath("/admin");
+          revalidatePath("/admin/tracker");
+
+          return {
+            success: true,
+            data: {
+              found: true,
+              saved: true,
+              source: "live_court_portal",
+              reason: live.reason,
+              message: `Live record fetched from ${courtDef.name} and saved to tracked registry.`,
+              officialPortalUrl: portalUrl,
+              parsedCaseNumber: caseNumber,
+              parsedYear: caseYear,
+              record: upserted,
+              additionalMatches: live.data.additionalMatches,
+            },
+          };
+        }
+      }
+
+      // Preview-only (e.g. inside Add/Edit modal) or fallback ephemeral record
+      const previewRecord: TrackedCaseRow = {
+        id: "live-preview",
+        court_code: input.courtCode,
+        court_name: courtDef.name,
+        case_number: caseNumber,
+        case_year: caseYear,
+        case_title: live.data.caseTitle,
+        petitioner_vs_respondent: live.data.petitionerVsRespondent,
+        next_hearing_date: live.data.nextHearingDate,
+        bench_judge: live.data.benchJudge,
+        case_status: live.data.caseStatus,
+        source_type: "court_portal",
+        source_portal_url: portalUrl,
+        clerk_notes: null,
+        last_synced_at: nowIso,
+        updated_by: admin.userId,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+
+      return {
+        success: true,
+        data: {
+          found: true,
+          saved: false,
+          source: "live_court_portal",
+          reason: live.reason,
+          message: `Live details retrieved from ${courtDef.name}.`,
+          officialPortalUrl: portalUrl,
+          parsedCaseNumber: caseNumber,
+          parsedYear: caseYear,
+          record: previewRecord,
+          additionalMatches: live.data.additionalMatches,
+        },
+      };
+    }
+
+    // 2) Check existing database record as fallback
+    const { data: existing } = await supabase
+      .from("tracked_cases")
+      .select("*")
+      .eq("court_code", input.courtCode)
+      .eq("case_number", caseNumber)
+      .eq("case_year", caseYear)
+      .maybeSingle();
+
+    if (existing) {
+      return {
+        success: true,
+        data: {
+          found: true,
+          saved: true,
+          source: "database_existing",
+          reason: live.reason,
+          message: `Live portal did not return an updated record (${live.reason}); showing existing saved record.`,
+          officialPortalUrl: existing.source_portal_url || defaultPortalUrl,
+          parsedCaseNumber: caseNumber,
+          parsedYear: caseYear,
+          record: existing,
+        },
+      };
+    }
+
+    // 3) Clear, honest court-specific explanation
+    let message = `No matching case was found on ${courtDef.name} for ${caseNumber}/${caseYear}.`;
+    if (input.courtCode === "LHC") {
+      message =
+        live.reason === "timeout" || live.reason === "http_error"
+          ? `Lahore High Court portal did not respond in time (${live.reason}). Please retry or verify directly on the official LHC portal.`
+          : `No matching case was returned by Lahore High Court (Last Hearing Status, Regular & Urgent Cause Lists across Lahore, Rawalpindi, Multan, and Bahawalpur benches) for ${caseNumber}/${caseYear}.`;
+    } else if (input.courtCode === "SCP") {
+      message = `Case ${caseNumber}/${caseYear} is not listed on the current active Supreme Court of Pakistan cause list. For older or unfixed Supreme Court cases, check the official reCAPTCHA-protected portal or add a clerk-maintained record below.`;
+    } else if (input.courtCode === "DSC_LHR") {
+      message = `District & Sessions Courts Lahore (dsj.punjab.gov.pk) requires human CAPTCHA verification and does not permit automated scraping. Verify directly on the official portal and save as a clerk-maintained record.`;
+    }
+
+    return {
+      success: true,
+      data: {
+        found: false,
+        saved: false,
+        source: "not_found",
+        reason: live.reason,
+        message,
+        officialPortalUrl: defaultPortalUrl,
+        parsedCaseNumber: caseNumber,
+        parsedYear: caseYear,
+        record: null,
+      },
+    };
+  } catch (err) {
+    if (err instanceof Error && err.message === "UNAUTHORIZED_ADMIN") {
+      return { success: false, error: "Unauthorized administrator access." };
+    }
+    return {
+      success: false,
+      error: "Unable to query court portal at this moment.",
+    };
+  }
+}
 
 export async function saveTrackedCaseAction(
   input: TrackedCaseAdminInput
@@ -29,14 +256,15 @@ export async function saveTrackedCaseAction(
     if (!supabase) return { success: false, error: "Database unavailable." };
 
     const courtDef = getCourtByCode(parsed.data.courtCode);
-    const normalizedCaseNo = normalizeCaseNumber(parsed.data.caseNumber);
+    const { caseNumber: normalizedCaseNo, caseYear: resolvedCaseYear } =
+      parseCaseNumberAndYear(parsed.data.caseNumber, parsed.data.caseYear);
 
     // Manual clerk entry is explicitly marked source_type='manual' — never falsely labeled as live court data
     const payload = {
       court_code: parsed.data.courtCode,
       court_name: courtDef.name,
       case_number: normalizedCaseNo,
-      case_year: parsed.data.caseYear,
+      case_year: resolvedCaseYear,
       case_title: parsed.data.caseTitle ? sanitizePlainText(parsed.data.caseTitle) : null,
       petitioner_vs_respondent: parsed.data.petitionerVsRespondent
         ? sanitizePlainText(parsed.data.petitionerVsRespondent)
@@ -146,8 +374,8 @@ export async function refreshTrackedCaseAction(
         refreshedFromPortal: false,
         message:
           live.reason === "disabled_by_config" || live.reason === "endpoint_unconfigured"
-            ? "Live external court lookup is not enabled in server environment variables. Record remains clerk-maintained."
-            : "External court portal did not return live HTML data (timeout, CAPTCHA, or unmatched record). Clerk-maintained values preserved.",
+            ? "Automated lookup is not permitted on this court portal (CAPTCHA/restriction). Record remains clerk-maintained."
+            : "External court portal did not return live data for this case (not on current cause list, timeout, or unmatched record). Existing values preserved.",
       },
     };
   } catch (err) {
