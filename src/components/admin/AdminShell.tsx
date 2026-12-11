@@ -21,6 +21,7 @@ export function AdminShell({
   children,
 }: AdminShellProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [desktopCollapsed, setDesktopCollapsed] = useState(false);
 
   return (
     <div className="flex min-h-screen bg-ivory">
@@ -28,9 +29,11 @@ export function AdminShell({
         pendingInquiriesCount={pendingInquiriesCount}
         mobileOpen={mobileOpen}
         onCloseMobile={() => setMobileOpen(false)}
+        collapsed={desktopCollapsed}
+        onToggleCollapse={() => setDesktopCollapsed((prev) => !prev)}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col transition-all duration-300">
         <AdminTopbar
           adminName={adminName}
           adminEmail={adminEmail}
@@ -38,7 +41,7 @@ export function AdminShell({
           pendingInquiriesCount={pendingInquiriesCount}
           onOpenMobileSidebar={() => setMobileOpen(true)}
         />
-        <main className="flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
+        <main className="flex-1 p-4 sm:p-6 lg:p-6">{children}</main>
       </div>
     </div>
   );

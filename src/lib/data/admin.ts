@@ -164,7 +164,7 @@ export async function getAdminCases(params: {
   const to = from + pageSize - 1;
 
   const { data, count } = await query
-    .order("serial_number", { ascending: false })
+    .order("serial_number", { ascending: true })
     .range(from, to);
 
   const total = count ?? 0;
@@ -261,7 +261,7 @@ export async function getAdminRlaCases(params: {
   const { data, count } = await supabase
     .from("rla_cases")
     .select("*", { count: "exact" })
-    .order("serial_number", { ascending: false })
+    .order("serial_number", { ascending: true })
     .range(from, to);
 
   const total = count ?? 0;

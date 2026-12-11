@@ -228,12 +228,13 @@ export function RlaCasesManager({
     {
       key: "serial",
       header: "Sr. #",
-      className: "whitespace-nowrap font-data text-xs font-semibold text-midnight",
+      className: "px-3.5 whitespace-nowrap font-data text-xs font-semibold text-midnight",
       render: (row) => `#${row.serial_number}`,
     },
     {
       key: "title",
       header: "Case Title & Number",
+      className: "px-3.5",
       render: (row) => {
         const displayTitle =
           row.case_title ||
@@ -261,6 +262,7 @@ export function RlaCasesManager({
     {
       key: "court",
       header: "Court & Location",
+      className: "px-3.5",
       render: (row) => (
         <div>
           <p className="text-xs font-medium text-midnight">{row.court_name || "—"}</p>
@@ -277,7 +279,7 @@ export function RlaCasesManager({
     {
       key: "hearings",
       header: "Hearing Dates",
-      className: "whitespace-nowrap",
+      className: "px-3.5 whitespace-nowrap",
       render: (row) => (
         <div className="space-y-0.5 font-data text-[11px]">
           {row.next_hearing_date ? (
@@ -304,6 +306,7 @@ export function RlaCasesManager({
     {
       key: "pdf",
       header: "Attach File (PDF)",
+      className: "px-3.5 whitespace-nowrap",
       render: (row) =>
         row.pdf_url ? (
           <a
@@ -322,6 +325,7 @@ export function RlaCasesManager({
     {
       key: "status",
       header: "Visibility",
+      className: "px-3.5 whitespace-nowrap",
       render: (row) => (
         <button
           type="button"
@@ -348,7 +352,7 @@ export function RlaCasesManager({
     {
       key: "actions",
       header: "Actions",
-      className: "text-right",
+      className: "px-3.5 text-right whitespace-nowrap",
       render: (row) => (
         <div className="inline-flex items-center justify-end gap-2">
           <button
