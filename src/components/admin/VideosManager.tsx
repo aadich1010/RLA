@@ -4,13 +4,14 @@ import { useState, useTransition } from "react";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Plus, Search, Pencil, Trash2, X, Play, CheckCircle2 } from "lucide-react";
+import { Plus, Search, Pencil, X, Play, CheckCircle2, Printer, Scale } from "lucide-react";
 import type { LegalVideoRow, PaginatedResult } from "@/types";
 import { LEGAL_VIDEO_CATEGORIES } from "@/config/site";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { Pagination } from "@/components/ui/Pagination";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
+import { RowActionMatrix } from "@/components/admin/RowActionMatrix";
+import { ProtectedDeleteDialog } from "@/components/admin/ProtectedDeleteDialog";
 import {
   extractYouTubeId,
   getYouTubeEmbedUrl,
@@ -18,6 +19,7 @@ import {
 } from "@/lib/youtube";
 import { deleteLegalVideoAction, saveLegalVideoAction } from "@/actions/videos";
 import { formatShortDate } from "@/lib/utils/format";
+import { printDetailSheet } from "@/lib/utils/print";
 
 interface VideosManagerProps {
   data: PaginatedResult<LegalVideoRow>;
@@ -32,6 +34,7 @@ export function VideosManager({ data, initialSearch }: VideosManagerProps) {
   const [search, setSearch] = useState(initialSearch);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<LegalVideoRow | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<LegalVideoRow | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<LegalVideoRow | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -96,10 +99,27 @@ export function VideosManager({ data, initialSearch }: VideosManagerProps) {
     router.refresh();
   }
 
-  async function handleDelete() {
+  function printVideo(row: LegalVideoRow) {
+    printDetailSheet({
+      documentTitle: `Legal Video - ${row.title}`,
+      heading: `Legal Insight Video — ${row.title}`,
+      docketLabel: "Legal Media Library",
+      rows: [
+        { label: "Video Title", value: row.title },
+        { label: "Category", value: row.category || "—" },
+        { label: "YouTube URL", value: row.youtube_url },
+        { label: "YouTube Video ID", value: row.youtube_video_id },
+        { label: "Visibility", value: row.is_published ? "Published" : "Draft" },
+        { label: "Added On", value: formatShortDate(row.created_at) },
+        { label: "Description", value: row.description, preWrap: true },
+      ],
+    });
+  }
+
+  async function handleDelete(verifiedPassword: string) {
     if (!deleteTarget) return;
     setDeleting(true);
-    const res = await deleteLegalVideoAction(deleteTarget.id);
+    const res = await deleteLegalVideoAction(deleteTarget.id, verifiedPassword);
     setDeleting(false);
 
     if (!res.success) {
@@ -107,8 +127,9 @@ export function VideosManager({ data, initialSearch }: VideosManagerProps) {
       return;
     }
 
-    toast.success("Video deleted.");
+    toast.success("Video moved to Deleted Cases folder.");
     setDeleteTarget(null);
+    if (previewTarget?.id === deleteTarget.id) setPreviewTarget(null);
     router.refresh();
   }
 
@@ -181,26 +202,15 @@ export function VideosManager({ data, initialSearch }: VideosManagerProps) {
     {
       key: "actions",
       header: "Actions",
-      className: "text-right",
+      className: "text-right whitespace-nowrap",
       render: (row) => (
-        <div className="inline-flex items-center justify-end gap-2">
-          <button
-            type="button"
-            onClick={() => openEdit(row)}
-            className="inline-flex items-center gap-1 rounded-sm border border-midnight/15 bg-ivory px-2.5 py-1.5 text-xs font-medium text-midnight hover:border-champagne hover:text-champagne"
-          >
-            <Pencil className="h-3.5 w-3.5" />
-            Edit
-          </button>
-          <button
-            type="button"
-            onClick={() => setDeleteTarget(row)}
-            aria-label={`Delete ${row.title}`}
-            className="inline-flex items-center justify-center rounded-sm border border-red-900/15 p-1.5 text-red-800 hover:bg-red-50"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-        </div>
+        <RowActionMatrix
+          itemLabel={row.title}
+          onPreview={() => setPreviewTarget(row)}
+          onEdit={() => openEdit(row)}
+          onPrint={() => printVideo(row)}
+          onDelete={() => setDeleteTarget(row)}
+        />
       ),
     },
   ];
@@ -445,13 +455,86 @@ export function VideosManager({ data, initialSearch }: VideosManagerProps) {
         </div>
       )}
 
-      <ConfirmationDialog
+      {/* Preview Video Modal */}
+      {previewTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-midnight/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Preview Legal Video"
+        >
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-sm border border-midnight/15 bg-white shadow-editorial-lg">
+            <div className="flex items-center justify-between border-b border-midnight/10 bg-midnight px-6 py-4 text-ivory">
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-champagne/50 bg-navy/90 text-champagne">
+                  <Scale className="h-4 w-4" aria-hidden="true" />
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-champagne">
+                    Video Preview
+                  </p>
+                  <h2 className="font-serif text-lg font-medium">
+                    {previewTarget.title}
+                  </h2>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewTarget(null)}
+                aria-label="Close preview"
+                className="rounded-sm p-1 text-ivory/75 hover:bg-white/10 hover:text-ivory"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-4 p-6 text-sm">
+              <div className="aspect-video w-full overflow-hidden rounded-sm border border-midnight/15 bg-midnight">
+                <iframe
+                  src={getYouTubeEmbedUrl(previewTarget.youtube_video_id)}
+                  title={previewTarget.title}
+                  allowFullScreen
+                  className="h-full w-full border-0"
+                />
+              </div>
+              {previewTarget.description && (
+                <p className="whitespace-pre-line text-sm text-mutedslate">
+                  {previewTarget.description}
+                </p>
+              )}
+              <div className="flex justify-end gap-2.5 border-t border-midnight/10 pt-4">
+                <button
+                  type="button"
+                  onClick={() => printVideo(previewTarget)}
+                  className="btn-outline-navy px-4 py-2 text-[11px]"
+                >
+                  <Printer className="h-3.5 w-3.5 text-champagne" />
+                  Print
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = previewTarget;
+                    setPreviewTarget(null);
+                    openEdit(target);
+                  }}
+                  className="btn-navy px-5 py-2 text-[11px]"
+                >
+                  <Pencil className="h-3.5 w-3.5 text-champagne" />
+                  Edit Video
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ProtectedDeleteDialog
         open={Boolean(deleteTarget)}
-        title="Delete Legal Video"
-        description={`Remove "${deleteTarget?.title}" from the media library?`}
-        confirmLabel="Delete Video"
+        itemTitle={deleteTarget?.title || "Legal Video"}
+        itemTypeLabel="Legal Video"
         isLoading={deleting}
-        onConfirm={handleDelete}
+        onConfirmDelete={handleDelete}
         onCancel={() => setDeleteTarget(null)}
       />
     </div>

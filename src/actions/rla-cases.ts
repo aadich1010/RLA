@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { requireAdminApi } from "@/lib/auth/admin";
+import { verifyAdminPassword } from "@/lib/auth/verify-password";
 import { pastCaseSchema } from "@/lib/validations";
 import {
   buildSafePdfStoragePath,
@@ -233,28 +234,64 @@ export async function toggleRlaCasePublishAction(
   }
 }
 
-export async function deleteRlaCaseAction(id: string): Promise<ActionResult> {
+export async function deleteRlaCaseAction(
+  id: string,
+  adminPassword: string
+): Promise<ActionResult> {
   try {
-    await requireAdminApi();
+    const admin = await requireAdminApi();
+    const valid = await verifyAdminPassword(admin.email, adminPassword);
+    if (!valid) {
+      return {
+        success: false,
+        error: "Incorrect administrator password. Delete cancelled.",
+      };
+    }
+
     const supabase = await createSupabaseServerClient();
     if (!supabase) return { success: false, error: "Database unavailable." };
 
     const { data: existing } = await supabase
       .from("rla_cases")
-      .select("pdf_storage_path")
+      .select("*")
       .eq("id", id)
       .maybeSingle();
+
+    if (!existing) {
+      return { success: false, error: "RLA case not found." };
+    }
+
+    // Move full case snapshot to the Deleted Cases folder first
+    const { error: archiveError } = await supabase.from("deleted_records").insert({
+      source_table: "rla_cases",
+      source_record_id: existing.id,
+      serial_number: existing.serial_number,
+      case_number: existing.case_number,
+      title:
+        existing.case_title ||
+        existing.petitioner_vs_respondent ||
+        (existing.case_number
+          ? `Case ${existing.case_number}`
+          : `Case ${existing.serial_number}`),
+      court_name: existing.court_name,
+      location: existing.location,
+      record_data: existing as unknown as Record<string, unknown>,
+      deleted_by: admin.userId,
+      deleted_by_email: admin.email,
+    });
+
+    if (archiveError) {
+      return {
+        success: false,
+        error: "Could not archive case to Deleted Cases folder. Delete cancelled.",
+      };
+    }
 
     const { error } = await supabase.from("rla_cases").delete().eq("id", id);
     if (error) return { success: false, error: "Failed to delete RLA case." };
 
-    if (existing?.pdf_storage_path) {
-      await supabase.storage
-        .from(CASE_DOCUMENTS_BUCKET)
-        .remove([existing.pdf_storage_path]);
-    }
-
     revalidatePath("/admin/rla-cases");
+    revalidatePath("/admin/deleted-cases");
     revalidatePath("/admin");
     return { success: true };
   } catch (err) {

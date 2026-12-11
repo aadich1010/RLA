@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { requireAdminApi } from "@/lib/auth/admin";
+import { verifyAdminPassword } from "@/lib/auth/verify-password";
 import {
   adminCreateInquirySchema,
   inquiryStatusUpdateSchema,
@@ -116,16 +117,57 @@ export async function updateInquiryStatusAction(input: {
   }
 }
 
-export async function deleteInquiryAction(id: string): Promise<ActionResult> {
+export async function deleteInquiryAction(
+  id: string,
+  adminPassword: string
+): Promise<ActionResult> {
   try {
-    await requireAdminApi();
+    const admin = await requireAdminApi();
     if (!id || !/^[0-9a-f-]{36}$/i.test(id)) {
       return { success: false, error: "Invalid inquiry identifier." };
+    }
+
+    const valid = await verifyAdminPassword(admin.email, adminPassword);
+    if (!valid) {
+      return {
+        success: false,
+        error: "Incorrect administrator password. Delete cancelled.",
+      };
     }
 
     const supabase = await createSupabaseServerClient();
     if (!supabase) {
       return { success: false, error: "Database connection unavailable." };
+    }
+
+    const { data: existing } = await supabase
+      .from("inquiries")
+      .select("*")
+      .eq("id", id)
+      .maybeSingle();
+
+    if (!existing) {
+      return { success: false, error: "Inquiry not found." };
+    }
+
+    const { error: archiveError } = await supabase.from("deleted_records").insert({
+      source_table: "inquiries",
+      source_record_id: existing.id,
+      serial_number: null,
+      case_number: existing.phone,
+      title: existing.full_name,
+      court_name: existing.practice_area ?? "General Inquiry",
+      location: existing.email,
+      record_data: existing as unknown as Record<string, unknown>,
+      deleted_by: admin.userId,
+      deleted_by_email: admin.email,
+    });
+
+    if (archiveError) {
+      return {
+        success: false,
+        error: "Could not archive inquiry to Deleted Cases folder. Delete cancelled.",
+      };
     }
 
     const { error } = await supabase.from("inquiries").delete().eq("id", id);
@@ -135,6 +177,7 @@ export async function deleteInquiryAction(id: string): Promise<ActionResult> {
 
     revalidatePath("/admin");
     revalidatePath("/admin/inquiries");
+    revalidatePath("/admin/deleted-cases");
     return { success: true };
   } catch (err) {
     if (err instanceof Error && err.message === "UNAUTHORIZED_ADMIN") {

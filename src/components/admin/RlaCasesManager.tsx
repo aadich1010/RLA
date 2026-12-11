@@ -1,12 +1,11 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import {
   Plus,
   Pencil,
-  Trash2,
   FileText,
   X,
   Eye,
@@ -24,8 +23,9 @@ import type { CaseForOption, PaginatedResult, RlaCaseRow } from "@/types";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { Pagination } from "@/components/ui/Pagination";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
 import { FileUploader } from "@/components/ui/FileUploader";
+import { RowActionMatrix } from "@/components/admin/RowActionMatrix";
+import { ProtectedDeleteDialog } from "@/components/admin/ProtectedDeleteDialog";
 import {
   deleteRlaCaseAction,
   saveRlaCaseAction,
@@ -34,6 +34,7 @@ import {
 import { PRACTICE_AREA_NAMES } from "@/config/practice-areas";
 import { CASE_FOR_OPTIONS, COURT_NAME_LIST } from "@/config/courts";
 import { formatShortDate } from "@/lib/utils/format";
+import { escapeHtml, openPrintDocument } from "@/lib/utils/print";
 import { cn } from "@/lib/utils/cn";
 
 interface RlaCasesManagerProps {
@@ -41,18 +42,6 @@ interface RlaCasesManagerProps {
   nextSerialNumber: number;
   initialSearch: string;
   initialDate: string;
-}
-
-function escapeHtml(value: string | number | null | undefined): string {
-  if (value === null || value === undefined) return "—";
-  const str = String(value).trim();
-  if (!str) return "—";
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
 }
 
 function getRowDisplayTitle(row: RlaCaseRow): string {
@@ -91,133 +80,6 @@ function splitCaseTitleParties(
   return { petitioner: safeTitle, respondent: "" };
 }
 
-function openPrintDocument(title: string, bodyHtml: string, landscape = false) {
-  const win = window.open("", "_blank", "width=1024,height=760");
-  if (!win) {
-    toast.error("Pop-up blocked. Please allow pop-ups in your browser to print.");
-    return;
-  }
-
-  const printedOn = new Date().toLocaleString("en-PK", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-
-  win.document.open();
-  win.document.write(`<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <title>${escapeHtml(title)}</title>
-  <style>
-    @page { size: ${landscape ? "A4 landscape" : "A4 portrait"}; margin: 14mm; }
-    * { box-sizing: border-box; }
-    body {
-      font-family: "Segoe UI", Arial, sans-serif;
-      color: #0A1128;
-      margin: 0;
-      padding: 0;
-      font-size: 12px;
-      line-height: 1.45;
-    }
-    .header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      border-bottom: 2px solid #0A1128;
-      padding-bottom: 10px;
-      margin-bottom: 16px;
-    }
-    .brand-title {
-      font-family: Georgia, "Times New Roman", serif;
-      font-size: 20px;
-      font-weight: 700;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      margin: 0;
-    }
-    .brand-sub {
-      font-size: 10px;
-      text-transform: uppercase;
-      letter-spacing: 0.16em;
-      color: #8C6B2A;
-      margin: 2px 0 0;
-      font-weight: 600;
-    }
-    .meta {
-      text-align: right;
-      font-size: 11px;
-      color: #475569;
-    }
-    h2 {
-      font-family: Georgia, "Times New Roman", serif;
-      font-size: 15px;
-      margin: 0 0 10px;
-      color: #0A1128;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      margin-top: 8px;
-    }
-    th, td {
-      border: 1px solid #CBD5E1;
-      padding: 7px 9px;
-      text-align: left;
-      vertical-align: top;
-    }
-    th {
-      background: #F4F1EA;
-      font-size: 10px;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: #334155;
-      font-weight: 700;
-    }
-    .detail-label {
-      width: 28%;
-      background: #FAF9F6;
-      font-size: 10.5px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: #334155;
-    }
-    .badge {
-      display: inline-block;
-      border: 1px solid #C5A059;
-      background: #FAF9F6;
-      padding: 1px 6px;
-      font-size: 10px;
-      font-weight: 600;
-      text-transform: uppercase;
-    }
-    .muted { color: #64748B; font-size: 11px; }
-  </style>
-</head>
-<body>
-  <div class="header">
-    <div>
-      <p class="brand-title">Rehmat Law Associates</p>
-      <p class="brand-sub">Advocates &amp; Legal Consultants — Lahore, Pakistan</p>
-    </div>
-    <div class="meta">
-      <div><strong>RLA Cases Docket</strong></div>
-      <div>Printed: ${escapeHtml(printedOn)}</div>
-    </div>
-  </div>
-  ${bodyHtml}
-  <script>
-    window.onload = function() {
-      window.focus();
-      window.print();
-    };
-  </script>
-</body>
-</html>`);
-  win.document.close();
-}
-
 export function RlaCasesManager({
   data,
   nextSerialNumber,
@@ -226,7 +88,7 @@ export function RlaCasesManager({
 }: RlaCasesManagerProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [isPending, startTransition] = useTransition();
+  const [, startTransition] = useTransition();
   const dateInputRef = useRef<HTMLInputElement | null>(null);
 
   const [search, setSearch] = useState(initialSearch);
@@ -239,7 +101,7 @@ export function RlaCasesManager({
   const [deleteTarget, setDeleteTarget] = useState<RlaCaseRow | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  // Form states (exact IMAGE 2 sequence)
+  // Form states
   const [caseNumber, setCaseNumber] = useState("");
   const [petitionerName, setPetitionerName] = useState("");
   const [respondentName, setRespondentName] = useState("");
@@ -267,6 +129,22 @@ export function RlaCasesManager({
       );
     });
   }
+
+  // Live debounced filtering for Case No. / Case Title (since SEARCH button is removed)
+  useEffect(() => {
+    if (search.trim() === initialSearch.trim()) return;
+    const timer = setTimeout(() => {
+      const qs = new URLSearchParams();
+      if (search.trim()) qs.set("search", search.trim());
+      if (dateFilter.trim()) qs.set("date", dateFilter.trim());
+      startTransition(() => {
+        router.push(
+          qs.toString() ? `/admin/rla-cases?${qs.toString()}` : "/admin/rla-cases"
+        );
+      });
+    }, 280);
+    return () => clearTimeout(timer);
+  }, [search, dateFilter, initialSearch, router]);
 
   function handleSearchSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -308,7 +186,10 @@ export function RlaCasesManager({
         </tbody>
       </table>
     `;
-    openPrintDocument(`RLA Case - Sr. No. ${row.serial_number}`, bodyHtml, false);
+    openPrintDocument(`RLA Case - Sr. No. ${row.serial_number}`, bodyHtml, {
+      landscape: false,
+      docketLabel: "RLA Cases Docket",
+    });
   }
 
   function printCaseList() {
@@ -375,7 +256,10 @@ export function RlaCasesManager({
       </table>
     `;
 
-    openPrintDocument("Rehmat Law Associates - RLA Cases List", bodyHtml, true);
+    openPrintDocument("Rehmat Law Associates - RLA Cases List", bodyHtml, {
+      landscape: true,
+      docketLabel: "RLA Cases Docket",
+    });
   }
 
   function openCreate() {
@@ -485,17 +369,17 @@ export function RlaCasesManager({
     router.refresh();
   }
 
-  async function handleDelete() {
+  async function handleDelete(verifiedPassword: string) {
     if (!deleteTarget) return;
     setDeleting(true);
-    const res = await deleteRlaCaseAction(deleteTarget.id);
+    const res = await deleteRlaCaseAction(deleteTarget.id, verifiedPassword);
     setDeleting(false);
 
     if (!res.success) {
       toast.error(res.error || "Failed to delete RLA case.");
       return;
     }
-    toast.success("RLA case deleted.");
+    toast.success("RLA case moved to Deleted Cases folder.");
     setDeleteTarget(null);
     if (previewTarget?.id === deleteTarget.id) setPreviewTarget(null);
     router.refresh();
@@ -638,49 +522,15 @@ export function RlaCasesManager({
       key: "actions",
       header: "Actions",
       className: "px-3.5 text-right whitespace-nowrap",
-      render: (row) => {
-        const labelRef = row.case_title || row.case_number || String(row.serial_number);
-        return (
-          <div className="inline-flex items-center justify-end gap-1.5">
-            <button
-              type="button"
-              onClick={() => openEdit(row)}
-              title="Edit Case"
-              aria-label={`Edit RLA case ${labelRef}`}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-midnight/15 bg-ivory text-midnight hover:border-champagne hover:bg-champagne/15 hover:text-midnight"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setPreviewTarget(row)}
-              title="Preview Case"
-              aria-label={`Preview RLA case ${labelRef}`}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-midnight/15 bg-ivory text-midnight hover:border-champagne hover:bg-champagne/15 hover:text-midnight"
-            >
-              <Eye className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setDeleteTarget(row)}
-              title="Delete Case"
-              aria-label={`Delete RLA case ${labelRef}`}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-red-900/15 bg-white text-red-800 hover:border-red-400 hover:bg-red-50"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => printSingleCase(row)}
-              title="Print Case"
-              aria-label={`Print RLA case ${labelRef}`}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-midnight/15 bg-ivory text-midnight hover:border-champagne hover:bg-champagne/15 hover:text-midnight"
-            >
-              <Printer className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        );
-      },
+      render: (row) => (
+        <RowActionMatrix
+          itemLabel={`RLA case ${getRowDisplayTitle(row)}`}
+          onPreview={() => setPreviewTarget(row)}
+          onEdit={() => openEdit(row)}
+          onPrint={() => printSingleCase(row)}
+          onDelete={() => setDeleteTarget(row)}
+        />
+      ),
     },
   ];
 
@@ -712,7 +562,7 @@ export function RlaCasesManager({
               />
             </div>
 
-            {/* Date Select Button */}
+            {/* Date Select Button + Clear X (Image 2 kept; SEARCH & Reset buttons removed) */}
             <div className="relative inline-flex items-center">
               <button
                 type="button"
@@ -758,29 +608,6 @@ export function RlaCasesManager({
                 </button>
               )}
             </div>
-
-            <button
-              type="submit"
-              disabled={isPending}
-              className="btn-outline-navy px-4 py-2 text-[11px]"
-            >
-              <Search className="h-3.5 w-3.5" />
-              Search
-            </button>
-
-            {(search || dateFilter || hasActiveFilter) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearch("");
-                  setDateFilter("");
-                  applyFilters("", "");
-                }}
-                className="px-2 py-2 text-xs font-medium text-mutedslate hover:text-midnight"
-              >
-                Reset
-              </button>
-            )}
           </form>
 
           {/* Right Actions: Print List & Add New RLA Case */}
@@ -1353,13 +1180,12 @@ export function RlaCasesManager({
         </div>
       )}
 
-      <ConfirmationDialog
+      <ProtectedDeleteDialog
         open={Boolean(deleteTarget)}
-        title="Delete RLA Case"
-        description={`Delete "${deleteTarget ? getRowDisplayTitle(deleteTarget) : ""}" and any attached PDF file from storage? This action cannot be undone.`}
-        confirmLabel="Delete Case"
+        itemTitle={deleteTarget ? getRowDisplayTitle(deleteTarget) : ""}
+        itemTypeLabel="RLA Case"
         isLoading={deleting}
-        onConfirm={handleDelete}
+        onConfirmDelete={handleDelete}
         onCancel={() => setDeleteTarget(null)}
       />
     </div>

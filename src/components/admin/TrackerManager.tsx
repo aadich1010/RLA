@@ -7,7 +7,6 @@ import {
   Plus,
   Search,
   Pencil,
-  Trash2,
   RefreshCw,
   X,
   CheckCircle2,
@@ -18,13 +17,16 @@ import {
   Gavel,
   Info,
   Loader2,
+  Printer,
+  Scale,
 } from "lucide-react";
 import type { CourtCode, PaginatedResult, TrackedCaseRow } from "@/types";
 import { COURTS } from "@/config/courts";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { Pagination } from "@/components/ui/Pagination";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
+import { RowActionMatrix } from "@/components/admin/RowActionMatrix";
+import { ProtectedDeleteDialog } from "@/components/admin/ProtectedDeleteDialog";
 import {
   deleteTrackedCaseAction,
   lookupAndTrackCourtCaseAction,
@@ -33,6 +35,7 @@ import {
   type AdminLiveLookupResult,
 } from "@/actions/tracked-cases";
 import { formatDateTime, parseCaseNumberAndYear } from "@/lib/utils/format";
+import { printDetailSheet } from "@/lib/utils/print";
 
 interface TrackerManagerProps {
   data: PaginatedResult<TrackedCaseRow>;
@@ -64,6 +67,7 @@ export function TrackerManager({
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<TrackedCaseRow | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<TrackedCaseRow | null>(null);
   const [saving, setSaving] = useState(false);
   const [modalFetching, setModalFetching] = useState(false);
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
@@ -289,18 +293,41 @@ export function TrackerManager({
     router.refresh();
   }
 
-  async function handleDelete() {
+  function printTrackedCase(row: TrackedCaseRow) {
+    printDetailSheet({
+      documentTitle: `Tracked Case - ${row.case_number}/${row.case_year}`,
+      heading: `Tracked Court Case — ${row.case_number} / ${row.case_year}`,
+      docketLabel: "Court Case Tracker",
+      rows: [
+        { label: "Court / Forum", value: row.court_name },
+        { label: "Case Number / Year", value: `${row.case_number} / ${row.case_year}` },
+        { label: "Case Title", value: row.case_title },
+        { label: "Petitioner vs. Respondent", value: row.petitioner_vs_respondent },
+        { label: "Next Hearing Date", value: row.next_hearing_date || "To be fixed" },
+        { label: "Bench / Judge", value: row.bench_judge },
+        { label: "Case Status / Short Result", value: row.case_status },
+        { label: "Clerk Notes", value: row.clerk_notes, preWrap: true },
+        {
+          label: "Last Synced",
+          value: formatDateTime(row.last_synced_at || row.updated_at),
+        },
+      ],
+    });
+  }
+
+  async function handleDelete(verifiedPassword: string) {
     if (!deleteTarget) return;
     setDeleting(true);
-    const res = await deleteTrackedCaseAction(deleteTarget.id);
+    const res = await deleteTrackedCaseAction(deleteTarget.id, verifiedPassword);
     setDeleting(false);
 
     if (!res.success) {
       toast.error(res.error || "Failed to delete tracked case.");
       return;
     }
-    toast.success("Tracked case deleted.");
+    toast.success("Tracked case moved to Deleted Cases folder.");
     setDeleteTarget(null);
+    if (previewTarget?.id === deleteTarget.id) setPreviewTarget(null);
     router.refresh();
   }
 
@@ -424,37 +451,13 @@ export function TrackerManager({
       header: "Actions",
       className: "px-4 align-top text-right whitespace-nowrap",
       render: (row) => (
-        <div className="inline-flex items-center justify-end gap-1.5">
-          <button
-            type="button"
-            onClick={() => handleRefresh(row)}
-            disabled={refreshingId === row.id}
-            title="Refresh live from official court portal"
-            className="inline-flex items-center justify-center rounded-sm border border-midnight/15 bg-white p-1.5 text-midnight hover:border-champagne hover:text-champagne disabled:opacity-50"
-          >
-            <RefreshCw
-              className={
-                refreshingId === row.id ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"
-              }
-            />
-          </button>
-          <button
-            type="button"
-            onClick={() => openEdit(row)}
-            className="inline-flex items-center gap-1 rounded-sm border border-midnight/15 bg-ivory px-2.5 py-1.5 text-xs font-medium text-midnight hover:border-champagne hover:text-champagne"
-          >
-            <Pencil className="h-3.5 w-3.5" />
-            Edit
-          </button>
-          <button
-            type="button"
-            onClick={() => setDeleteTarget(row)}
-            aria-label={`Delete case ${row.case_number}`}
-            className="inline-flex items-center justify-center rounded-sm border border-red-900/15 p-1.5 text-red-800 hover:bg-red-50"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-        </div>
+        <RowActionMatrix
+          itemLabel={`case ${row.case_number}/${row.case_year}`}
+          onPreview={() => setPreviewTarget(row)}
+          onEdit={() => openEdit(row)}
+          onPrint={() => printTrackedCase(row)}
+          onDelete={() => setDeleteTarget(row)}
+        />
       ),
     },
   ];
@@ -1102,13 +1105,147 @@ export function TrackerManager({
         </div>
       )}
 
-      <ConfirmationDialog
+      {/* Preview Tracked Case Modal */}
+      {previewTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-midnight/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Preview Tracked Case"
+        >
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-sm border border-midnight/15 bg-white shadow-editorial-lg">
+            <div className="flex items-center justify-between border-b border-midnight/10 bg-midnight px-6 py-4 text-ivory">
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-champagne/50 bg-navy/90 text-champagne">
+                  <Scale className="h-4 w-4" aria-hidden="true" />
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-champagne">
+                    Tracked Case Preview — {previewTarget.case_number} / {previewTarget.case_year}
+                  </p>
+                  <h2 className="font-serif text-lg font-medium">
+                    {previewTarget.case_title ||
+                      previewTarget.petitioner_vs_respondent ||
+                      previewTarget.court_name}
+                  </h2>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewTarget(null)}
+                aria-label="Close preview"
+                className="rounded-sm p-1 text-ivory/75 hover:bg-white/10 hover:text-ivory"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-4 p-6 text-sm">
+              <div className="grid gap-3 rounded-sm border border-midnight/10 bg-ivory/65 p-4 sm:grid-cols-2">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-mutedslate">
+                    Court / Forum
+                  </p>
+                  <p className="mt-1 font-medium text-midnight">
+                    {previewTarget.court_name}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-mutedslate">
+                    Next Hearing Date
+                  </p>
+                  <p className="mt-1 font-data font-semibold text-midnight">
+                    {previewTarget.next_hearing_date || "To be fixed"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-mutedslate">
+                    Bench / Judge
+                  </p>
+                  <p className="mt-1 font-medium text-midnight">
+                    {previewTarget.bench_judge || "—"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-mutedslate">
+                    Status / Short Result
+                  </p>
+                  <p className="mt-1 font-medium text-midnight">
+                    {previewTarget.case_status || "—"}
+                  </p>
+                </div>
+              </div>
+
+              {previewTarget.petitioner_vs_respondent && (
+                <div>
+                  <p className="form-label">Parties</p>
+                  <p className="rounded-sm border border-midnight/10 bg-ivory/40 p-3 text-midnight">
+                    {previewTarget.petitioner_vs_respondent}
+                  </p>
+                </div>
+              )}
+
+              {previewTarget.clerk_notes && (
+                <div>
+                  <p className="form-label">Clerk Notes</p>
+                  <p className="whitespace-pre-line rounded-sm border border-midnight/10 bg-ivory/40 p-3 text-midnight">
+                    {previewTarget.clerk_notes}
+                  </p>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-midnight/10 pt-4">
+                <button
+                  type="button"
+                  disabled={refreshingId === previewTarget.id}
+                  onClick={() => handleRefresh(previewTarget)}
+                  className="btn-outline-navy px-4 py-2 text-[11px]"
+                >
+                  <RefreshCw
+                    className={
+                      refreshingId === previewTarget.id
+                        ? "h-3.5 w-3.5 animate-spin"
+                        : "h-3.5 w-3.5 text-champagne"
+                    }
+                  />
+                  Refresh Portal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => printTrackedCase(previewTarget)}
+                  className="btn-outline-navy px-4 py-2 text-[11px]"
+                >
+                  <Printer className="h-3.5 w-3.5 text-champagne" />
+                  Print
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = previewTarget;
+                    setPreviewTarget(null);
+                    openEdit(target);
+                  }}
+                  className="btn-navy px-5 py-2 text-[11px]"
+                >
+                  <Pencil className="h-3.5 w-3.5 text-champagne" />
+                  Edit Case
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ProtectedDeleteDialog
         open={Boolean(deleteTarget)}
-        title="Delete Tracked Case"
-        description={`Remove case ${deleteTarget?.case_number}/${deleteTarget?.case_year} (${deleteTarget?.court_name}) from the tracking directory?`}
-        confirmLabel="Remove Case"
+        itemTitle={
+          deleteTarget
+            ? `${deleteTarget.case_number}/${deleteTarget.case_year} (${deleteTarget.court_name})`
+            : ""
+        }
+        itemTypeLabel="Tracked Case"
         isLoading={deleting}
-        onConfirm={handleDelete}
+        onConfirmDelete={handleDelete}
         onCancel={() => setDeleteTarget(null)}
       />
     </div>

@@ -3,12 +3,13 @@
 import { useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Search, Eye, Trash2, X, Mail, Phone, Clock, Plus, Scale } from "lucide-react";
+import { Search, X, Mail, Phone, Clock, Plus, Scale, Printer, Pencil } from "lucide-react";
 import type { InquiryRow, InquiryStatus, PaginatedResult } from "@/types";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { Pagination } from "@/components/ui/Pagination";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
+import { RowActionMatrix } from "@/components/admin/RowActionMatrix";
+import { ProtectedDeleteDialog } from "@/components/admin/ProtectedDeleteDialog";
 import {
   createInquiryAction,
   deleteInquiryAction,
@@ -16,6 +17,7 @@ import {
 } from "@/actions/inquiries";
 import { PRACTICE_AREA_NAMES } from "@/config/practice-areas";
 import { formatDateTime } from "@/lib/utils/format";
+import { printDetailSheet } from "@/lib/utils/print";
 import { cn } from "@/lib/utils/cn";
 
 const STATUS_BADGE: Record<InquiryStatus, string> = {
@@ -40,6 +42,7 @@ export function InquiriesManager({
   const [isPending, startTransition] = useTransition();
 
   const [search, setSearch] = useState(initialSearch);
+  const [previewTarget, setPreviewTarget] = useState<InquiryRow | null>(null);
   const [selected, setSelected] = useState<InquiryRow | null>(null);
   const [editStatus, setEditStatus] = useState<InquiryStatus>("pending");
   const [editNotes, setEditNotes] = useState("");
@@ -137,10 +140,28 @@ export function InquiriesManager({
     router.refresh();
   }
 
-  async function handleConfirmDelete() {
+  function printInquiry(row: InquiryRow) {
+    printDetailSheet({
+      documentTitle: `Consultation Inquiry - ${row.full_name}`,
+      heading: `Client Consultation Inquiry — ${row.full_name}`,
+      docketLabel: "Client Inquiries",
+      rows: [
+        { label: "Client Name", value: row.full_name },
+        { label: "Phone / WhatsApp", value: row.phone },
+        { label: "Email Address", value: row.email || "Not provided" },
+        { label: "Practice Area", value: row.practice_area || "General Inquiry" },
+        { label: "Status", value: row.status.toUpperCase() },
+        { label: "Submitted", value: formatDateTime(row.created_at) },
+        { label: "Client Message", value: row.message, preWrap: true },
+        { label: "Internal Counsel Notes", value: row.internal_notes, preWrap: true },
+      ],
+    });
+  }
+
+  async function handleConfirmDelete(verifiedPassword: string) {
     if (!deleteTarget) return;
     setDeleting(true);
-    const res = await deleteInquiryAction(deleteTarget.id);
+    const res = await deleteInquiryAction(deleteTarget.id, verifiedPassword);
     setDeleting(false);
 
     if (!res.success) {
@@ -148,9 +169,10 @@ export function InquiriesManager({
       return;
     }
 
-    toast.success("Inquiry permanently removed.");
+    toast.success("Inquiry moved to Deleted Cases folder.");
     setDeleteTarget(null);
     if (selected?.id === deleteTarget.id) setSelected(null);
+    if (previewTarget?.id === deleteTarget.id) setPreviewTarget(null);
     router.refresh();
   }
 
@@ -201,26 +223,16 @@ export function InquiriesManager({
     {
       key: "actions",
       header: "Actions",
-      className: "text-right",
+      className: "text-right whitespace-nowrap",
       render: (row) => (
-        <div className="inline-flex items-center justify-end gap-2">
-          <button
-            type="button"
-            onClick={() => openDetail(row)}
-            className="inline-flex items-center gap-1 rounded-sm border border-midnight/15 bg-ivory px-2.5 py-1.5 text-xs font-medium text-midnight hover:border-champagne hover:text-champagne"
-          >
-            <Eye className="h-3.5 w-3.5" />
-            Review
-          </button>
-          <button
-            type="button"
-            onClick={() => setDeleteTarget(row)}
-            aria-label={`Delete inquiry from ${row.full_name}`}
-            className="inline-flex items-center justify-center rounded-sm border border-red-900/15 p-1.5 text-red-800 hover:bg-red-50"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-        </div>
+        <RowActionMatrix
+          itemLabel={`inquiry from ${row.full_name}`}
+          onPreview={() => setPreviewTarget(row)}
+          onEdit={() => openDetail(row)}
+          onPrint={() => printInquiry(row)}
+          onDelete={() => setDeleteTarget(row)}
+          editLabel="Edit / Update Status"
+        />
       ),
     },
   ];
@@ -612,13 +624,109 @@ export function InquiriesManager({
         </div>
       )}
 
-      <ConfirmationDialog
+      {/* Preview Inquiry Modal */}
+      {previewTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-midnight/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Preview Consultation Inquiry"
+        >
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-sm border border-midnight/15 bg-white shadow-editorial-lg">
+            <div className="flex items-start justify-between border-b border-midnight/10 bg-midnight px-6 py-4 text-ivory">
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-champagne/50 bg-navy/90 text-champagne">
+                  <Scale className="h-4 w-4" aria-hidden="true" />
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-champagne">
+                    Inquiry Preview
+                  </p>
+                  <h2 className="font-serif text-lg font-medium">
+                    {previewTarget.full_name}
+                  </h2>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewTarget(null)}
+                aria-label="Close preview"
+                className="rounded-sm p-1 text-ivory/75 hover:bg-white/10 hover:text-ivory"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-4 p-6 text-sm">
+              <div className="grid gap-3 rounded-sm border border-midnight/10 bg-ivory/70 p-4 sm:grid-cols-2">
+                <div className="flex items-center gap-2">
+                  <Phone className="h-4 w-4 text-champagne" />
+                  <span className="font-data font-medium">{previewTarget.phone}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Mail className="h-4 w-4 text-champagne" />
+                  <span>{previewTarget.email || "Not provided"}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Clock className="h-4 w-4 text-champagne" />
+                  <span className="font-data text-xs text-mutedslate">
+                    {formatDateTime(previewTarget.created_at)}
+                  </span>
+                </div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-midnight">
+                  {previewTarget.practice_area || "General Inquiry"} • {previewTarget.status}
+                </div>
+              </div>
+
+              <div>
+                <p className="form-label">Client Message</p>
+                <div className="whitespace-pre-wrap rounded-sm border border-midnight/10 bg-ivory/50 p-4 text-sm leading-relaxed text-midnight">
+                  {previewTarget.message}
+                </div>
+              </div>
+
+              {previewTarget.internal_notes && (
+                <div>
+                  <p className="form-label">Internal Counsel / Clerk Notes</p>
+                  <div className="whitespace-pre-wrap rounded-sm border border-champagne/30 bg-ivory/40 p-3.5 text-sm text-midnight">
+                    {previewTarget.internal_notes}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2.5 border-t border-midnight/10 pt-4">
+                <button
+                  type="button"
+                  onClick={() => printInquiry(previewTarget)}
+                  className="btn-outline-navy px-4 py-2 text-[11px]"
+                >
+                  <Printer className="h-3.5 w-3.5 text-champagne" />
+                  Print
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = previewTarget;
+                    setPreviewTarget(null);
+                    openDetail(target);
+                  }}
+                  className="btn-navy px-5 py-2 text-[11px]"
+                >
+                  <Pencil className="h-3.5 w-3.5 text-champagne" />
+                  Edit / Update
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ProtectedDeleteDialog
         open={Boolean(deleteTarget)}
-        title="Delete Consultation Inquiry"
-        description={`Are you sure you want to permanently remove the inquiry from "${deleteTarget?.full_name}"? This action cannot be undone.`}
-        confirmLabel="Delete Permanently"
+        itemTitle={deleteTarget?.full_name || "Inquiry"}
+        itemTypeLabel="Consultation Inquiry"
         isLoading={deleting}
-        onConfirm={handleConfirmDelete}
+        onConfirmDelete={handleConfirmDelete}
         onCancel={() => setDeleteTarget(null)}
       />
     </div>

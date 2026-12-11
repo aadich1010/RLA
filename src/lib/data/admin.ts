@@ -5,6 +5,8 @@ import { requireAdminApi } from "@/lib/auth/admin";
 import { isValidCourtCode } from "@/config/courts";
 import type {
   DashboardMetrics,
+  DeletedRecordRow,
+  DeletedRecordSourceTable,
   InquiryRow,
   InquiryStatus,
   LegalVideoRow,
@@ -355,4 +357,41 @@ export async function getAdminSiteSettings(): Promise<SiteSettingsRow | null> {
     .maybeSingle();
 
   return data ?? null;
+}
+
+export async function getAdminDeletedRecords(params: {
+  source?: DeletedRecordSourceTable | "all";
+  page?: number;
+  pageSize?: number;
+}): Promise<PaginatedResult<DeletedRecordRow>> {
+  await requireAdminApi();
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) throw new Error("Supabase unavailable.");
+
+  const page = Math.max(1, params.page || 1);
+  const pageSize = Math.min(50, Math.max(1, params.pageSize || 20));
+
+  let query = supabase
+    .from("deleted_records")
+    .select("*", { count: "exact" });
+
+  if (params.source && params.source !== "all") {
+    query = query.eq("source_table", params.source);
+  }
+
+  const from = (page - 1) * pageSize;
+  const to = from + pageSize - 1;
+
+  const { data, count } = await query
+    .order("deleted_at", { ascending: false })
+    .range(from, to);
+
+  const total = count ?? 0;
+  return {
+    items: data ?? [],
+    total,
+    page,
+    pageSize,
+    totalPages: Math.ceil(total / pageSize),
+  };
 }

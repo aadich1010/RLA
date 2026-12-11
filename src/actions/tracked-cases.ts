@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { requireAdminApi } from "@/lib/auth/admin";
+import { verifyAdminPassword } from "@/lib/auth/verify-password";
 import { trackedCaseAdminSchema, type TrackedCaseAdminInput } from "@/lib/validations";
 import { getCourtByCode } from "@/config/courts";
 import { parseCaseNumberAndYear } from "@/lib/utils/format";
@@ -462,11 +463,55 @@ export async function refreshTrackedCaseAction(
   }
 }
 
-export async function deleteTrackedCaseAction(id: string): Promise<ActionResult> {
+export async function deleteTrackedCaseAction(
+  id: string,
+  adminPassword: string
+): Promise<ActionResult> {
   try {
-    await requireAdminApi();
+    const admin = await requireAdminApi();
+    const valid = await verifyAdminPassword(admin.email, adminPassword);
+    if (!valid) {
+      return {
+        success: false,
+        error: "Incorrect administrator password. Delete cancelled.",
+      };
+    }
+
     const supabase = await createSupabaseServerClient();
     if (!supabase) return { success: false, error: "Database unavailable." };
+
+    const { data: existing } = await supabase
+      .from("tracked_cases")
+      .select("*")
+      .eq("id", id)
+      .maybeSingle();
+
+    if (!existing) {
+      return { success: false, error: "Tracked case not found." };
+    }
+
+    const { error: archiveError } = await supabase.from("deleted_records").insert({
+      source_table: "tracked_cases",
+      source_record_id: existing.id,
+      serial_number: null,
+      case_number: `${existing.case_number} / ${existing.case_year}`,
+      title:
+        existing.case_title ||
+        existing.petitioner_vs_respondent ||
+        `Case ${existing.case_number}/${existing.case_year}`,
+      court_name: existing.court_name,
+      location: existing.bench_judge,
+      record_data: existing as unknown as Record<string, unknown>,
+      deleted_by: admin.userId,
+      deleted_by_email: admin.email,
+    });
+
+    if (archiveError) {
+      return {
+        success: false,
+        error: "Could not archive case to Deleted Cases folder. Delete cancelled.",
+      };
+    }
 
     const { error } = await supabase.from("tracked_cases").delete().eq("id", id);
     if (error) return { success: false, error: "Failed to delete tracked case." };
@@ -474,6 +519,7 @@ export async function deleteTrackedCaseAction(id: string): Promise<ActionResult>
     revalidatePath("/track-case");
     revalidatePath("/admin");
     revalidatePath("/admin/tracker");
+    revalidatePath("/admin/deleted-cases");
     return { success: true };
   } catch (err) {
     if (err instanceof Error && err.message === "UNAUTHORIZED_ADMIN") {

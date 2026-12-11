@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { requireAdminApi } from "@/lib/auth/admin";
+import { verifyAdminPassword } from "@/lib/auth/verify-password";
 import { legalVideoSchema, type LegalVideoInput } from "@/lib/validations";
 import { extractYouTubeId } from "@/lib/youtube";
 import { sanitizePlainText } from "@/lib/utils/sanitize";
@@ -79,11 +80,52 @@ export async function saveLegalVideoAction(
   }
 }
 
-export async function deleteLegalVideoAction(id: string): Promise<ActionResult> {
+export async function deleteLegalVideoAction(
+  id: string,
+  adminPassword: string
+): Promise<ActionResult> {
   try {
-    await requireAdminApi();
+    const admin = await requireAdminApi();
+    const valid = await verifyAdminPassword(admin.email, adminPassword);
+    if (!valid) {
+      return {
+        success: false,
+        error: "Incorrect administrator password. Delete cancelled.",
+      };
+    }
+
     const supabase = await createSupabaseServerClient();
     if (!supabase) return { success: false, error: "Database unavailable." };
+
+    const { data: existing } = await supabase
+      .from("legal_videos")
+      .select("*")
+      .eq("id", id)
+      .maybeSingle();
+
+    if (!existing) {
+      return { success: false, error: "Legal video not found." };
+    }
+
+    const { error: archiveError } = await supabase.from("deleted_records").insert({
+      source_table: "legal_videos",
+      source_record_id: existing.id,
+      serial_number: null,
+      case_number: existing.youtube_video_id,
+      title: existing.title,
+      court_name: existing.category ?? "Legal Video",
+      location: existing.youtube_url,
+      record_data: existing as unknown as Record<string, unknown>,
+      deleted_by: admin.userId,
+      deleted_by_email: admin.email,
+    });
+
+    if (archiveError) {
+      return {
+        success: false,
+        error: "Could not archive video to Deleted Cases folder. Delete cancelled.",
+      };
+    }
 
     const { error } = await supabase.from("legal_videos").delete().eq("id", id);
     if (error) return { success: false, error: "Failed to delete legal video." };
@@ -92,6 +134,7 @@ export async function deleteLegalVideoAction(id: string): Promise<ActionResult> 
     revalidatePath("/videos");
     revalidatePath("/admin");
     revalidatePath("/admin/videos");
+    revalidatePath("/admin/deleted-cases");
     return { success: true };
   } catch (err) {
     if (err instanceof Error && err.message === "UNAUTHORIZED_ADMIN") {

@@ -1,6 +1,12 @@
 export type InquiryStatus = "pending" | "contacted" | "closed";
 export type AdminRole = "super_admin" | "admin" | "clerk";
 export type CaseForOption = "Reply" | "Notice" | "Argument";
+export type DeletedRecordSourceTable =
+  | "rla_cases"
+  | "past_cases"
+  | "tracked_cases"
+  | "inquiries"
+  | "legal_videos";
 export type CourtCode =
   | "LHC"
   | "LHC_MULTAN"
@@ -187,6 +193,21 @@ export type LegalVideoRow = {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+};
+
+export type DeletedRecordRow = {
+  id: string;
+  source_table: DeletedRecordSourceTable;
+  source_record_id: string;
+  serial_number: number | null;
+  case_number: string | null;
+  title: string;
+  court_name: string | null;
+  location: string | null;
+  record_data: Record<string, unknown>;
+  deleted_by: string | null;
+  deleted_by_email: string | null;
+  deleted_at: string;
 };
 
 export type Database = {
@@ -488,6 +509,27 @@ export type Database = {
           error_message?: string | null;
           completed_at?: string | null;
           updated_at?: string;
+        };
+        Relationships: [];
+      };
+      deleted_records: {
+        Row: DeletedRecordRow;
+        Insert: {
+          id?: string;
+          source_table: DeletedRecordSourceTable;
+          source_record_id: string;
+          serial_number?: number | null;
+          case_number?: string | null;
+          title?: string;
+          court_name?: string | null;
+          location?: string | null;
+          record_data: Record<string, unknown>;
+          deleted_by?: string | null;
+          deleted_by_email?: string | null;
+          deleted_at?: string;
+        };
+        Update: {
+          title?: string;
         };
         Relationships: [];
       };

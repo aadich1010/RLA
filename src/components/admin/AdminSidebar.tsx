@@ -10,6 +10,7 @@ import {
   SearchCheck,
   Video,
   Settings,
+  FolderX,
   LogOut,
   ExternalLink,
   X,
@@ -25,6 +26,7 @@ export const ADMIN_NAV_ITEMS = [
   { label: "Case Tracker", href: "/admin/tracker", icon: SearchCheck, exact: false },
   { label: "Inquiries", href: "/admin/inquiries", icon: Inbox, exact: false },
   { label: "Legal Videos", href: "/admin/videos", icon: Video, exact: false },
+  { label: "Deleted Cases", href: "/admin/deleted-cases", icon: FolderX, exact: false },
   { label: "Settings", href: "/admin/settings", icon: Settings, exact: false },
 ] as const;
 

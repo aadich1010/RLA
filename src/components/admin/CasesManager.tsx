@@ -7,7 +7,6 @@ import {
   Plus,
   Search,
   Pencil,
-  Trash2,
   FileText,
   X,
   Eye,
@@ -15,13 +14,17 @@ import {
   Scale,
   MapPin,
   CalendarClock,
+  Landmark,
+  Printer,
+  FileDown,
 } from "lucide-react";
 import type { CaseForOption, PaginatedResult, PastCaseRow } from "@/types";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { Pagination } from "@/components/ui/Pagination";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
 import { FileUploader } from "@/components/ui/FileUploader";
+import { RowActionMatrix } from "@/components/admin/RowActionMatrix";
+import { ProtectedDeleteDialog } from "@/components/admin/ProtectedDeleteDialog";
 import {
   deletePastCaseAction,
   savePastCaseAction,
@@ -30,6 +33,7 @@ import {
 import { PRACTICE_AREA_NAMES } from "@/config/practice-areas";
 import { CASE_FOR_OPTIONS, COURT_NAME_LIST } from "@/config/courts";
 import { formatShortDate } from "@/lib/utils/format";
+import { printDetailSheet } from "@/lib/utils/print";
 import { cn } from "@/lib/utils/cn";
 
 interface CasesManagerProps {
@@ -73,6 +77,7 @@ export function CasesManager({
   const [search, setSearch] = useState(initialSearch);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<PastCaseRow | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<PastCaseRow | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<PastCaseRow | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -200,18 +205,62 @@ export function CasesManager({
     router.refresh();
   }
 
-  async function handleDelete() {
+  function printSingleCase(row: PastCaseRow) {
+    const title =
+      row.case_title ||
+      (row.case_number ? `Case ${row.case_number}` : `Case ${row.serial_number}`);
+    printDetailSheet({
+      documentTitle: `Previous Case - Sr. No. ${row.serial_number}`,
+      heading: `Previous Case Brief — Sr. No. ${row.serial_number}`,
+      docketLabel: "Previous Cases Archive",
+      rows: [
+        { label: "Sr. No.", value: row.serial_number },
+        { label: "Case Number", value: row.case_number },
+        { label: "Case Title", value: title },
+        { label: "Court / Tribunal", value: row.court_name },
+        { label: "Location", value: row.location },
+        {
+          label: "Previous Hearing Date",
+          value: row.previous_hearing_date
+            ? formatShortDate(row.previous_hearing_date)
+            : "—",
+        },
+        {
+          label: "Current Date of Hearing",
+          value: row.current_hearing_date
+            ? formatShortDate(row.current_hearing_date)
+            : "—",
+        },
+        {
+          label: "Next Date of Hearing",
+          value: row.next_hearing_date ? formatShortDate(row.next_hearing_date) : "—",
+        },
+        { label: "For", value: row.case_for },
+        { label: "Practice Category", value: row.category },
+        { label: "Year", value: row.year },
+        {
+          label: "Visibility",
+          value: row.is_published ? "Published (Public)" : "Draft (Admin Only)",
+        },
+        { label: "Legal Summary", value: row.summary, preWrap: true },
+        { label: "Recorded Outcome / Disposition", value: row.outcome },
+      ],
+    });
+  }
+
+  async function handleDelete(verifiedPassword: string) {
     if (!deleteTarget) return;
     setDeleting(true);
-    const res = await deletePastCaseAction(deleteTarget.id);
+    const res = await deletePastCaseAction(deleteTarget.id, verifiedPassword);
     setDeleting(false);
 
     if (!res.success) {
       toast.error(res.error || "Failed to delete case.");
       return;
     }
-    toast.success("Case deleted.");
+    toast.success("Case moved to Deleted Cases folder.");
     setDeleteTarget(null);
+    if (previewTarget?.id === deleteTarget.id) setPreviewTarget(null);
     router.refresh();
   }
 
@@ -351,26 +400,18 @@ export function CasesManager({
     {
       key: "actions",
       header: "Actions",
-      className: "text-right",
+      className: "text-right whitespace-nowrap",
       render: (row) => (
-        <div className="inline-flex items-center justify-end gap-2">
-          <button
-            type="button"
-            onClick={() => openEdit(row)}
-            className="inline-flex items-center gap-1 rounded-sm border border-midnight/15 bg-ivory px-2.5 py-1.5 text-xs font-medium text-midnight hover:border-champagne hover:text-champagne"
-          >
-            <Pencil className="h-3.5 w-3.5" />
-            Edit
-          </button>
-          <button
-            type="button"
-            onClick={() => setDeleteTarget(row)}
-            aria-label={`Delete ${row.case_title}`}
-            className="inline-flex items-center justify-center rounded-sm border border-red-900/15 p-1.5 text-red-800 hover:bg-red-50"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-        </div>
+        <RowActionMatrix
+          itemLabel={
+            row.case_title ||
+            (row.case_number ? `Case ${row.case_number}` : `Case ${row.serial_number}`)
+          }
+          onPreview={() => setPreviewTarget(row)}
+          onEdit={() => openEdit(row)}
+          onPrint={() => printSingleCase(row)}
+          onDelete={() => setDeleteTarget(row)}
+        />
       ),
     },
   ];
@@ -734,13 +775,157 @@ export function CasesManager({
         </div>
       )}
 
-      <ConfirmationDialog
+      {/* Preview Case Modal */}
+      {previewTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-midnight/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Preview Case"
+        >
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-sm border border-midnight/15 bg-white shadow-editorial-lg">
+            <div className="flex items-center justify-between border-b border-midnight/10 bg-midnight px-6 py-4 text-ivory">
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-champagne/50 bg-navy/90 text-champagne">
+                  <Scale className="h-4 w-4" aria-hidden="true" />
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-champagne">
+                    Case Preview — Sr. No. {previewTarget.serial_number}
+                  </p>
+                  <h2 className="font-serif text-lg font-medium">
+                    {previewTarget.case_title ||
+                      (previewTarget.case_number
+                        ? `Case ${previewTarget.case_number}`
+                        : `Case ${previewTarget.serial_number}`)}
+                  </h2>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewTarget(null)}
+                aria-label="Close preview"
+                className="rounded-sm p-1 text-ivory/75 hover:bg-white/10 hover:text-ivory"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-4 p-6 text-sm">
+              <div className="grid gap-4 rounded-sm border border-midnight/10 bg-ivory/65 p-4 sm:grid-cols-2">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-mutedslate">
+                    Sr. No. &amp; Case Number
+                  </p>
+                  <p className="mt-1 font-data font-semibold text-midnight">
+                    Sr. No. {previewTarget.serial_number}
+                    {previewTarget.case_number
+                      ? ` • ${previewTarget.case_number}`
+                      : ""}
+                  </p>
+                </div>
+                <div>
+                  <p className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-mutedslate">
+                    <Landmark className="h-3 w-3 text-champagne" />
+                    Court / Tribunal
+                  </p>
+                  <p className="mt-1 font-medium text-midnight">
+                    {previewTarget.court_name || "—"}
+                  </p>
+                </div>
+                <div>
+                  <p className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-mutedslate">
+                    <MapPin className="h-3 w-3 text-champagne" />
+                    Location
+                  </p>
+                  <p className="mt-1 font-medium text-midnight">
+                    {previewTarget.location || "—"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-mutedslate">
+                    For &amp; Practice Category
+                  </p>
+                  <p className="mt-1 font-medium text-midnight">
+                    {[previewTarget.case_for, previewTarget.category]
+                      .filter(Boolean)
+                      .join(" • ") || "—"}
+                  </p>
+                </div>
+              </div>
+
+              {previewTarget.summary && (
+                <div>
+                  <p className="form-label">Legal Summary</p>
+                  <div className="whitespace-pre-line rounded-sm border border-midnight/10 bg-ivory/40 p-3.5 text-sm leading-relaxed text-midnight">
+                    {previewTarget.summary}
+                  </div>
+                </div>
+              )}
+
+              {previewTarget.outcome && (
+                <div className="border-l-2 border-champagne bg-ivory px-4 py-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-mutedslate">
+                    Recorded Outcome / Disposition
+                  </p>
+                  <p className="mt-1 text-sm font-medium text-midnight">
+                    {previewTarget.outcome}
+                  </p>
+                </div>
+              )}
+
+              {previewTarget.pdf_url && (
+                <div>
+                  <a
+                    href={previewTarget.pdf_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-outline-navy px-4 py-2 text-[11px]"
+                  >
+                    <FileDown className="h-4 w-4 text-champagne" />
+                    Open Attached PDF File
+                  </a>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-midnight/10 pt-4">
+                <button
+                  type="button"
+                  onClick={() => printSingleCase(previewTarget)}
+                  className="btn-outline-navy px-4 py-2 text-[11px]"
+                >
+                  <Printer className="h-3.5 w-3.5 text-champagne" />
+                  Print
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = previewTarget;
+                    setPreviewTarget(null);
+                    openEdit(target);
+                  }}
+                  className="btn-navy px-5 py-2 text-[11px]"
+                >
+                  <Pencil className="h-3.5 w-3.5 text-champagne" />
+                  Edit Case
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ProtectedDeleteDialog
         open={Boolean(deleteTarget)}
-        title="Delete Case Record"
-        description={`Delete "${deleteTarget?.case_title || (deleteTarget?.case_number ? `Case ${deleteTarget.case_number}` : `Case ${deleteTarget?.serial_number}`)}" and any attached PDF file from storage? This action cannot be undone.`}
-        confirmLabel="Delete Case"
+        itemTitle={
+          deleteTarget?.case_title ||
+          (deleteTarget?.case_number
+            ? `Case ${deleteTarget.case_number}`
+            : `Case ${deleteTarget?.serial_number ?? ""}`)
+        }
+        itemTypeLabel="Case"
         isLoading={deleting}
-        onConfirm={handleDelete}
+        onConfirmDelete={handleDelete}
         onCancel={() => setDeleteTarget(null)}
       />
     </div>
