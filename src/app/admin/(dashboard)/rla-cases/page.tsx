@@ -5,7 +5,7 @@ import { RlaCasesManager } from "@/components/admin/RlaCasesManager";
 export const dynamic = "force-dynamic";
 
 interface AdminRlaCasesPageProps {
-  searchParams: Promise<{ page?: string }>;
+  searchParams: Promise<{ search?: string; date?: string; page?: string }>;
 }
 
 export default async function AdminRlaCasesPage({
@@ -16,11 +16,20 @@ export default async function AdminRlaCasesPage({
 
   const [data, nextSerialNumber] = await Promise.all([
     getAdminRlaCases({
+      search: params.search,
+      date: params.date,
       page: Math.max(1, Number(params.page) || 1),
-      pageSize: 10,
+      pageSize: 50,
     }),
     getNextRlaCaseSerialNumber(),
   ]);
 
-  return <RlaCasesManager data={data} nextSerialNumber={nextSerialNumber} />;
+  return (
+    <RlaCasesManager
+      data={data}
+      nextSerialNumber={nextSerialNumber}
+      initialSearch={params.search ?? ""}
+      initialDate={params.date ?? ""}
+    />
+  );
 }

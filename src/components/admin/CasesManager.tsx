@@ -235,8 +235,12 @@ export function CasesManager({
     {
       key: "serial",
       header: "Sr. No.",
-      className: "whitespace-nowrap font-data text-xs font-semibold text-midnight",
-      render: (row) => `${row.serial_number}`,
+      className: "w-16 whitespace-nowrap",
+      render: (row) => (
+        <span className="font-data text-xs font-semibold text-midnight">
+          {row.serial_number}
+        </span>
+      ),
     },
     {
       key: "title",

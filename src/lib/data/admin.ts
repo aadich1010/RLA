@@ -245,6 +245,8 @@ export async function getAdminTrackedCases(params: {
 }
 
 export async function getAdminRlaCases(params: {
+  search?: string;
+  date?: string;
   page?: number;
   pageSize?: number;
 }): Promise<PaginatedResult<RlaCaseRow>> {
@@ -253,14 +255,28 @@ export async function getAdminRlaCases(params: {
   if (!supabase) throw new Error("Supabase unavailable.");
 
   const page = Math.max(1, params.page || 1);
-  const pageSize = Math.min(50, Math.max(1, params.pageSize || 10));
+  const pageSize = Math.min(100, Math.max(1, params.pageSize || 50));
+
+  let query = supabase.from("rla_cases").select("*", { count: "exact" });
+
+  const search = params.search?.trim().replace(/[%_,]/g, "");
+  if (search) {
+    query = query.or(
+      `case_number.ilike.%${search}%,case_title.ilike.%${search}%,petitioner_name.ilike.%${search}%,respondent_name.ilike.%${search}%`
+    );
+  }
+
+  const dateFilter = params.date?.trim();
+  if (dateFilter && /^\d{4}-\d{2}-\d{2}$/.test(dateFilter)) {
+    query = query.or(
+      `previous_hearing_date.eq.${dateFilter},current_hearing_date.eq.${dateFilter},next_hearing_date.eq.${dateFilter}`
+    );
+  }
 
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
 
-  const { data, count } = await supabase
-    .from("rla_cases")
-    .select("*", { count: "exact" })
+  const { data, count } = await query
     .order("serial_number", { ascending: true })
     .range(from, to);
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -14,6 +14,11 @@ import {
   Scale,
   MapPin,
   CalendarClock,
+  Calendar,
+  Printer,
+  Search,
+  Landmark,
+  FileDown,
 } from "lucide-react";
 import type { CaseForOption, PaginatedResult, RlaCaseRow } from "@/types";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
@@ -34,6 +39,28 @@ import { cn } from "@/lib/utils/cn";
 interface RlaCasesManagerProps {
   data: PaginatedResult<RlaCaseRow>;
   nextSerialNumber: number;
+  initialSearch: string;
+  initialDate: string;
+}
+
+function escapeHtml(value: string | number | null | undefined): string {
+  if (value === null || value === undefined) return "—";
+  const str = String(value).trim();
+  if (!str) return "—";
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function getRowDisplayTitle(row: RlaCaseRow): string {
+  return (
+    row.case_title ||
+    row.petitioner_vs_respondent ||
+    (row.case_number ? `Case ${row.case_number}` : `Case ${row.serial_number}`)
+  );
 }
 
 function splitCaseTitleParties(
@@ -64,15 +91,150 @@ function splitCaseTitleParties(
   return { petitioner: safeTitle, respondent: "" };
 }
 
+function openPrintDocument(title: string, bodyHtml: string, landscape = false) {
+  const win = window.open("", "_blank", "width=1024,height=760");
+  if (!win) {
+    toast.error("Pop-up blocked. Please allow pop-ups in your browser to print.");
+    return;
+  }
+
+  const printedOn = new Date().toLocaleString("en-PK", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+
+  win.document.open();
+  win.document.write(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(title)}</title>
+  <style>
+    @page { size: ${landscape ? "A4 landscape" : "A4 portrait"}; margin: 14mm; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: "Segoe UI", Arial, sans-serif;
+      color: #0A1128;
+      margin: 0;
+      padding: 0;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 2px solid #0A1128;
+      padding-bottom: 10px;
+      margin-bottom: 16px;
+    }
+    .brand-title {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin: 0;
+    }
+    .brand-sub {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.16em;
+      color: #8C6B2A;
+      margin: 2px 0 0;
+      font-weight: 600;
+    }
+    .meta {
+      text-align: right;
+      font-size: 11px;
+      color: #475569;
+    }
+    h2 {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 15px;
+      margin: 0 0 10px;
+      color: #0A1128;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 8px;
+    }
+    th, td {
+      border: 1px solid #CBD5E1;
+      padding: 7px 9px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #F4F1EA;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #334155;
+      font-weight: 700;
+    }
+    .detail-label {
+      width: 28%;
+      background: #FAF9F6;
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #334155;
+    }
+    .badge {
+      display: inline-block;
+      border: 1px solid #C5A059;
+      background: #FAF9F6;
+      padding: 1px 6px;
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+    .muted { color: #64748B; font-size: 11px; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <p class="brand-title">Rehmat Law Associates</p>
+      <p class="brand-sub">Advocates &amp; Legal Consultants — Lahore, Pakistan</p>
+    </div>
+    <div class="meta">
+      <div><strong>RLA Cases Docket</strong></div>
+      <div>Printed: ${escapeHtml(printedOn)}</div>
+    </div>
+  </div>
+  ${bodyHtml}
+  <script>
+    window.onload = function() {
+      window.focus();
+      window.print();
+    };
+  </script>
+</body>
+</html>`);
+  win.document.close();
+}
+
 export function RlaCasesManager({
   data,
   nextSerialNumber,
+  initialSearch,
+  initialDate,
 }: RlaCasesManagerProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const [isPending, startTransition] = useTransition();
+  const dateInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [search, setSearch] = useState(initialSearch);
+  const [dateFilter, setDateFilter] = useState(initialDate);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<RlaCaseRow | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<RlaCaseRow | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<RlaCaseRow | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -94,6 +256,127 @@ export function RlaCasesManager({
   const [isPublished, setIsPublished] = useState(true);
   const [selectedPdf, setSelectedPdf] = useState<File | null>(null);
   const [removePdf, setRemovePdf] = useState(false);
+
+  function applyFilters(nextSearch: string, nextDate: string) {
+    const qs = new URLSearchParams();
+    if (nextSearch.trim()) qs.set("search", nextSearch.trim());
+    if (nextDate.trim()) qs.set("date", nextDate.trim());
+    startTransition(() => {
+      router.push(
+        qs.toString() ? `/admin/rla-cases?${qs.toString()}` : "/admin/rla-cases"
+      );
+    });
+  }
+
+  function handleSearchSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    applyFilters(search, dateFilter);
+  }
+
+  function handleOpenDatePicker() {
+    const input = dateInputRef.current;
+    if (!input) return;
+    if (typeof input.showPicker === "function") {
+      input.showPicker();
+    } else {
+      input.focus();
+      input.click();
+    }
+  }
+
+  function printSingleCase(row: RlaCaseRow) {
+    const displayTitle = getRowDisplayTitle(row);
+    const displayYear = row.year || row.case_year || "—";
+    const bodyHtml = `
+      <h2>RLA Case Brief — Sr. No. ${escapeHtml(row.serial_number)}</h2>
+      <table>
+        <tbody>
+          <tr><td class="detail-label">Sr. No.</td><td>${escapeHtml(row.serial_number)}</td></tr>
+          <tr><td class="detail-label">Case Number</td><td>${escapeHtml(row.case_number)}</td></tr>
+          <tr><td class="detail-label">Case Title</td><td><strong>${escapeHtml(displayTitle)}</strong></td></tr>
+          <tr><td class="detail-label">Court / Tribunal</td><td>${escapeHtml(row.court_name)}</td></tr>
+          <tr><td class="detail-label">Location</td><td>${escapeHtml(row.location)}</td></tr>
+          <tr><td class="detail-label">Previous Hearing Date</td><td>${row.previous_hearing_date ? escapeHtml(formatShortDate(row.previous_hearing_date)) : "—"}</td></tr>
+          <tr><td class="detail-label">Current Date of Hearing</td><td>${row.current_hearing_date ? escapeHtml(formatShortDate(row.current_hearing_date)) : "—"}</td></tr>
+          <tr><td class="detail-label">Next Date of Hearing</td><td><strong>${row.next_hearing_date ? escapeHtml(formatShortDate(row.next_hearing_date)) : "—"}</strong></td></tr>
+          <tr><td class="detail-label">For</td><td>${row.case_for ? `<span class="badge">${escapeHtml(row.case_for)}</span>` : "—"}</td></tr>
+          <tr><td class="detail-label">Practice Category</td><td>${escapeHtml(row.category)}</td></tr>
+          <tr><td class="detail-label">Year</td><td>${escapeHtml(displayYear)}</td></tr>
+          <tr><td class="detail-label">Visibility</td><td>${row.is_published ? "Published (Public)" : "Draft (Admin Only)"}</td></tr>
+          <tr><td class="detail-label">Legal Summary</td><td style="white-space:pre-line;">${escapeHtml(row.summary)}</td></tr>
+          <tr><td class="detail-label">Recorded Outcome / Disposition</td><td>${escapeHtml(row.outcome)}</td></tr>
+        </tbody>
+      </table>
+    `;
+    openPrintDocument(`RLA Case - Sr. No. ${row.serial_number}`, bodyHtml, false);
+  }
+
+  function printCaseList() {
+    if (data.items.length === 0) {
+      toast.info("No RLA cases available to print.");
+      return;
+    }
+
+    const filterParts: string[] = [];
+    if (initialSearch) filterParts.push(`Search: "${initialSearch}"`);
+    if (initialDate) filterParts.push(`Date: ${formatShortDate(initialDate)}`);
+    const subtitle =
+      filterParts.length > 0
+        ? `Filtered List (${filterParts.join(" • ")}) — ${data.items.length} case(s)`
+        : `Complete RLA Cases List — ${data.items.length} case(s)`;
+
+    const rowsHtml = data.items
+      .map((row) => {
+        const displayTitle = getRowDisplayTitle(row);
+        const displayYear = row.year || row.case_year;
+        const hearings = [
+          row.previous_hearing_date
+            ? `Prev: ${formatShortDate(row.previous_hearing_date)}`
+            : null,
+          row.current_hearing_date
+            ? `Curr: ${formatShortDate(row.current_hearing_date)}`
+            : null,
+          row.next_hearing_date
+            ? `<strong>Next: ${formatShortDate(row.next_hearing_date)}</strong>`
+            : null,
+        ]
+          .filter(Boolean)
+          .join("<br />");
+
+        return `<tr>
+          <td style="width:52px;font-weight:600;">${escapeHtml(row.serial_number)}</td>
+          <td>${escapeHtml([row.case_number, displayYear].filter(Boolean).join(" / "))}</td>
+          <td><strong>${escapeHtml(displayTitle)}</strong></td>
+          <td>${escapeHtml(row.court_name)}${row.location ? `<br /><span class="muted">${escapeHtml(row.location)}</span>` : ""}</td>
+          <td>${row.case_for ? `<span class="badge">${escapeHtml(row.case_for)}</span>` : "—"}</td>
+          <td>${hearings || "—"}</td>
+          <td>${escapeHtml(row.category)}</td>
+          <td>${escapeHtml(row.outcome)}</td>
+        </tr>`;
+      })
+      .join("");
+
+    const bodyHtml = `
+      <h2>${escapeHtml(subtitle)}</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Sr. No.</th>
+            <th>Case No.</th>
+            <th>Case Title</th>
+            <th>Court &amp; Location</th>
+            <th>For</th>
+            <th>Hearing Dates</th>
+            <th>Category</th>
+            <th>Outcome</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    `;
+
+    openPrintDocument("Rehmat Law Associates - RLA Cases List", bodyHtml, true);
+  }
 
   function openCreate() {
     setEditing(null);
@@ -214,6 +497,7 @@ export function RlaCasesManager({
     }
     toast.success("RLA case deleted.");
     setDeleteTarget(null);
+    if (previewTarget?.id === deleteTarget.id) setPreviewTarget(null);
     router.refresh();
   }
 
@@ -228,18 +512,19 @@ export function RlaCasesManager({
     {
       key: "serial",
       header: "Sr. No.",
-      className: "px-3.5 whitespace-nowrap font-data text-xs font-semibold text-midnight",
-      render: (row) => `${row.serial_number}`,
+      className: "w-14 px-3 whitespace-nowrap",
+      render: (row) => (
+        <span className="font-data text-xs font-medium text-midnight">
+          {row.serial_number}
+        </span>
+      ),
     },
     {
       key: "title",
       header: "Case Title & Number",
       className: "px-3.5",
       render: (row) => {
-        const displayTitle =
-          row.case_title ||
-          row.petitioner_vs_respondent ||
-          (row.case_number ? `Case ${row.case_number}` : `Case ${row.serial_number}`);
+        const displayTitle = getRowDisplayTitle(row);
         const displayYear = row.year || row.case_year;
 
         return (
@@ -353,26 +638,49 @@ export function RlaCasesManager({
       key: "actions",
       header: "Actions",
       className: "px-3.5 text-right whitespace-nowrap",
-      render: (row) => (
-        <div className="inline-flex items-center justify-end gap-2">
-          <button
-            type="button"
-            onClick={() => openEdit(row)}
-            className="inline-flex items-center gap-1 rounded-sm border border-midnight/15 bg-ivory px-2.5 py-1.5 text-xs font-medium text-midnight hover:border-champagne hover:text-champagne"
-          >
-            <Pencil className="h-3.5 w-3.5" />
-            Edit
-          </button>
-          <button
-            type="button"
-            onClick={() => setDeleteTarget(row)}
-            aria-label={`Delete RLA case ${row.case_title || row.case_number || row.serial_number}`}
-            className="inline-flex items-center justify-center rounded-sm border border-red-900/15 p-1.5 text-red-800 hover:bg-red-50"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      ),
+      render: (row) => {
+        const labelRef = row.case_title || row.case_number || String(row.serial_number);
+        return (
+          <div className="inline-flex items-center justify-end gap-1.5">
+            <button
+              type="button"
+              onClick={() => openEdit(row)}
+              title="Edit Case"
+              aria-label={`Edit RLA case ${labelRef}`}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-midnight/15 bg-ivory text-midnight hover:border-champagne hover:bg-champagne/15 hover:text-midnight"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setPreviewTarget(row)}
+              title="Preview Case"
+              aria-label={`Preview RLA case ${labelRef}`}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-midnight/15 bg-ivory text-midnight hover:border-champagne hover:bg-champagne/15 hover:text-midnight"
+            >
+              <Eye className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setDeleteTarget(row)}
+              title="Delete Case"
+              aria-label={`Delete RLA case ${labelRef}`}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-red-900/15 bg-white text-red-800 hover:border-red-400 hover:bg-red-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => printSingleCase(row)}
+              title="Print Case"
+              aria-label={`Print RLA case ${labelRef}`}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-midnight/15 bg-ivory text-midnight hover:border-champagne hover:bg-champagne/15 hover:text-midnight"
+            >
+              <Printer className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        );
+      },
     },
   ];
 
@@ -380,10 +688,123 @@ export function RlaCasesManager({
     ? String(editing.serial_number)
     : String(nextSerialNumber);
 
+  const hasActiveFilter = Boolean(initialSearch || initialDate);
+
   return (
     <div className="space-y-6">
-      {/* Clean Action Bar: Docket Summary & Add New RLA Case Button */}
-      <div className="surface-card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+      {/* Docket Header, Filter (Case No. / Title + Date Button + Search), Print List & Add New RLA Case */}
+      <div className="surface-card space-y-3 p-4">
+        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+          {/* Filter by Case No. or Case Title + Select Date Button + Search Button */}
+          <form
+            onSubmit={handleSearchSubmit}
+            className="flex flex-wrap items-center gap-2"
+          >
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-mutedslate" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Filter by Case No. or Case Title..."
+                aria-label="Filter by Case Number or Case Title"
+                className="form-input py-2 pl-9 text-xs sm:w-64"
+              />
+            </div>
+
+            {/* Date Select Button */}
+            <div className="relative inline-flex items-center">
+              <button
+                type="button"
+                onClick={handleOpenDatePicker}
+                title="Select hearing date to filter"
+                className={cn(
+                  "inline-flex items-center gap-2 rounded-sm border px-3.5 py-2 text-xs font-semibold uppercase tracking-[0.12em] transition-all duration-200",
+                  dateFilter
+                    ? "border-champagne bg-champagne/15 text-midnight"
+                    : "border-midnight/20 bg-white text-midnight hover:border-champagne hover:bg-ivory"
+                )}
+              >
+                <Calendar className="h-3.5 w-3.5 text-champagne" />
+                <span>
+                  {dateFilter ? formatShortDate(dateFilter) : "Select Date"}
+                </span>
+              </button>
+              <input
+                ref={dateInputRef}
+                type="date"
+                aria-label="Select hearing date"
+                value={dateFilter}
+                onChange={(e) => {
+                  const nextDate = e.target.value;
+                  setDateFilter(nextDate);
+                  applyFilters(search, nextDate);
+                }}
+                tabIndex={-1}
+                className="pointer-events-none absolute left-0 top-full h-0 w-full opacity-0"
+              />
+              {dateFilter && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDateFilter("");
+                    applyFilters(search, "");
+                  }}
+                  aria-label="Clear selected date"
+                  title="Clear date"
+                  className="ml-1 inline-flex h-8 w-8 items-center justify-center rounded-sm border border-midnight/15 bg-ivory text-mutedslate hover:border-champagne hover:text-midnight"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={isPending}
+              className="btn-outline-navy px-4 py-2 text-[11px]"
+            >
+              <Search className="h-3.5 w-3.5" />
+              Search
+            </button>
+
+            {(search || dateFilter || hasActiveFilter) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch("");
+                  setDateFilter("");
+                  applyFilters("", "");
+                }}
+                className="px-2 py-2 text-xs font-medium text-mutedslate hover:text-midnight"
+              >
+                Reset
+              </button>
+            )}
+          </form>
+
+          {/* Right Actions: Print List & Add New RLA Case */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={printCaseList}
+              className="btn-outline-navy px-4 py-2 text-[11px]"
+            >
+              <Printer className="h-3.5 w-3.5 text-champagne" />
+              Print List
+            </button>
+
+            <button
+              type="button"
+              onClick={openCreate}
+              className="btn-navy px-5 py-2.5"
+            >
+              <Plus className="h-4 w-4 text-champagne" />
+              Add New RLA Case
+            </button>
+          </div>
+        </div>
+
         <p className="text-xs text-mutedslate">
           <strong className="text-midnight">Rehmat Law Associates Docket:</strong>{" "}
           Showing{" "}
@@ -391,16 +812,14 @@ export function RlaCasesManager({
             {data.total}
           </span>{" "}
           {data.total === 1 ? "added RLA case" : "added RLA cases"}
+          {hasActiveFilter && (
+            <span className="ml-2 font-medium text-midnight/80">
+              (Filtered
+              {initialSearch ? ` • "${initialSearch}"` : ""}
+              {initialDate ? ` • ${formatShortDate(initialDate)}` : ""})
+            </span>
+          )}
         </p>
-
-        <button
-          type="button"
-          onClick={openCreate}
-          className="btn-navy px-5 py-2.5"
-        >
-          <Plus className="h-4 w-4 text-champagne" />
-          Add New RLA Case
-        </button>
       </div>
 
       {/* Added RLA Cases List */}
@@ -410,13 +829,35 @@ export function RlaCasesManager({
         rowKey={(row) => row.id}
         emptyState={
           <EmptyState
-            title="No RLA Cases Added Yet"
-            description="Add cases handled by Rehmat Law Associates here. All RLA cases you add will appear in this list."
+            title={
+              hasActiveFilter
+                ? "No Matching RLA Cases Found"
+                : "No RLA Cases Added Yet"
+            }
+            description={
+              hasActiveFilter
+                ? "Try clearing your case number, title, or hearing date filter to view all added RLA cases."
+                : "Add cases handled by Rehmat Law Associates here. All RLA cases you add will appear in this list."
+            }
             action={
-              <button type="button" onClick={openCreate} className="btn-navy">
-                <Plus className="h-4 w-4 text-champagne" />
-                Add New RLA Case
-              </button>
+              hasActiveFilter ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch("");
+                    setDateFilter("");
+                    applyFilters("", "");
+                  }}
+                  className="btn-outline-navy"
+                >
+                  Reset Filters
+                </button>
+              ) : (
+                <button type="button" onClick={openCreate} className="btn-navy">
+                  <Plus className="h-4 w-4 text-champagne" />
+                  Add New RLA Case
+                </button>
+              )
             }
           />
         }
@@ -427,6 +868,176 @@ export function RlaCasesManager({
         totalPages={data.totalPages}
         buildHref={buildPageHref}
       />
+
+      {/* Preview RLA Case Modal */}
+      {previewTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-midnight/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Preview RLA Case"
+        >
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-sm border border-midnight/15 bg-white shadow-editorial-lg">
+            <div className="flex items-center justify-between border-b border-midnight/10 bg-midnight px-6 py-4 text-ivory">
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-champagne/50 bg-navy/90 text-champagne">
+                  <Scale className="h-4 w-4" aria-hidden="true" />
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-champagne">
+                    RLA Case Preview — Sr. No. {previewTarget.serial_number}
+                  </p>
+                  <h2 className="font-serif text-lg font-medium">
+                    {getRowDisplayTitle(previewTarget)}
+                  </h2>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewTarget(null)}
+                aria-label="Close preview"
+                className="rounded-sm p-1 text-ivory/75 hover:bg-white/10 hover:text-ivory"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-5 p-6 text-sm">
+              <div className="grid gap-4 rounded-sm border border-midnight/10 bg-ivory/65 p-4 sm:grid-cols-2">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-mutedslate">
+                    Sr. No. &amp; Case Number
+                  </p>
+                  <p className="mt-1 font-data font-semibold text-midnight">
+                    Sr. No. {previewTarget.serial_number}
+                    {previewTarget.case_number
+                      ? ` • ${previewTarget.case_number}`
+                      : ""}
+                  </p>
+                </div>
+                <div>
+                  <p className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-mutedslate">
+                    <Landmark className="h-3 w-3 text-champagne" />
+                    Court / Tribunal
+                  </p>
+                  <p className="mt-1 font-medium text-midnight">
+                    {previewTarget.court_name || "—"}
+                  </p>
+                </div>
+                <div>
+                  <p className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-mutedslate">
+                    <MapPin className="h-3 w-3 text-champagne" />
+                    Location
+                  </p>
+                  <p className="mt-1 font-medium text-midnight">
+                    {previewTarget.location || "—"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-mutedslate">
+                    For &amp; Practice Category
+                  </p>
+                  <p className="mt-1 font-medium text-midnight">
+                    {[previewTarget.case_for, previewTarget.category]
+                      .filter(Boolean)
+                      .join(" • ") || "—"}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="rounded-sm border border-midnight/10 bg-white p-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-mutedslate">
+                    Previous Hearing
+                  </p>
+                  <p className="mt-1 font-data text-xs font-semibold text-midnight">
+                    {previewTarget.previous_hearing_date
+                      ? formatShortDate(previewTarget.previous_hearing_date)
+                      : "—"}
+                  </p>
+                </div>
+                <div className="rounded-sm border border-midnight/10 bg-white p-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-mutedslate">
+                    Current Hearing
+                  </p>
+                  <p className="mt-1 font-data text-xs font-semibold text-midnight">
+                    {previewTarget.current_hearing_date
+                      ? formatShortDate(previewTarget.current_hearing_date)
+                      : "—"}
+                  </p>
+                </div>
+                <div className="rounded-sm border border-champagne/40 bg-ivory p-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-mutedslate">
+                    Next Hearing
+                  </p>
+                  <p className="mt-1 font-data text-xs font-semibold text-midnight">
+                    {previewTarget.next_hearing_date
+                      ? formatShortDate(previewTarget.next_hearing_date)
+                      : "—"}
+                  </p>
+                </div>
+              </div>
+
+              {previewTarget.summary && (
+                <div>
+                  <p className="form-label">Legal Summary</p>
+                  <div className="whitespace-pre-line rounded-sm border border-midnight/10 bg-ivory/40 p-3.5 text-sm leading-relaxed text-midnight">
+                    {previewTarget.summary}
+                  </div>
+                </div>
+              )}
+
+              {previewTarget.outcome && (
+                <div className="border-l-2 border-champagne bg-ivory px-4 py-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-mutedslate">
+                    Recorded Outcome / Disposition
+                  </p>
+                  <p className="mt-1 text-sm font-medium text-midnight">
+                    {previewTarget.outcome}
+                  </p>
+                </div>
+              )}
+
+              {previewTarget.pdf_url && (
+                <div>
+                  <a
+                    href={previewTarget.pdf_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-outline-navy px-4 py-2 text-[11px]"
+                  >
+                    <FileDown className="h-4 w-4 text-champagne" />
+                    Open Attached PDF File
+                  </a>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-midnight/10 pt-4">
+                <button
+                  type="button"
+                  onClick={() => printSingleCase(previewTarget)}
+                  className="btn-outline-navy px-4 py-2 text-[11px]"
+                >
+                  <Printer className="h-3.5 w-3.5 text-champagne" />
+                  Print
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = previewTarget;
+                    setPreviewTarget(null);
+                    openEdit(target);
+                  }}
+                  className="btn-navy px-5 py-2 text-[11px]"
+                >
+                  <Pencil className="h-3.5 w-3.5 text-champagne" />
+                  Edit Case
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Add New RLA Case / Edit RLA Case Modal */}
       {modalOpen && (
@@ -745,7 +1356,7 @@ export function RlaCasesManager({
       <ConfirmationDialog
         open={Boolean(deleteTarget)}
         title="Delete RLA Case"
-        description={`Delete "${deleteTarget?.case_title || (deleteTarget?.case_number ? `Case ${deleteTarget.case_number}` : `Case ${deleteTarget?.serial_number}`)}" and any attached PDF file from storage? This action cannot be undone.`}
+        description={`Delete "${deleteTarget ? getRowDisplayTitle(deleteTarget) : ""}" and any attached PDF file from storage? This action cannot be undone.`}
         confirmLabel="Delete Case"
         isLoading={deleting}
         onConfirm={handleDelete}
