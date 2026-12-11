@@ -126,13 +126,13 @@ export function AdminSidebar({
                     aria-label={isCompact ? item.label : undefined}
                     aria-current={isActive ? "page" : undefined}
                     className={cn(
-                      "relative flex items-center rounded-sm py-2.5 text-sm font-medium transition-colors",
+                      "relative flex items-center rounded-sm py-2.5 text-sm font-medium transition-all duration-200",
                       isCompact
                         ? "justify-center px-2"
                         : "justify-between px-3.5",
                       isActive
-                        ? "border-l-2 border-champagne bg-navy text-champagne"
-                        : "text-ivory/75 hover:bg-white/5 hover:text-ivory"
+                        ? "border-l-2 border-champagne bg-navy text-champagne shadow-[inset_0_0_0_1px_rgba(197,160,89,0.2)]"
+                        : "border-l-2 border-transparent text-ivory/75 hover:border-champagne/80 hover:bg-navy/90 hover:text-champagne hover:shadow-[inset_0_0_0_1px_rgba(197,160,89,0.18)]"
                     )}
                   >
                     <span className="flex items-center gap-3">
@@ -172,7 +172,7 @@ export function AdminSidebar({
             title={isCompact ? "View Public Website" : undefined}
             aria-label={isCompact ? "View Public Website" : undefined}
             className={cn(
-              "flex w-full items-center rounded-sm border border-white/10 py-2 text-xs font-medium text-ivory/75 transition-colors hover:border-champagne/40 hover:text-champagne",
+              "flex w-full items-center rounded-sm border border-white/10 py-2 text-xs font-medium text-ivory/75 transition-all duration-200 hover:border-champagne hover:bg-champagne/15 hover:text-champagne hover:shadow-[0_0_0_1px_rgba(197,160,89,0.3)]",
               isCompact ? "justify-center px-2" : "justify-between px-3.5"
             )}
           >
@@ -186,7 +186,7 @@ export function AdminSidebar({
               title={isCompact ? "Sign Out" : undefined}
               aria-label={isCompact ? "Sign Out" : undefined}
               className={cn(
-                "flex w-full items-center rounded-sm py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-red-300 transition-colors hover:bg-red-950/60 hover:text-red-200",
+                "flex w-full items-center rounded-sm border border-transparent py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-red-300 transition-all duration-200 hover:border-red-400/40 hover:bg-red-950/75 hover:text-red-100",
                 isCompact ? "justify-center px-2" : "gap-2.5 px-3.5"
               )}
             >

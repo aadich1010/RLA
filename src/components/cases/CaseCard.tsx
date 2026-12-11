@@ -11,7 +11,7 @@ export function CaseCard({ item }: CaseCardProps) {
   const hasSafePdf = isSafeHttpUrl(item.pdf_url);
 
   return (
-    <article className="surface-card flex flex-col justify-between p-6 hover:border-champagne/50 hover:shadow-editorial-lg">
+    <article className="surface-card flex flex-col justify-between p-6 hover:-translate-y-0.5 hover:border-champagne hover:shadow-editorial-lg">
       <div>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           {item.category ? (

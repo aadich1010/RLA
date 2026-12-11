@@ -111,7 +111,7 @@ export function Navbar({ firmName }: NavbarProps) {
                   onClick={(event) => handleNavClick(event, item.href)}
                   aria-current={isActive ? "page" : undefined}
                   className={cn(
-                    "relative whitespace-nowrap py-1 text-[9px] font-medium uppercase tracking-[0.02em] transition-colors xl:text-[10.5px] xl:tracking-[0.05em] 2xl:text-[11px] 2xl:tracking-[0.07em]",
+                    "group relative whitespace-nowrap py-1 text-[9px] font-medium uppercase tracking-[0.02em] transition-colors xl:text-[10.5px] xl:tracking-[0.05em] 2xl:text-[11px] 2xl:tracking-[0.07em]",
                     isActive
                       ? "text-champagne"
                       : "text-ivory/85 hover:text-champagne"
@@ -122,7 +122,7 @@ export function Navbar({ firmName }: NavbarProps) {
                     aria-hidden="true"
                     className={cn(
                       "absolute inset-x-0 -bottom-1 h-[1.5px] origin-left bg-champagne transition-transform duration-200",
-                      isActive ? "scale-x-100" : "scale-x-0"
+                      isActive ? "scale-x-100" : "scale-x-0 group-hover:scale-x-100"
                     )}
                   />
                 </Link>
@@ -131,10 +131,14 @@ export function Navbar({ firmName }: NavbarProps) {
 
             <Link
               href="/admin/login"
-              className="relative inline-flex items-center gap-1 whitespace-nowrap py-1 text-[9px] font-medium uppercase tracking-[0.02em] text-ivory/85 transition-colors hover:text-champagne xl:gap-1.5 xl:text-[10.5px] xl:tracking-[0.05em] 2xl:text-[11px] 2xl:tracking-[0.07em]"
+              className="group relative inline-flex items-center gap-1 whitespace-nowrap py-1 text-[9px] font-medium uppercase tracking-[0.02em] text-ivory/85 transition-colors hover:text-champagne xl:gap-1.5 xl:text-[10.5px] xl:tracking-[0.05em] 2xl:text-[11px] 2xl:tracking-[0.07em]"
             >
               <Lock className="h-3 w-3 shrink-0 text-champagne/90" aria-hidden="true" />
               Counsel Portal
+              <span
+                aria-hidden="true"
+                className="absolute inset-x-0 -bottom-1 h-[1.5px] origin-left scale-x-0 bg-champagne transition-transform duration-200 group-hover:scale-x-100"
+              />
             </Link>
           </nav>
 

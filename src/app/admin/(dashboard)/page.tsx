@@ -95,7 +95,7 @@ export default async function AdminOverviewPage() {
               {metrics.recentInquiries.map((inq) => (
                 <li
                   key={inq.id}
-                  className="flex items-center justify-between gap-4 px-6 py-4"
+                  className="flex items-center justify-between gap-4 px-6 py-4 transition-all duration-150 hover:bg-champagne/10 hover:shadow-[inset_3px_0_0_0_#C5A059]"
                 >
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold text-midnight">
@@ -142,7 +142,7 @@ export default async function AdminOverviewPage() {
               {metrics.recentTrackedCases.map((tc) => (
                 <li
                   key={tc.id}
-                  className="flex items-center justify-between gap-4 px-6 py-4"
+                  className="flex items-center justify-between gap-4 px-6 py-4 transition-all duration-150 hover:bg-champagne/10 hover:shadow-[inset_3px_0_0_0_#C5A059]"
                 >
                   <div className="min-w-0">
                     <p className="font-data text-sm font-semibold text-midnight">

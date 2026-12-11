@@ -22,25 +22,29 @@ export function DashboardStatCard({
   const card = (
     <div
       className={cn(
-        "surface-card flex flex-col justify-between p-5 transition-all hover:border-champagne/50",
-        accent === "gold" && "border-champagne/40 bg-midnight text-ivory"
+        "group surface-card flex h-full flex-col justify-between p-5 transition-all duration-200 hover:-translate-y-1",
+        accent === "gold"
+          ? "border-champagne/50 bg-midnight text-ivory hover:border-imperial hover:bg-navy hover:shadow-[0_0_0_1.5px_rgba(212,175,55,0.7),0_16px_32px_-12px_rgba(197,160,89,0.4)]"
+          : "hover:border-champagne hover:bg-[#FCF8EE] hover:shadow-[0_0_0_1.5px_rgba(197,160,89,0.55),0_14px_28px_-12px_rgba(197,160,89,0.32)]"
       )}
     >
       <div className="flex items-start justify-between gap-3">
         <p
           className={cn(
-            "text-[11px] font-semibold uppercase tracking-[0.14em]",
-            accent === "gold" ? "text-champagne" : "text-mutedslate"
+            "text-[11px] font-semibold uppercase tracking-[0.14em] transition-colors",
+            accent === "gold"
+              ? "text-champagne group-hover:text-imperial"
+              : "text-mutedslate group-hover:text-midnight"
           )}
         >
           {label}
         </p>
         <div
           className={cn(
-            "flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border",
+            "flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border transition-all duration-200",
             accent === "gold"
-              ? "border-champagne/40 bg-navy text-champagne"
-              : "border-midnight/10 bg-ivory text-midnight"
+              ? "border-champagne/40 bg-navy text-champagne group-hover:border-imperial group-hover:bg-champagne group-hover:text-midnight"
+              : "border-midnight/10 bg-ivory text-midnight group-hover:border-champagne group-hover:bg-midnight group-hover:text-champagne"
           )}
         >
           {icon}
@@ -50,8 +54,10 @@ export function DashboardStatCard({
       <div className="mt-4">
         <p
           className={cn(
-            "font-data text-3xl font-bold tracking-tight",
-            accent === "gold" ? "text-ivory" : "text-midnight"
+            "font-data text-3xl font-bold tracking-tight transition-colors",
+            accent === "gold"
+              ? "text-ivory group-hover:text-champagne"
+              : "text-midnight"
           )}
         >
           {value.toLocaleString()}
@@ -59,8 +65,10 @@ export function DashboardStatCard({
         {helper && (
           <p
             className={cn(
-              "mt-1 text-xs",
-              accent === "gold" ? "text-ivory/65" : "text-mutedslate"
+              "mt-1 text-xs transition-colors",
+              accent === "gold"
+                ? "text-ivory/65 group-hover:text-ivory/90"
+                : "text-mutedslate group-hover:text-midnight/80"
             )}
           >
             {helper}
@@ -72,7 +80,10 @@ export function DashboardStatCard({
 
   if (href) {
     return (
-      <Link href={href} className="block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne">
+      <Link
+        href={href}
+        className="block h-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne"
+      >
         {card}
       </Link>
     );

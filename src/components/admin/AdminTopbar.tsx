@@ -60,7 +60,7 @@ export function AdminTopbar({
         <Link
           href="/admin/inquiries?status=pending"
           aria-label={`${pendingInquiriesCount} pending client inquiries`}
-          className="relative inline-flex h-9 w-9 items-center justify-center rounded-sm border border-midnight/10 bg-ivory text-midnight transition-colors hover:border-champagne hover:text-champagne"
+          className="relative inline-flex h-9 w-9 items-center justify-center rounded-sm border border-midnight/10 bg-ivory text-midnight transition-all duration-200 hover:border-champagne hover:bg-champagne/15 hover:text-midnight hover:shadow-[0_0_0_1px_rgba(197,160,89,0.4)]"
         >
           <Bell className="h-4 w-4" />
           {pendingInquiriesCount > 0 && (
@@ -76,7 +76,7 @@ export function AdminTopbar({
             type="button"
             onClick={() => setMenuOpen((prev) => !prev)}
             aria-expanded={menuOpen}
-            className="flex items-center gap-2.5 rounded-sm border border-midnight/10 bg-ivory/70 px-3 py-1.5 text-left transition-colors hover:border-champagne"
+            className="flex items-center gap-2.5 rounded-sm border border-midnight/10 bg-ivory/70 px-3 py-1.5 text-left transition-all duration-200 hover:border-champagne hover:bg-champagne/15 hover:shadow-[0_0_0_1px_rgba(197,160,89,0.35)]"
           >
             <div className="flex h-7 w-7 items-center justify-center rounded-sm bg-midnight text-xs font-semibold text-champagne">
               {adminName.slice(0, 1).toUpperCase()}

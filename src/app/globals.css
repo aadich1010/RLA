@@ -31,6 +31,20 @@
     letter-spacing: -0.015em;
   }
 
+  a[href],
+  button:not(:disabled),
+  [role="button"] {
+    cursor: pointer;
+    transition-property: color, background-color, border-color, box-shadow, transform, opacity;
+    transition-duration: 200ms;
+    transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  button:not(:disabled):hover,
+  [role="button"]:hover {
+    box-shadow: 0 0 0 1px rgba(197, 160, 89, 0.35), 0 6px 16px -8px rgba(10, 17, 40, 0.22);
+  }
+
   ::selection {
     background-color: rgba(197, 160, 89, 0.25);
     color: #0a1128;
@@ -52,31 +66,31 @@
   }
 
   .btn-gold {
-    @apply inline-flex items-center justify-center gap-2 rounded-sm bg-champagne px-6 py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-midnight transition-colors duration-200 hover:bg-imperial focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne focus-visible:ring-offset-2 focus-visible:ring-offset-midnight disabled:pointer-events-none disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-sm bg-champagne px-6 py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-midnight transition-all duration-200 hover:-translate-y-0.5 hover:bg-imperial hover:ring-2 hover:ring-champagne/60 hover:shadow-[0_8px_22px_-6px_rgba(197,160,89,0.55)] active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne focus-visible:ring-offset-2 focus-visible:ring-offset-midnight disabled:pointer-events-none disabled:opacity-50;
   }
 
   .btn-navy {
-    @apply inline-flex items-center justify-center gap-2 rounded-sm bg-midnight px-6 py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-ivory transition-colors duration-200 hover:bg-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-sm bg-midnight px-6 py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-ivory transition-all duration-200 hover:-translate-y-0.5 hover:bg-navy hover:text-champagne hover:ring-2 hover:ring-champagne/70 hover:shadow-[0_8px_22px_-6px_rgba(10,17,40,0.45)] active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50;
   }
 
   .btn-outline-light {
-    @apply inline-flex items-center justify-center gap-2 rounded-sm border border-ivory/35 bg-transparent px-6 py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-ivory transition-colors duration-200 hover:border-champagne hover:bg-champagne/10 hover:text-champagne focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne focus-visible:ring-offset-2 focus-visible:ring-offset-midnight disabled:pointer-events-none disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-sm border border-ivory/35 bg-transparent px-6 py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-ivory transition-all duration-200 hover:-translate-y-0.5 hover:border-champagne hover:bg-champagne/20 hover:text-champagne hover:shadow-[0_6px_18px_-6px_rgba(197,160,89,0.45)] active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne focus-visible:ring-offset-2 focus-visible:ring-offset-midnight disabled:pointer-events-none disabled:opacity-50;
   }
 
   .btn-outline-navy {
-    @apply inline-flex items-center justify-center gap-2 rounded-sm border border-midnight/25 bg-transparent px-6 py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-midnight transition-colors duration-200 hover:border-champagne hover:bg-midnight hover:text-ivory focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-sm border border-midnight/25 bg-transparent px-6 py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-midnight transition-all duration-200 hover:-translate-y-0.5 hover:border-champagne hover:bg-midnight hover:text-ivory hover:ring-1 hover:ring-champagne/60 hover:shadow-[0_8px_20px_-6px_rgba(10,17,40,0.35)] active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50;
   }
 
   .surface-card {
-    @apply rounded-sm border border-midnight/10 bg-white shadow-editorial transition-all duration-300;
+    @apply rounded-sm border border-midnight/10 bg-white shadow-editorial transition-all duration-200 hover:border-champagne/70 hover:shadow-[0_0_0_1px_rgba(197,160,89,0.35),0_14px_30px_-14px_rgba(10,17,40,0.16)];
   }
 
   .surface-card-dark {
-    @apply rounded-sm border border-white/10 bg-slatecard/90 shadow-editorial transition-all duration-300;
+    @apply rounded-sm border border-white/10 bg-slatecard/90 shadow-editorial transition-all duration-200 hover:border-champagne/70 hover:shadow-[0_0_0_1px_rgba(197,160,89,0.35),0_16px_32px_-14px_rgba(0,0,0,0.55)];
   }
 
   .form-input {
-    @apply block w-full rounded-sm border border-midnight/15 bg-white px-4 py-3 text-sm text-midnight placeholder:text-mutedslate/70 transition-colors focus:border-champagne focus:outline-none focus:ring-2 focus:ring-champagne/25 disabled:cursor-not-allowed disabled:bg-muted;
+    @apply block w-full rounded-sm border border-midnight/15 bg-white px-4 py-3 text-sm text-midnight placeholder:text-mutedslate/70 transition-all duration-200 hover:border-champagne/75 hover:bg-ivory/40 focus:border-champagne focus:bg-white focus:outline-none focus:ring-2 focus:ring-champagne/25 disabled:cursor-not-allowed disabled:bg-muted;
   }
 
   .form-label {

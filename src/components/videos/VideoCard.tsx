@@ -28,7 +28,7 @@ export function VideoCard({ video }: VideoCardProps) {
   const watchUrl = validId ? getYouTubeWatchUrl(validId) : video.youtube_url;
 
   return (
-    <article className="surface-card flex flex-col overflow-hidden hover:border-champagne/50 hover:shadow-editorial-lg">
+    <article className="surface-card flex flex-col overflow-hidden hover:-translate-y-0.5 hover:border-champagne hover:shadow-editorial-lg">
       {/* Lazy-Loaded Privacy-Enhanced Video Frame */}
       <div className="relative aspect-video w-full overflow-hidden bg-midnight">
         {isPlaying && embedUrl ? (
