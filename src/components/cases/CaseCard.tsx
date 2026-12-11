@@ -36,7 +36,7 @@ export function CaseCard({ item }: CaseCardProps) {
             href={`/cases/${item.id}`}
             className="transition-colors hover:text-champagne"
           >
-            {item.case_title}
+            {item.case_title || (item.case_number ? `Case ${item.case_number}` : `Case #${item.serial_number}`)}
           </Link>
         </h3>
 

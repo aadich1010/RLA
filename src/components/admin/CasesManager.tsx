@@ -138,8 +138,8 @@ export function CasesManager({
     setCurrentHearingDate(item.current_hearing_date ?? "");
     setNextHearingDate(item.next_hearing_date ?? "");
     setLocation(item.location ?? "");
-    setYear(item.year ?? String(new Date().getFullYear()));
-    setCategory(item.category ?? PRACTICE_AREA_NAMES[0] ?? "");
+    setYear(item.year ?? "");
+    setCategory(item.category ?? "");
     setSummary(item.summary ?? "");
     setOutcome(item.outcome ?? "");
     setIsPublished(item.is_published);
@@ -243,7 +243,9 @@ export function CasesManager({
       header: "Case Title & Number",
       render: (row) => (
         <div>
-          <p className="font-semibold text-midnight">{row.case_title}</p>
+          <p className="font-semibold text-midnight">
+            {row.case_title || (row.case_number ? `Case ${row.case_number}` : `Case #${row.serial_number}`)}
+          </p>
           <div className="mt-0.5 flex flex-wrap items-center gap-2 font-data text-xs text-mutedslate">
             <span>{[row.case_number, row.year].filter(Boolean).join(" • ") || "—"}</span>
             {row.case_for && (
@@ -456,13 +458,12 @@ export function CasesManager({
               <div className="grid gap-4 sm:grid-cols-3">
                 <div>
                   <label htmlFor="case-serial-number" className="form-label">
-                    Serial Number (Auto) <span className="text-red-800">*</span>
+                    Serial Number (Auto)
                   </label>
                   <input
                     id="case-serial-number"
                     type="text"
                     readOnly
-                    required
                     tabIndex={-1}
                     value={displayedSerialNumber}
                     aria-readonly="true"
@@ -472,11 +473,10 @@ export function CasesManager({
 
                 <div className="sm:col-span-2">
                   <label htmlFor="case-number" className="form-label">
-                    Case Number <span className="text-red-800">*</span>
+                    Case Number
                   </label>
                   <input
                     id="case-number"
-                    required
                     maxLength={120}
                     value={caseNumber}
                     onChange={(e) => setCaseNumber(e.target.value)}
@@ -489,12 +489,11 @@ export function CasesManager({
               {/* 2. Case Title (Two Input Boxes with V/s in the Center) */}
               <div>
                 <label htmlFor="case-petitioner" className="form-label">
-                  Case Title <span className="text-red-800">*</span>
+                  Case Title
                 </label>
                 <div className="grid items-center gap-2.5 sm:grid-cols-[1fr_auto_1fr]">
                   <input
                     id="case-petitioner"
-                    required
                     maxLength={140}
                     value={petitionerName}
                     onChange={(e) => setPetitionerName(e.target.value)}
@@ -509,7 +508,6 @@ export function CasesManager({
                   </div>
                   <input
                     id="case-respondent"
-                    required
                     maxLength={140}
                     value={respondentName}
                     onChange={(e) => setRespondentName(e.target.value)}
@@ -520,22 +518,19 @@ export function CasesManager({
                 </div>
               </div>
 
-              {/* 3. Court / Tribunal (Non-editable Dropdown) + 4. FOR Dropdown */}
+              {/* 3. Court / Tribunal (Non-editable Dropdown) + Location */}
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <label htmlFor="case-court-name" className="form-label">
-                    Court / Tribunal <span className="text-red-800">*</span>
+                    Court / Tribunal
                   </label>
                   <select
                     id="case-court-name"
-                    required
                     value={courtName}
                     onChange={(e) => setCourtName(e.target.value)}
                     className="form-input"
                   >
-                    <option value="" disabled>
-                      Select Court / Tribunal
-                    </option>
+                    <option value="">Select Court / Tribunal</option>
                     {COURT_NAME_LIST.map((name) => (
                       <option key={name} value={name}>
                         {name}
@@ -545,29 +540,21 @@ export function CasesManager({
                 </div>
 
                 <div>
-                  <label htmlFor="case-for" className="form-label">
-                    For <span className="text-red-800">*</span>
+                  <label htmlFor="case-location" className="form-label">
+                    Location
                   </label>
-                  <select
-                    id="case-for"
-                    required
-                    value={caseFor}
-                    onChange={(e) => setCaseFor(e.target.value as CaseForOption | "")}
+                  <input
+                    id="case-location"
+                    maxLength={200}
+                    value={location}
+                    onChange={(e) => setLocation(e.target.value)}
+                    placeholder="e.g., Court Room No. 4, Lahore"
                     className="form-input"
-                  >
-                    <option value="" disabled>
-                      Select Purpose
-                    </option>
-                    {CASE_FOR_OPTIONS.map((option) => (
-                      <option key={option} value={option}>
-                        {option}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
               </div>
 
-              {/* 5. Previous Hearing Date (Optional) | 6. Current Date of Hearing (*) | 7. Next Date of Hearing (*) */}
+              {/* Hearing Dates: Previous | Current | Next */}
               <div className="grid gap-4 sm:grid-cols-3">
                 <div>
                   <label htmlFor="case-prev-hearing" className="form-label">
@@ -584,12 +571,11 @@ export function CasesManager({
 
                 <div>
                   <label htmlFor="case-current-hearing" className="form-label">
-                    Current Date of Hearing <span className="text-red-800">*</span>
+                    Current Date of Hearing
                   </label>
                   <input
                     id="case-current-hearing"
                     type="date"
-                    required
                     value={currentHearingDate}
                     onChange={(e) => setCurrentHearingDate(e.target.value)}
                     className="form-input font-data"
@@ -598,12 +584,11 @@ export function CasesManager({
 
                 <div>
                   <label htmlFor="case-next-hearing" className="form-label">
-                    Next Date of Hearing <span className="text-red-800">*</span>
+                    Next Date of Hearing
                   </label>
                   <input
                     id="case-next-hearing"
                     type="date"
-                    required
                     value={nextHearingDate}
                     onChange={(e) => setNextHearingDate(e.target.value)}
                     className="form-input font-data"
@@ -611,36 +596,38 @@ export function CasesManager({
                 </div>
               </div>
 
-              {/* Location (Optional) + Practice Category (*) */}
+              {/* FOR Dropdown + Practice Category */}
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label htmlFor="case-location" className="form-label">
-                    Location
+                  <label htmlFor="case-for" className="form-label">
+                    For
                   </label>
-                  <input
-                    id="case-location"
-                    maxLength={200}
-                    value={location}
-                    onChange={(e) => setLocation(e.target.value)}
-                    placeholder="e.g., Court Room No. 4, Lahore"
+                  <select
+                    id="case-for"
+                    value={caseFor}
+                    onChange={(e) => setCaseFor(e.target.value as CaseForOption | "")}
                     className="form-input"
-                  />
+                  >
+                    <option value="">Select Purpose</option>
+                    {CASE_FOR_OPTIONS.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>
                   <label htmlFor="case-category-name" className="form-label">
-                    Practice Category <span className="text-red-800">*</span>
+                    Practice Category
                   </label>
                   <select
                     id="case-category-name"
-                    required
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
                     className="form-input"
                   >
-                    <option value="" disabled>
-                      Select category
-                    </option>
+                    <option value="">Select category</option>
                     {PRACTICE_AREA_NAMES.map((name) => (
                       <option key={name} value={name}>
                         {name}
@@ -650,15 +637,14 @@ export function CasesManager({
                 </div>
               </div>
 
-              {/* Existing Fields Preserved: Year (*) + Publication Status (*) */}
+              {/* Existing Fields Preserved: Year + Publication Status */}
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <label htmlFor="case-year" className="form-label">
-                    Year <span className="text-red-800">*</span>
+                    Year
                   </label>
                   <input
                     id="case-year"
-                    required
                     maxLength={4}
                     pattern="\d{4}"
                     value={year}
@@ -670,11 +656,10 @@ export function CasesManager({
 
                 <div>
                   <label htmlFor="case-publish" className="form-label">
-                    Publication Status <span className="text-red-800">*</span>
+                    Publication Status
                   </label>
                   <select
                     id="case-publish"
-                    required
                     value={isPublished ? "published" : "draft"}
                     onChange={(e) => setIsPublished(e.target.value === "published")}
                     className="form-input"
@@ -685,14 +670,13 @@ export function CasesManager({
                 </div>
               </div>
 
-              {/* Existing Field Preserved: Legal Summary (*) */}
+              {/* Existing Field Preserved: Legal Summary */}
               <div>
                 <label htmlFor="case-summary" className="form-label">
-                  Legal Summary <span className="text-red-800">*</span>
+                  Legal Summary
                 </label>
                 <textarea
                   id="case-summary"
-                  required
                   rows={4}
                   value={summary}
                   onChange={(e) => setSummary(e.target.value)}
@@ -701,14 +685,13 @@ export function CasesManager({
                 />
               </div>
 
-              {/* Existing Field Preserved: Recorded Outcome / Disposition (*) */}
+              {/* Existing Field Preserved: Recorded Outcome / Disposition */}
               <div>
                 <label htmlFor="case-outcome" className="form-label">
-                  Recorded Outcome / Disposition <span className="text-red-800">*</span>
+                  Recorded Outcome / Disposition
                 </label>
                 <input
                   id="case-outcome"
-                  required
                   value={outcome}
                   onChange={(e) => setOutcome(e.target.value)}
                   placeholder="e.g., Petition allowed; impugned notice set aside."
@@ -716,8 +699,9 @@ export function CasesManager({
                 />
               </div>
 
-              {/* Existing Field Preserved: Judgment PDF Document */}
+              {/* Attach File (PDF) */}
               <FileUploader
+                label="Attach File (PDF)"
                 existingFileUrl={editing?.pdf_url}
                 selectedFile={selectedPdf}
                 removeExisting={removePdf}
@@ -749,7 +733,7 @@ export function CasesManager({
       <ConfirmationDialog
         open={Boolean(deleteTarget)}
         title="Delete Case Record"
-        description={`Delete "${deleteTarget?.case_title}" and any attached Judgment PDF from storage? This action cannot be undone.`}
+        description={`Delete "${deleteTarget?.case_title || (deleteTarget?.case_number ? `Case ${deleteTarget.case_number}` : `Case #${deleteTarget?.serial_number}`)}" and any attached PDF file from storage? This action cannot be undone.`}
         confirmLabel="Delete Case"
         isLoading={deleting}
         onConfirm={handleDelete}

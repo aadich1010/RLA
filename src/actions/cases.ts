@@ -115,17 +115,30 @@ export async function savePastCaseAction(
       nextStoragePath = storagePath;
     }
 
-    const cleanPetitioner = sanitizePlainText(parsed.data.petitionerName);
-    const cleanRespondent = sanitizePlainText(parsed.data.respondentName);
-    const formattedCaseTitle = `${cleanPetitioner} V/s ${cleanRespondent}`;
+    const cleanPetitioner = parsed.data.petitionerName
+      ? sanitizePlainText(parsed.data.petitionerName)
+      : null;
+    const cleanRespondent = parsed.data.respondentName
+      ? sanitizePlainText(parsed.data.respondentName)
+      : null;
+    const cleanCaseNumber = parsed.data.caseNumber
+      ? sanitizePlainText(parsed.data.caseNumber)
+      : null;
+
+    const formattedCaseTitle =
+      cleanPetitioner && cleanRespondent
+        ? `${cleanPetitioner} V/s ${cleanRespondent}`
+        : cleanPetitioner || cleanRespondent || "";
 
     const payload = {
       case_title: formattedCaseTitle,
       petitioner_name: cleanPetitioner,
       respondent_name: cleanRespondent,
-      case_number: sanitizePlainText(parsed.data.caseNumber),
+      case_number: cleanCaseNumber,
       year: parsed.data.year,
-      court_name: sanitizePlainText(parsed.data.courtName),
+      court_name: parsed.data.courtName
+        ? sanitizePlainText(parsed.data.courtName)
+        : null,
       case_for: parsed.data.caseFor,
       previous_hearing_date: parsed.data.previousHearingDate,
       current_hearing_date: parsed.data.currentHearingDate,
@@ -133,9 +146,11 @@ export async function savePastCaseAction(
       location: parsed.data.location
         ? sanitizePlainText(parsed.data.location)
         : null,
-      category: sanitizePlainText(parsed.data.category),
-      summary: sanitizePlainText(parsed.data.summary),
-      outcome: sanitizePlainText(parsed.data.outcome),
+      category: parsed.data.category
+        ? sanitizePlainText(parsed.data.category)
+        : null,
+      summary: parsed.data.summary ? sanitizePlainText(parsed.data.summary) : null,
+      outcome: parsed.data.outcome ? sanitizePlainText(parsed.data.outcome) : null,
       pdf_url: nextPdfUrl,
       pdf_storage_path: nextStoragePath,
       is_published: parsed.data.isPublished,

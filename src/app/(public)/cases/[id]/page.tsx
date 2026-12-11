@@ -33,11 +33,15 @@ export async function generateMetadata({
     });
   }
 
+  const displayTitle =
+    item.case_title ||
+    (item.case_number ? `Case ${item.case_number}` : `Case #${item.serial_number}`);
+
   return buildPageMetadata({
-    title: item.case_title,
+    title: displayTitle,
     description:
       item.summary?.slice(0, 155) ||
-      `Published legal summary for ${item.case_title}${
+      `Published legal summary for ${displayTitle}${
         item.court_name ? ` before ${item.court_name}` : ""
       }.`,
     path: `/cases/${item.id}`,
@@ -57,6 +61,9 @@ export default async function CaseDetailPage({ params }: CaseDetailPageProps) {
   }
 
   const hasSafePdf = isSafeHttpUrl(item.pdf_url);
+  const displayTitle =
+    item.case_title ||
+    (item.case_number ? `Case ${item.case_number}` : `Case #${item.serial_number}`);
 
   return (
     <>
@@ -64,13 +71,13 @@ export default async function CaseDetailPage({ params }: CaseDetailPageProps) {
         data={buildBreadcrumbJsonLd(config.siteUrl, [
           { name: "Home", path: "/" },
           { name: "Previous Cases", path: "/cases" },
-          { name: item.case_title, path: `/cases/${item.id}` },
+          { name: displayTitle, path: `/cases/${item.id}` },
         ])}
       />
 
       <PageHeader
         kicker={item.category || "Published Judgment Record"}
-        title={item.case_title}
+        title={displayTitle}
         description={
           [item.court_name, item.case_number ? `Case No. ${item.case_number}` : null, item.year]
             .filter(Boolean)

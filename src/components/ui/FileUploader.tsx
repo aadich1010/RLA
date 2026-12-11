@@ -15,7 +15,7 @@ interface FileUploaderProps {
 }
 
 export function FileUploader({
-  label = "Judgment PDF Document",
+  label = "Attach File (PDF)",
   accept = "application/pdf,.pdf",
   maxSizeMb = 10,
   existingFileUrl,
@@ -54,7 +54,7 @@ export function FileUploader({
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-sm border border-champagne/40 bg-ivory px-4 py-3 text-sm">
           <div className="flex items-center gap-2.5 text-midnight">
             <FileText className="h-4 w-4 text-champagne" />
-            <span className="font-medium">Attached Judgment PDF</span>
+            <span className="font-medium">Attached File (PDF)</span>
           </div>
           <div className="flex items-center gap-3">
             <a
@@ -118,8 +118,8 @@ export function FileUploader({
           <Upload className="mb-2 h-5 w-5 text-champagne" />
           <p className="text-sm font-medium text-midnight">
             {existingFileUrl && !removeExisting
-              ? "Click to replace existing Judgment PDF"
-              : "Click to upload Judgment PDF"}
+              ? "Click to replace attached PDF file"
+              : "Click to attach PDF file"}
           </p>
           <p className="mt-1 text-xs text-mutedslate">
             PDF format only — Maximum {maxSizeMb} MB (verified server-side)

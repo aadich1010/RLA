@@ -24,15 +24,6 @@ const optionalIsoDateString = z
   })
   .transform((val) => (val && val.trim().length > 0 ? val.trim() : null));
 
-const requiredIsoDateString = (label: string) =>
-  z
-    .string()
-    .trim()
-    .min(1, `${label} is required.`)
-    .refine(isValidIsoDate, {
-      message: `Please provide a valid ${label.toLowerCase()}.`,
-    });
-
 const optionalTrimmedString = (maxLength: number) =>
   z
     .string()
@@ -170,58 +161,52 @@ export type TrackedCaseAdminInput = z.input<typeof trackedCaseAdminSchema>;
 // ----------------------------------------------------------------------------
 export const pastCaseSchema = z.object({
   id: z.string().uuid().optional(),
-  caseNumber: z
-    .string()
-    .trim()
-    .min(1, "Case number is required.")
-    .max(120, "Case number cannot exceed 120 characters."),
-  petitionerName: z
-    .string()
-    .trim()
-    .min(1, "Petitioner / Appellant / Plaintiff is required.")
-    .max(140, "Petitioner / Appellant / Plaintiff cannot exceed 140 characters."),
-  respondentName: z
-    .string()
-    .trim()
-    .min(1, "Respondent / Defendant is required.")
-    .max(140, "Respondent / Defendant cannot exceed 140 characters."),
+  caseNumber: optionalTrimmedString(120),
+  petitionerName: optionalTrimmedString(140),
+  respondentName: optionalTrimmedString(140),
   courtName: z
     .string()
     .trim()
-    .min(1, "Please select a court or tribunal.")
     .max(160)
+    .optional()
+    .or(z.literal(""))
     .refine(
-      (val) => (COURT_NAME_LIST as readonly string[]).includes(val),
+      (val) =>
+        !val || (COURT_NAME_LIST as readonly string[]).includes(val),
       { message: "Please select a valid court from the dropdown list." }
+    )
+    .transform((val) => (val && val.trim().length > 0 ? val.trim() : null)),
+  caseFor: z
+    .string()
+    .trim()
+    .optional()
+    .or(z.literal(""))
+    .refine(
+      (val) =>
+        !val || (CASE_FOR_OPTIONS as readonly string[]).includes(val),
+      { message: "Please select Reply, Notice, or Argument." }
+    )
+    .transform((val) =>
+      val && val.trim().length > 0
+        ? (val.trim() as (typeof CASE_FOR_OPTIONS)[number])
+        : null
     ),
-  caseFor: z.enum(CASE_FOR_OPTIONS, {
-    errorMap: () => ({
-      message: "Please select Reply, Notice, or Argument.",
-    }),
-  }),
   previousHearingDate: optionalIsoDateString,
-  currentHearingDate: requiredIsoDateString("Current date of hearing"),
-  nextHearingDate: requiredIsoDateString("Next date of hearing"),
+  currentHearingDate: optionalIsoDateString,
+  nextHearingDate: optionalIsoDateString,
   location: optionalTrimmedString(200),
   year: z
     .string()
     .trim()
-    .regex(/^\d{4}$/, "Year must be a 4-digit year (e.g., 2026)."),
-  category: z
-    .string()
-    .trim()
-    .min(1, "Please select a practice category.")
-    .max(120, "Practice category cannot exceed 120 characters."),
-  summary: z
-    .string()
-    .trim()
-    .min(1, "Legal summary is required.")
-    .max(4000, "Legal summary cannot exceed 4,000 characters."),
-  outcome: z
-    .string()
-    .trim()
-    .min(1, "Recorded outcome / disposition is required.")
-    .max(500, "Recorded outcome cannot exceed 500 characters."),
+    .optional()
+    .or(z.literal(""))
+    .refine((val) => !val || /^\d{4}$/.test(val), {
+      message: "Year must be a 4-digit year (e.g., 2026).",
+    })
+    .transform((val) => (val && val.trim().length > 0 ? val.trim() : null)),
+  category: optionalTrimmedString(120),
+  summary: optionalTrimmedString(4000),
+  outcome: optionalTrimmedString(500),
   isPublished: z.boolean().default(true),
 });
 
