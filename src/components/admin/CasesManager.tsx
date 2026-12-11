@@ -183,8 +183,8 @@ export function CasesManager({
 
     toast.success(
       editing
-        ? `Case Sr. #${res.data?.serial_number ?? editing.serial_number} updated successfully.`
-        : `New case added (Sr. #${res.data?.serial_number ?? nextSerialNumber}).`
+        ? `Case Sr. No. ${res.data?.serial_number ?? editing.serial_number} updated successfully.`
+        : `New case added (Sr. No. ${res.data?.serial_number ?? nextSerialNumber}).`
     );
     setModalOpen(false);
     router.refresh();
@@ -234,9 +234,9 @@ export function CasesManager({
   const columns: DataTableColumn<PastCaseRow>[] = [
     {
       key: "serial",
-      header: "Sr. #",
+      header: "Sr. No.",
       className: "whitespace-nowrap font-data text-xs font-semibold text-midnight",
-      render: (row) => `#${row.serial_number}`,
+      render: (row) => `${row.serial_number}`,
     },
     {
       key: "title",
@@ -244,7 +244,7 @@ export function CasesManager({
       render: (row) => (
         <div>
           <p className="font-semibold text-midnight">
-            {row.case_title || (row.case_number ? `Case ${row.case_number}` : `Case #${row.serial_number}`)}
+            {row.case_title || (row.case_number ? `Case ${row.case_number}` : `Case ${row.serial_number}`)}
           </p>
           <div className="mt-0.5 flex flex-wrap items-center gap-2 font-data text-xs text-mutedslate">
             <span>{[row.case_number, row.year].filter(Boolean).join(" • ") || "—"}</span>
@@ -733,7 +733,7 @@ export function CasesManager({
       <ConfirmationDialog
         open={Boolean(deleteTarget)}
         title="Delete Case Record"
-        description={`Delete "${deleteTarget?.case_title || (deleteTarget?.case_number ? `Case ${deleteTarget.case_number}` : `Case #${deleteTarget?.serial_number}`)}" and any attached PDF file from storage? This action cannot be undone.`}
+        description={`Delete "${deleteTarget?.case_title || (deleteTarget?.case_number ? `Case ${deleteTarget.case_number}` : `Case ${deleteTarget?.serial_number}`)}" and any attached PDF file from storage? This action cannot be undone.`}
         confirmLabel="Delete Case"
         isLoading={deleting}
         onConfirm={handleDelete}

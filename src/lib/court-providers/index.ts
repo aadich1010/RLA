@@ -858,7 +858,7 @@ async function fetchScpCauseListCase(
   };
 
   const formatStatus = (e: FlatScpCauseListEntry) => {
-    const sr = e.srNo ? `Sr. #${e.srNo}` : "Fixed";
+    const sr = e.srNo ? `Sr. No. ${e.srNo}` : "Fixed";
     return `Fixed on Supreme Court Cause List (${sr})`;
   };
 

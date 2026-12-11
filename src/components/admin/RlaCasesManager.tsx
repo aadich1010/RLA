@@ -183,8 +183,8 @@ export function RlaCasesManager({
 
     toast.success(
       editing
-        ? `RLA Case Sr. #${res.data?.serial_number ?? editing.serial_number} updated successfully.`
-        : `New RLA case added (Sr. #${res.data?.serial_number ?? nextSerialNumber}).`
+        ? `RLA Case Sr. No. ${res.data?.serial_number ?? editing.serial_number} updated successfully.`
+        : `New RLA case added (Sr. No. ${res.data?.serial_number ?? nextSerialNumber}).`
     );
     setModalOpen(false);
     router.refresh();
@@ -227,9 +227,9 @@ export function RlaCasesManager({
   const columns: DataTableColumn<RlaCaseRow>[] = [
     {
       key: "serial",
-      header: "Sr. #",
+      header: "Sr. No.",
       className: "px-3.5 whitespace-nowrap font-data text-xs font-semibold text-midnight",
-      render: (row) => `#${row.serial_number}`,
+      render: (row) => `${row.serial_number}`,
     },
     {
       key: "title",
@@ -239,7 +239,7 @@ export function RlaCasesManager({
         const displayTitle =
           row.case_title ||
           row.petitioner_vs_respondent ||
-          (row.case_number ? `Case ${row.case_number}` : `Case #${row.serial_number}`);
+          (row.case_number ? `Case ${row.case_number}` : `Case ${row.serial_number}`);
         const displayYear = row.year || row.case_year;
 
         return (
@@ -745,7 +745,7 @@ export function RlaCasesManager({
       <ConfirmationDialog
         open={Boolean(deleteTarget)}
         title="Delete RLA Case"
-        description={`Delete "${deleteTarget?.case_title || (deleteTarget?.case_number ? `Case ${deleteTarget.case_number}` : `Case #${deleteTarget?.serial_number}`)}" and any attached PDF file from storage? This action cannot be undone.`}
+        description={`Delete "${deleteTarget?.case_title || (deleteTarget?.case_number ? `Case ${deleteTarget.case_number}` : `Case ${deleteTarget?.serial_number}`)}" and any attached PDF file from storage? This action cannot be undone.`}
         confirmLabel="Delete Case"
         isLoading={deleting}
         onConfirm={handleDelete}

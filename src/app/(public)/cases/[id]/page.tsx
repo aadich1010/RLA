@@ -35,7 +35,7 @@ export async function generateMetadata({
 
   const displayTitle =
     item.case_title ||
-    (item.case_number ? `Case ${item.case_number}` : `Case #${item.serial_number}`);
+    (item.case_number ? `Case ${item.case_number}` : `Case ${item.serial_number}`);
 
   return buildPageMetadata({
     title: displayTitle,
@@ -63,7 +63,7 @@ export default async function CaseDetailPage({ params }: CaseDetailPageProps) {
   const hasSafePdf = isSafeHttpUrl(item.pdf_url);
   const displayTitle =
     item.case_title ||
-    (item.case_number ? `Case ${item.case_number}` : `Case #${item.serial_number}`);
+    (item.case_number ? `Case ${item.case_number}` : `Case ${item.serial_number}`);
 
   return (
     <>
@@ -148,10 +148,10 @@ export default async function CaseDetailPage({ params }: CaseDetailPageProps) {
                   {item.serial_number && (
                     <div>
                       <dt className="text-[11px] font-semibold uppercase tracking-[0.15em] text-mutedslate">
-                        Serial Number
+                        Sr. No.
                       </dt>
                       <dd className="mt-1 font-data font-medium text-midnight">
-                        #{item.serial_number}
+                        {item.serial_number}
                       </dd>
                     </div>
                   )}
