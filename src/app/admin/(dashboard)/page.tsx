@@ -5,9 +5,7 @@ import {
   Scale,
   SearchCheck,
   Video,
-  Plus,
   ArrowRight,
-  Settings,
 } from "lucide-react";
 import { requireAdminPage } from "@/lib/auth/admin";
 import { getAdminDashboardMetrics } from "@/lib/data/admin";
@@ -23,35 +21,15 @@ export default async function AdminOverviewPage() {
 
   return (
     <div className="space-y-8">
-      {/* Quick Actions Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-champagne">
-            Chambers Command Center
-          </p>
-          <p className="mt-1 text-sm text-mutedslate">
-            Real-time operational metrics from Supabase across client inquiries,
-            judgments, tracked matters, and legal media.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2.5">
-          <Link href="/admin/cases" className="btn-navy px-4 py-2.5 text-[11px]">
-            <Plus className="h-3.5 w-3.5 text-champagne" />
-            Add Case
-          </Link>
-          <Link href="/admin/tracker" className="btn-outline-navy px-4 py-2.5 text-[11px]">
-            <SearchCheck className="h-3.5 w-3.5" />
-            Track Matter
-          </Link>
-          <Link href="/admin/videos" className="btn-outline-navy px-4 py-2.5 text-[11px]">
-            <Video className="h-3.5 w-3.5" />
-            Add Video
-          </Link>
-          <Link href="/admin/settings" className="btn-outline-navy px-4 py-2.5 text-[11px]">
-            <Settings className="h-3.5 w-3.5" />
-            Firm Settings
-          </Link>
-        </div>
+      {/* Header Strip */}
+      <div>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-champagne">
+          Chambers Command Center
+        </p>
+        <p className="mt-1 text-sm text-mutedslate">
+          Real-time operational metrics from Supabase across client inquiries,
+          judgments, tracked matters, and legal media.
+        </p>
       </div>
 
       {/* 5 Summary KPI Cards */}

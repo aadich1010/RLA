@@ -1,234 +1,204 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import {
   Plus,
-  Search,
   Pencil,
   Trash2,
-  RefreshCw,
+  FileText,
   X,
-  CheckCircle2,
-  UserCheck,
-  Globe,
-  ExternalLink,
+  Eye,
+  EyeOff,
+  Scale,
+  MapPin,
   CalendarClock,
-  Gavel,
-  Loader2,
 } from "lucide-react";
-import type {
-  CourtCode,
-  PaginatedResult,
-  RlaCaseRow,
-  TrackedCaseSourceType,
-} from "@/types";
-import { COURTS } from "@/config/courts";
+import type { CaseForOption, PaginatedResult, RlaCaseRow } from "@/types";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { Pagination } from "@/components/ui/Pagination";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
+import { FileUploader } from "@/components/ui/FileUploader";
 import {
   deleteRlaCaseAction,
-  fetchLiveRlaCaseDetailsAction,
-  refreshRlaCaseAction,
   saveRlaCaseAction,
+  toggleRlaCasePublishAction,
 } from "@/actions/rla-cases";
-import { formatDateTime, parseCaseNumberAndYear } from "@/lib/utils/format";
+import { PRACTICE_AREA_NAMES } from "@/config/practice-areas";
+import { CASE_FOR_OPTIONS, COURT_NAME_LIST } from "@/config/courts";
+import { formatShortDate } from "@/lib/utils/format";
+import { cn } from "@/lib/utils/cn";
 
 interface RlaCasesManagerProps {
   data: PaginatedResult<RlaCaseRow>;
-  initialSearch: string;
-  initialCourt: string;
-  syncWorkerOnline?: boolean;
+  nextSerialNumber: number;
+}
+
+function splitCaseTitleParties(
+  title?: string | null,
+  petitioner?: string | null,
+  respondent?: string | null
+): { petitioner: string; respondent: string } {
+  if (petitioner || respondent) {
+    return {
+      petitioner: petitioner ?? "",
+      respondent: respondent ?? "",
+    };
+  }
+
+  const safeTitle = title?.trim() ?? "";
+  if (!safeTitle) {
+    return { petitioner: "", respondent: "" };
+  }
+
+  const parts = safeTitle.split(/\s+(?:v\/s\.?|vs\.?|versus)\s+/i);
+  if (parts.length >= 2) {
+    return {
+      petitioner: parts[0]?.trim() ?? "",
+      respondent: parts.slice(1).join(" V/s ").trim(),
+    };
+  }
+
+  return { petitioner: safeTitle, respondent: "" };
 }
 
 export function RlaCasesManager({
   data,
-  initialSearch,
-  initialCourt,
-  syncWorkerOnline = false,
+  nextSerialNumber,
 }: RlaCasesManagerProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [isPending, startTransition] = useTransition();
-
-  const [search, setSearch] = useState(initialSearch);
-  const [courtFilter, setCourtFilter] = useState(initialCourt);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<RlaCaseRow | null>(null);
   const [saving, setSaving] = useState(false);
-  const [modalFetching, setModalFetching] = useState(false);
-  const [refreshingId, setRefreshingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<RlaCaseRow | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  // Modal form fields (matching the Tracked Court Case form)
-  const [courtCode, setCourtCode] = useState<CourtCode>("LHC");
+  // Form states (exact IMAGE 2 sequence)
   const [caseNumber, setCaseNumber] = useState("");
-  const [caseYear, setCaseYear] = useState(String(new Date().getFullYear()));
-  const [caseTitle, setCaseTitle] = useState("");
-  const [parties, setParties] = useState("");
+  const [petitionerName, setPetitionerName] = useState("");
+  const [respondentName, setRespondentName] = useState("");
+  const [courtName, setCourtName] = useState("");
+  const [location, setLocation] = useState("");
+  const [previousHearingDate, setPreviousHearingDate] = useState("");
+  const [currentHearingDate, setCurrentHearingDate] = useState("");
   const [nextHearingDate, setNextHearingDate] = useState("");
-  const [benchJudge, setBenchJudge] = useState("");
-  const [caseStatus, setCaseStatus] = useState("");
-  const [sourcePortalUrl, setSourcePortalUrl] = useState("");
-  const [clerkNotes, setClerkNotes] = useState("");
-  const [sourceType, setSourceType] = useState<TrackedCaseSourceType>("manual");
+  const [caseFor, setCaseFor] = useState<CaseForOption | "">("");
+  const [category, setCategory] = useState("");
+  const [year, setYear] = useState("");
+  const [summary, setSummary] = useState("");
+  const [outcome, setOutcome] = useState("");
+  const [isPublished, setIsPublished] = useState(true);
+  const [selectedPdf, setSelectedPdf] = useState<File | null>(null);
+  const [removePdf, setRemovePdf] = useState(false);
 
   function openCreate() {
     setEditing(null);
-    setCourtCode(
-      courtFilter !== "all" ? (courtFilter as CourtCode) : "LHC"
-    );
     setCaseNumber("");
-    setCaseYear(String(new Date().getFullYear()));
-    setCaseTitle("");
-    setParties("");
+    setPetitionerName("");
+    setRespondentName("");
+    setCourtName("");
+    setLocation("");
+    setPreviousHearingDate("");
+    setCurrentHearingDate("");
     setNextHearingDate("");
-    setBenchJudge("");
-    setCaseStatus("Pending / Fixed for Hearing");
-    setSourcePortalUrl("");
-    setClerkNotes("");
-    setSourceType("manual");
+    setCaseFor("");
+    setCategory(PRACTICE_AREA_NAMES[0] ?? "");
+    setYear(String(new Date().getFullYear()));
+    setSummary("");
+    setOutcome("");
+    setIsPublished(true);
+    setSelectedPdf(null);
+    setRemovePdf(false);
     setModalOpen(true);
   }
 
-  function openEdit(row: RlaCaseRow) {
-    setEditing(row);
-    setCourtCode(row.court_code);
-    setCaseNumber(row.case_number);
-    setCaseYear(row.case_year);
-    setCaseTitle(row.case_title ?? "");
-    setParties(row.petitioner_vs_respondent ?? "");
-    setNextHearingDate(row.next_hearing_date ?? "");
-    setBenchJudge(row.bench_judge ?? "");
-    setCaseStatus(row.case_status ?? "");
-    setSourcePortalUrl(row.source_portal_url ?? "");
-    setClerkNotes(row.clerk_notes ?? "");
-    setSourceType(row.source_type);
+  function openEdit(item: RlaCaseRow) {
+    const parties = splitCaseTitleParties(
+      item.case_title || item.petitioner_vs_respondent,
+      item.petitioner_name,
+      item.respondent_name
+    );
+    const validCourt =
+      item.court_name &&
+      (COURT_NAME_LIST as readonly string[]).includes(item.court_name)
+        ? item.court_name
+        : "";
+
+    setEditing(item);
+    setCaseNumber(item.case_number ?? "");
+    setPetitionerName(parties.petitioner);
+    setRespondentName(parties.respondent);
+    setCourtName(validCourt);
+    setLocation(item.location ?? "");
+    setPreviousHearingDate(item.previous_hearing_date ?? "");
+    setCurrentHearingDate(item.current_hearing_date ?? "");
+    setNextHearingDate(item.next_hearing_date ?? "");
+    setCaseFor(item.case_for ?? "");
+    setCategory(item.category ?? "");
+    setYear(item.year ?? item.case_year ?? "");
+    setSummary(item.summary ?? "");
+    setOutcome(item.outcome ?? "");
+    setIsPublished(item.is_published);
+    setSelectedPdf(null);
+    setRemovePdf(false);
     setModalOpen(true);
   }
 
-  function applyFilter(nextSearch: string, nextCourt: string) {
-    const qs = new URLSearchParams();
-    if (nextSearch.trim()) qs.set("search", nextSearch.trim());
-    if (nextCourt && nextCourt !== "all") qs.set("court", nextCourt);
-    startTransition(() => {
-      router.push(
-        qs.toString() ? `/admin/rla-cases?${qs.toString()}` : "/admin/rla-cases"
-      );
-    });
-  }
-
-  function handleToolbarSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    applyFilter(search, courtFilter);
-  }
-
-  async function handleModalFetchLive() {
-    if (!caseNumber.trim()) {
-      toast.error("Enter a case number first to fetch live details.");
-      return;
-    }
-
-    setModalFetching(true);
-    const res = await fetchLiveRlaCaseDetailsAction({
-      courtCode,
-      caseNumber,
-      caseYear,
-    });
-    setModalFetching(false);
-
-    if (!res.success || !res.data) {
-      toast.error(res.error || "Live lookup failed.");
-      return;
-    }
-
-    if (res.data.found && res.data.details) {
-      setCaseNumber(res.data.parsedCaseNumber);
-      setCaseYear(res.data.parsedYear);
-      if (res.data.details.caseTitle) setCaseTitle(res.data.details.caseTitle);
-      if (res.data.details.petitionerVsRespondent) {
-        setParties(res.data.details.petitionerVsRespondent);
-      }
-      if (res.data.details.nextHearingDate) {
-        setNextHearingDate(res.data.details.nextHearingDate);
-      }
-      if (res.data.details.benchJudge) {
-        setBenchJudge(res.data.details.benchJudge);
-      }
-      if (res.data.details.caseStatus) {
-        setCaseStatus(res.data.details.caseStatus);
-      }
-      if (res.data.officialPortalUrl) {
-        setSourcePortalUrl(res.data.officialPortalUrl);
-      }
-      setSourceType("court_portal");
-      toast.success(res.data.message);
-    } else {
-      toast.info(res.data.message);
-      if (res.data.officialPortalUrl && !sourcePortalUrl) {
-        setSourcePortalUrl(res.data.officialPortalUrl);
-      }
-    }
-  }
-
-  function buildPageHref(page: number) {
-    const qs = new URLSearchParams(searchParams.toString());
-    if (page > 1) qs.set("page", String(page));
-    else qs.delete("page");
-    return qs.toString() ? `/admin/rla-cases?${qs.toString()}` : "/admin/rla-cases";
-  }
-
-  async function handleSave(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
-    const res = await saveRlaCaseAction({
-      id: editing?.id,
-      courtCode,
-      caseNumber,
-      caseYear,
-      caseTitle,
-      petitionerVsRespondent: parties,
-      nextHearingDate,
-      benchJudge,
-      caseStatus,
-      sourcePortalUrl,
-      clerkNotes,
-      sourceType,
-    });
+
+    const formData = new FormData();
+    if (editing) formData.set("id", editing.id);
+    formData.set("caseNumber", caseNumber);
+    formData.set("petitionerName", petitionerName);
+    formData.set("respondentName", respondentName);
+    formData.set("courtName", courtName);
+    formData.set("location", location);
+    formData.set("previousHearingDate", previousHearingDate);
+    formData.set("currentHearingDate", currentHearingDate);
+    formData.set("nextHearingDate", nextHearingDate);
+    formData.set("caseFor", caseFor);
+    formData.set("category", category);
+    formData.set("year", year);
+    formData.set("summary", summary);
+    formData.set("outcome", outcome);
+    formData.set("isPublished", String(isPublished));
+    formData.set("removePdf", String(removePdf));
+    if (selectedPdf) {
+      formData.set("pdfFile", selectedPdf);
+    }
+
+    const res = await saveRlaCaseAction(formData);
     setSaving(false);
 
     if (!res.success) {
-      toast.error(res.error || "Failed to save RLA case.");
+      toast.error(res.error || "Could not save RLA case record.");
       return;
     }
 
     toast.success(
-      editing ? "RLA case updated successfully." : "New RLA case added to Rehmat Law Associates docket."
+      editing
+        ? `RLA Case Sr. #${res.data?.serial_number ?? editing.serial_number} updated successfully.`
+        : `New RLA case added (Sr. #${res.data?.serial_number ?? nextSerialNumber}).`
     );
     setModalOpen(false);
     router.refresh();
   }
 
-  async function handleRefresh(row: RlaCaseRow) {
-    setRefreshingId(row.id);
-    const res = await refreshRlaCaseAction(row.id);
-    setRefreshingId(null);
-
+  async function handleTogglePublish(item: RlaCaseRow) {
+    const res = await toggleRlaCasePublishAction(item.id, !item.is_published);
     if (!res.success) {
-      toast.error(res.error || "Refresh failed.");
+      toast.error(res.error || "Could not change visibility state.");
       return;
     }
-
-    if (res.data?.refreshedFromPortal) {
-      toast.success(res.data.message);
-    } else {
-      toast.info(res.data?.message || "Record remains clerk-maintained.");
-    }
+    toast.success(
+      item.is_published ? "RLA case moved to draft." : "RLA case marked published."
+    );
     router.refresh();
   }
 
@@ -242,145 +212,145 @@ export function RlaCasesManager({
       toast.error(res.error || "Failed to delete RLA case.");
       return;
     }
-    toast.success("RLA case removed.");
+    toast.success("RLA case deleted.");
     setDeleteTarget(null);
     router.refresh();
   }
 
+  function buildPageHref(page: number) {
+    const qs = new URLSearchParams(searchParams.toString());
+    if (page > 1) qs.set("page", String(page));
+    else qs.delete("page");
+    return qs.toString() ? `/admin/rla-cases?${qs.toString()}` : "/admin/rla-cases";
+  }
+
   const columns: DataTableColumn<RlaCaseRow>[] = [
     {
-      key: "identifier",
-      header: "Court & Case No.",
-      className: "px-4 align-top whitespace-nowrap",
-      render: (row) => (
-        <div>
-          <p className="font-data text-sm font-semibold text-midnight">
-            {row.case_number} / {row.case_year}
-          </p>
-          <p className="mt-0.5 text-xs text-mutedslate">{row.court_name}</p>
-        </div>
-      ),
+      key: "serial",
+      header: "Sr. #",
+      className: "whitespace-nowrap font-data text-xs font-semibold text-midnight",
+      render: (row) => `#${row.serial_number}`,
     },
     {
-      key: "parties",
-      header: "Title / Parties",
-      className: "px-4 align-top min-w-[200px] max-w-[260px]",
+      key: "title",
+      header: "Case Title & Number",
       render: (row) => {
-        const title = row.case_title?.trim() || "";
-        const partyText = row.petitioner_vs_respondent?.trim() || "";
-        const showDistinctParties =
-          Boolean(title && partyText) &&
-          title.toLowerCase() !== partyText.toLowerCase();
+        const displayTitle =
+          row.case_title ||
+          row.petitioner_vs_respondent ||
+          (row.case_number ? `Case ${row.case_number}` : `Case #${row.serial_number}`);
+        const displayYear = row.year || row.case_year;
 
         return (
-          <div className="space-y-0.5">
-            <p className="text-sm font-medium leading-snug text-midnight">
-              {title || partyText || "—"}
-            </p>
-            {showDistinctParties && (
-              <p className="text-xs leading-snug text-mutedslate">
-                {partyText}
-              </p>
-            )}
+          <div>
+            <p className="font-semibold text-midnight">{displayTitle}</p>
+            <div className="mt-0.5 flex flex-wrap items-center gap-2 font-data text-xs text-mutedslate">
+              <span>
+                {[row.case_number, displayYear].filter(Boolean).join(" • ") || "—"}
+              </span>
+              {row.case_for && (
+                <span className="inline-flex items-center rounded-sm border border-champagne/40 bg-ivory px-1.5 py-0.5 font-sans text-[10px] font-semibold uppercase tracking-wider text-midnight">
+                  For: {row.case_for}
+                </span>
+              )}
+            </div>
           </div>
         );
       },
     },
     {
-      key: "hearing",
-      header: "Next Hearing & Bench",
-      className: "px-4 align-top min-w-[190px] max-w-[240px]",
+      key: "court",
+      header: "Court & Location",
       render: (row) => (
-        <div className="space-y-1">
-          <p className="flex items-start gap-1.5 font-data text-xs font-semibold leading-snug text-midnight">
-            <CalendarClock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-champagne" />
-            <span>{row.next_hearing_date || "To be fixed"}</span>
-          </p>
-          <p className="flex items-start gap-1.5 text-xs leading-snug text-mutedslate">
-            <Gavel className="mt-0.5 h-3.5 w-3.5 shrink-0 text-champagne/80" />
-            <span>{row.bench_judge || "—"}</span>
-          </p>
+        <div>
+          <p className="text-xs font-medium text-midnight">{row.court_name || "—"}</p>
+          {row.location && (
+            <p className="mt-0.5 flex items-center gap-1 text-[11px] text-mutedslate">
+              <MapPin className="h-3 w-3 shrink-0 text-champagne" />
+              <span>{row.location}</span>
+            </p>
+          )}
+          <p className="text-xs text-mutedslate">{row.category || "—"}</p>
         </div>
       ),
+    },
+    {
+      key: "hearings",
+      header: "Hearing Dates",
+      className: "whitespace-nowrap",
+      render: (row) => (
+        <div className="space-y-0.5 font-data text-[11px]">
+          {row.next_hearing_date ? (
+            <p className="flex items-center gap-1 font-semibold text-midnight">
+              <CalendarClock className="h-3 w-3 shrink-0 text-champagne" />
+              Next: {formatShortDate(row.next_hearing_date)}
+            </p>
+          ) : (
+            <p className="text-mutedslate">Next: —</p>
+          )}
+          {row.current_hearing_date && (
+            <p className="text-mutedslate">
+              Curr: {formatShortDate(row.current_hearing_date)}
+            </p>
+          )}
+          {row.previous_hearing_date && (
+            <p className="text-mutedslate/80">
+              Prev: {formatShortDate(row.previous_hearing_date)}
+            </p>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: "pdf",
+      header: "Attach File (PDF)",
+      render: (row) =>
+        row.pdf_url ? (
+          <a
+            href={row.pdf_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-midnight underline decoration-champagne underline-offset-4 hover:text-champagne"
+          >
+            <FileText className="h-3.5 w-3.5 text-champagne" />
+            Preview PDF
+          </a>
+        ) : (
+          <span className="text-xs text-mutedslate">No PDF</span>
+        ),
     },
     {
       key: "status",
-      header: "Status / Short Result",
-      className: "px-4 align-top min-w-[190px] max-w-[250px]",
-      render: (row) => {
-        const statusText = row.case_status?.trim() || "";
-        const noteText = row.clerk_notes?.trim() || "";
-        const showDistinctNote =
-          Boolean(noteText) &&
-          noteText.toLowerCase() !== statusText.toLowerCase();
-
-        return (
-          <div className="space-y-1">
-            <p className="text-xs font-medium leading-snug text-midnight">
-              {statusText || "—"}
-            </p>
-            {showDistinctNote && (
-              <p className="text-[11px] italic leading-snug text-mutedslate">
-                Note: {noteText}
-              </p>
-            )}
-          </div>
-        );
-      },
-    },
-    {
-      key: "provenance",
-      header: "Data Source & Sync",
-      className: "px-4 align-top whitespace-nowrap",
+      header: "Visibility",
       render: (row) => (
-        <div className="space-y-1">
-          {row.source_type === "court_portal" ? (
-            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-sm border border-emerald-700/25 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-900">
-              <CheckCircle2 className="h-3 w-3 shrink-0" />
-              Portal Sync
-            </span>
+        <button
+          type="button"
+          onClick={() => handleTogglePublish(row)}
+          className={cn(
+            "inline-flex items-center gap-1 rounded-sm border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider transition-colors",
+            row.is_published
+              ? "border-emerald-700/25 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
+              : "border-midnight/15 bg-ivory text-mutedslate hover:border-midnight/30"
+          )}
+        >
+          {row.is_published ? (
+            <>
+              <Eye className="h-3 w-3" /> Published
+            </>
           ) : (
-            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-sm border border-champagne/40 bg-ivory px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-midnight">
-              <UserCheck className="h-3 w-3 shrink-0 text-champagne" />
-              Clerk Entry
-            </span>
+            <>
+              <EyeOff className="h-3 w-3" /> Draft
+            </>
           )}
-          <p className="font-data text-[11px] text-mutedslate">
-            {formatDateTime(row.last_synced_at || row.updated_at)}
-          </p>
-          {row.source_portal_url && (
-            <a
-              href={row.source_portal_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-midnight/80 underline-offset-2 hover:text-champagne hover:underline"
-            >
-              Official Portal
-              <ExternalLink className="h-3 w-3" />
-            </a>
-          )}
-        </div>
+        </button>
       ),
     },
     {
       key: "actions",
       header: "Actions",
-      className: "px-4 align-top text-right whitespace-nowrap",
+      className: "text-right",
       render: (row) => (
-        <div className="inline-flex items-center justify-end gap-1.5">
-          <button
-            type="button"
-            onClick={() => handleRefresh(row)}
-            disabled={refreshingId === row.id}
-            title="Refresh live from official court portal"
-            className="inline-flex items-center justify-center rounded-sm border border-midnight/15 bg-white p-1.5 text-midnight hover:border-champagne hover:text-champagne disabled:opacity-50"
-          >
-            <RefreshCw
-              className={
-                refreshingId === row.id ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"
-              }
-            />
-          </button>
+        <div className="inline-flex items-center justify-end gap-2">
           <button
             type="button"
             onClick={() => openEdit(row)}
@@ -392,7 +362,7 @@ export function RlaCasesManager({
           <button
             type="button"
             onClick={() => setDeleteTarget(row)}
-            aria-label={`Delete RLA case ${row.case_number}`}
+            aria-label={`Delete RLA case ${row.case_title || row.case_number || row.serial_number}`}
             className="inline-flex items-center justify-center rounded-sm border border-red-900/15 p-1.5 text-red-800 hover:bg-red-50"
           >
             <Trash2 className="h-3.5 w-3.5" />
@@ -402,95 +372,31 @@ export function RlaCasesManager({
     },
   ];
 
+  const displayedSerialNumber = editing
+    ? String(editing.serial_number)
+    : String(nextSerialNumber);
+
   return (
     <div className="space-y-6">
-      {/* Toolbar: Court Filter, Search & Add New RLA Case */}
-      <div className="surface-card space-y-3 p-4">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <form
-            onSubmit={handleToolbarSubmit}
-            className="flex flex-wrap items-center gap-2"
-          >
-            <select
-              value={courtFilter}
-              onChange={(e) => {
-                setCourtFilter(e.target.value);
-                applyFilter(search, e.target.value);
-              }}
-              aria-label="Filter RLA cases by court"
-              className="form-input w-auto py-2 text-xs"
-            >
-              <option value="all">All Courts</option>
-              {COURTS.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+      {/* Clean Action Bar: Docket Summary & Add New RLA Case Button */}
+      <div className="surface-card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-xs text-mutedslate">
+          <strong className="text-midnight">Rehmat Law Associates Docket:</strong>{" "}
+          Showing{" "}
+          <span className="font-data font-semibold text-midnight">
+            {data.total}
+          </span>{" "}
+          {data.total === 1 ? "added RLA case" : "added RLA cases"}
+        </p>
 
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-mutedslate" />
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search case no., title, parties, bench..."
-                className="form-input py-2 pl-9 text-xs sm:w-72"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={isPending}
-              className="btn-outline-navy px-4 py-2 text-[11px]"
-            >
-              Search
-            </button>
-
-            {(search || courtFilter !== "all") && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearch("");
-                  setCourtFilter("all");
-                  applyFilter("", "all");
-                }}
-                className="px-2 py-2 text-xs font-medium text-mutedslate hover:text-midnight"
-              >
-                Reset
-              </button>
-            )}
-          </form>
-
-          <button
-            type="button"
-            onClick={openCreate}
-            className="btn-navy px-5 py-2.5"
-          >
-            <Plus className="h-4 w-4 text-champagne" />
-            Add New RLA Case
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-mutedslate">
-          <p>
-            <strong className="text-midnight">Rehmat Law Associates Docket:</strong>{" "}
-            Showing{" "}
-            <span className="font-data font-semibold text-midnight">
-              {data.total}
-            </span>{" "}
-            {data.total === 1 ? "added case" : "added cases"} across Lahore High
-            Court (Principal Seat, Multan &amp; Rawalpindi Benches), Supreme
-            Court, District/Session/Civil, Model Town, Judicial Complex, and
-            Cooperative Courts.
-          </p>
-          {syncWorkerOnline && (
-            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-sm border border-emerald-700/25 bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-emerald-900">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-              Pakistan Court Sync Online
-            </span>
-          )}
-        </div>
+        <button
+          type="button"
+          onClick={openCreate}
+          className="btn-navy px-5 py-2.5"
+        >
+          <Plus className="h-4 w-4 text-champagne" />
+          Add New RLA Case
+        </button>
       </div>
 
       {/* Added RLA Cases List */}
@@ -501,13 +407,9 @@ export function RlaCasesManager({
         emptyState={
           <EmptyState
             title="No RLA Cases Added Yet"
-            description="Add cases handled by Rehmat Law Associates here. Fetch live details automatically from Lahore High Court (including Multan & Rawalpindi Benches) and Supreme Court, or record matters for District, Session, Civil, Model Town, Judicial Complex, and Cooperative Courts."
+            description="Add cases handled by Rehmat Law Associates here. All RLA cases you add will appear in this list."
             action={
-              <button
-                type="button"
-                onClick={openCreate}
-                className="btn-navy"
-              >
+              <button type="button" onClick={openCreate} className="btn-navy">
                 <Plus className="h-4 w-4 text-champagne" />
                 Add New RLA Case
               </button>
@@ -522,214 +424,296 @@ export function RlaCasesManager({
         buildHref={buildPageHref}
       />
 
-      {/* Add / Update RLA Case Modal (Exact Form Layout) */}
+      {/* Add New RLA Case / Edit RLA Case Modal */}
       {modalOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-midnight/75 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
-          aria-label="Manage RLA Case"
+          aria-label={editing ? "Edit RLA Case" : "Add New RLA Case"}
         >
-          <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-sm border border-midnight/15 bg-white shadow-editorial-lg">
+          <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-sm border border-midnight/15 bg-white shadow-editorial-lg">
+            {/* Modal Header with Home Page Scales of Justice Icon */}
             <div className="flex items-center justify-between border-b border-midnight/10 bg-midnight px-6 py-4 text-ivory">
-              <div>
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-champagne/50 bg-navy/90 text-champagne">
+                  <Scale className="h-4 w-4" aria-hidden="true" />
+                </div>
                 <h2 className="font-serif text-xl font-medium">
-                  {editing ? "Update RLA Case" : "Add New RLA Case"}
+                  {editing ? "Edit RLA Case" : "Add New RLA Case"}
                 </h2>
-                <p className="mt-0.5 text-xs text-ivory/65">
-                  Fetch live details from supported portals or enter clerk-verified
-                  case updates.
-                </p>
               </div>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
                 aria-label="Close modal"
-                className="rounded-sm p-1 text-ivory/75 hover:bg-white/10"
+                className="rounded-sm p-1 text-ivory/75 hover:bg-white/10 hover:text-ivory"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSave} className="space-y-4 p-6">
+            <form onSubmit={handleSubmit} className="space-y-5 p-6">
+              {/* Auto Serial Number + Case Number */}
               <div className="grid gap-4 sm:grid-cols-3">
                 <div>
-                  <label htmlFor="rla-court" className="form-label">
-                    Court *
+                  <label htmlFor="rla-serial-number" className="form-label">
+                    Serial Number (Auto)
+                  </label>
+                  <input
+                    id="rla-serial-number"
+                    type="text"
+                    readOnly
+                    tabIndex={-1}
+                    value={displayedSerialNumber}
+                    aria-readonly="true"
+                    className="form-input cursor-default bg-ivory/80 font-data font-semibold text-midnight"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label htmlFor="rla-case-number" className="form-label">
+                    Case Number
+                  </label>
+                  <input
+                    id="rla-case-number"
+                    maxLength={120}
+                    value={caseNumber}
+                    onChange={(e) => setCaseNumber(e.target.value)}
+                    placeholder="e.g., W.P. No. 12345"
+                    className="form-input font-data"
+                  />
+                </div>
+              </div>
+
+              {/* Case Title (Two Input Boxes with V/s in the Center) */}
+              <div>
+                <label htmlFor="rla-petitioner" className="form-label">
+                  Case Title
+                </label>
+                <div className="grid items-center gap-2.5 sm:grid-cols-[1fr_auto_1fr]">
+                  <input
+                    id="rla-petitioner"
+                    maxLength={140}
+                    value={petitionerName}
+                    onChange={(e) => setPetitionerName(e.target.value)}
+                    placeholder="Petitioner / Appellant / Plaintiff"
+                    aria-label="Petitioner / Appellant / Plaintiff"
+                    className="form-input"
+                  />
+                  <div className="flex items-center justify-center">
+                    <span className="inline-flex items-center justify-center rounded-sm border border-champagne/50 bg-ivory px-3 py-1.5 font-serif text-sm font-semibold tracking-wide text-midnight">
+                      V/s
+                    </span>
+                  </div>
+                  <input
+                    id="rla-respondent"
+                    maxLength={140}
+                    value={respondentName}
+                    onChange={(e) => setRespondentName(e.target.value)}
+                    placeholder="Respondent / Defendant"
+                    aria-label="Respondent / Defendant"
+                    className="form-input"
+                  />
+                </div>
+              </div>
+
+              {/* Court / Tribunal (Non-editable Dropdown) + Location */}
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="rla-court-name" className="form-label">
+                    Court / Tribunal
                   </label>
                   <select
-                    id="rla-court"
-                    value={courtCode}
-                    onChange={(e) => {
-                      setCourtCode(e.target.value as CourtCode);
-                      setSourceType("manual");
-                    }}
+                    id="rla-court-name"
+                    value={courtName}
+                    onChange={(e) => setCourtName(e.target.value)}
                     className="form-input"
                   >
-                    {COURTS.map((c) => (
-                      <option key={c.code} value={c.code}>
-                        {c.name}
+                    <option value="">Select Court / Tribunal</option>
+                    {COURT_NAME_LIST.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
                       </option>
                     ))}
                   </select>
                 </div>
+
                 <div>
-                  <label htmlFor="rla-num" className="form-label">
-                    Case Number *
+                  <label htmlFor="rla-location" className="form-label">
+                    Location
                   </label>
                   <input
-                    id="rla-num"
-                    required
-                    value={caseNumber}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setCaseNumber(val);
-                      if (/\/\s*(\d{2}|\d{4})\s*$/.test(val)) {
-                        const parsed = parseCaseNumberAndYear(val);
-                        setCaseYear(parsed.caseYear);
-                      }
-                    }}
-                    placeholder="e.g., CM/1/71953 or 62386/26"
+                    id="rla-location"
+                    maxLength={200}
+                    value={location}
+                    onChange={(e) => setLocation(e.target.value)}
+                    placeholder="e.g., Court Room No. 4, Lahore"
+                    className="form-input"
+                  />
+                </div>
+              </div>
+
+              {/* Hearing Dates: Previous | Current | Next */}
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div>
+                  <label htmlFor="rla-prev-hearing" className="form-label">
+                    Previous Hearing Date
+                  </label>
+                  <input
+                    id="rla-prev-hearing"
+                    type="date"
+                    value={previousHearingDate}
+                    onChange={(e) => setPreviousHearingDate(e.target.value)}
                     className="form-input font-data"
                   />
                 </div>
+
+                <div>
+                  <label htmlFor="rla-current-hearing" className="form-label">
+                    Current Date of Hearing
+                  </label>
+                  <input
+                    id="rla-current-hearing"
+                    type="date"
+                    value={currentHearingDate}
+                    onChange={(e) => setCurrentHearingDate(e.target.value)}
+                    className="form-input font-data"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="rla-next-hearing" className="form-label">
+                    Next Date of Hearing
+                  </label>
+                  <input
+                    id="rla-next-hearing"
+                    type="date"
+                    value={nextHearingDate}
+                    onChange={(e) => setNextHearingDate(e.target.value)}
+                    className="form-input font-data"
+                  />
+                </div>
+              </div>
+
+              {/* FOR Dropdown + Practice Category */}
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="rla-for" className="form-label">
+                    For
+                  </label>
+                  <select
+                    id="rla-for"
+                    value={caseFor}
+                    onChange={(e) =>
+                      setCaseFor(e.target.value as CaseForOption | "")
+                    }
+                    className="form-input"
+                  >
+                    <option value="">Select Purpose</option>
+                    {CASE_FOR_OPTIONS.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="rla-category-name" className="form-label">
+                    Practice Category
+                  </label>
+                  <select
+                    id="rla-category-name"
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    className="form-input"
+                  >
+                    <option value="">Select category</option>
+                    {PRACTICE_AREA_NAMES.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Year + Publication Status */}
+              <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <label htmlFor="rla-year" className="form-label">
-                    Case Year *
+                    Year
                   </label>
                   <input
                     id="rla-year"
-                    required
                     maxLength={4}
-                    value={caseYear}
-                    onChange={(e) => setCaseYear(e.target.value)}
+                    pattern="\d{4}"
+                    value={year}
+                    onChange={(e) => setYear(e.target.value)}
                     placeholder="2026"
                     className="form-input font-data"
                   />
                 </div>
-              </div>
 
-              {/* Auto-Fill Live Button inside Modal */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-champagne/30 bg-ivory/70 px-3.5 py-2.5">
-                <p className="text-xs text-mutedslate">
-                  Auto-fill title, parties, hearing date, and bench from official
-                  portal:
-                </p>
-                <button
-                  type="button"
-                  disabled={modalFetching || !caseNumber.trim()}
-                  onClick={handleModalFetchLive}
-                  className="btn-gold px-3.5 py-1.5 text-[11px]"
-                >
-                  {modalFetching ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      Fetching...
-                    </>
-                  ) : (
-                    <>
-                      <Globe className="h-3.5 w-3.5" />
-                      Fetch Live Details
-                    </>
-                  )}
-                </button>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label htmlFor="rla-title" className="form-label">
-                    Case Title
+                  <label htmlFor="rla-publish" className="form-label">
+                    Publication Status
                   </label>
-                  <input
-                    id="rla-title"
-                    value={caseTitle}
-                    onChange={(e) => setCaseTitle(e.target.value)}
-                    placeholder="Writ Petition — Regulatory Challenge"
+                  <select
+                    id="rla-publish"
+                    value={isPublished ? "published" : "draft"}
+                    onChange={(e) =>
+                      setIsPublished(e.target.value === "published")
+                    }
                     className="form-input"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="rla-parties" className="form-label">
-                    Petitioner vs. Respondent
-                  </label>
-                  <input
-                    id="rla-parties"
-                    value={parties}
-                    onChange={(e) => setParties(e.target.value)}
-                    placeholder="ABC Ltd. vs. Province of Punjab"
-                    className="form-input"
-                  />
+                  >
+                    <option value="published">Published (Public)</option>
+                    <option value="draft">Draft (Admin Only)</option>
+                  </select>
                 </div>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-3">
-                <div>
-                  <label htmlFor="rla-hearing" className="form-label">
-                    Next Hearing Date
-                  </label>
-                  <input
-                    id="rla-hearing"
-                    value={nextHearingDate}
-                    onChange={(e) => setNextHearingDate(e.target.value)}
-                    placeholder="18 Jan 2027"
-                    className="form-input font-data"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="rla-bench" className="form-label">
-                    Bench / Judge
-                  </label>
-                  <input
-                    id="rla-bench"
-                    value={benchJudge}
-                    onChange={(e) => setBenchJudge(e.target.value)}
-                    placeholder="Single Bench — Court No. 4"
-                    className="form-input"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="rla-status" className="form-label">
-                    Case Status
-                  </label>
-                  <input
-                    id="rla-status"
-                    value={caseStatus}
-                    onChange={(e) => setCaseStatus(e.target.value)}
-                    placeholder="Arguments / Stay Operating"
-                    className="form-input"
-                  />
-                </div>
-              </div>
-
+              {/* Legal Summary */}
               <div>
-                <label htmlFor="rla-portal-url" className="form-label">
-                  Verified Official Court Portal Link (Optional)
-                </label>
-                <input
-                  id="rla-portal-url"
-                  type="url"
-                  value={sourcePortalUrl}
-                  onChange={(e) => setSourcePortalUrl(e.target.value)}
-                  placeholder="https://..."
-                  className="form-input"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="rla-notes" className="form-label">
-                  Public Clerk Status Note (Optional)
+                <label htmlFor="rla-summary" className="form-label">
+                  Legal Summary
                 </label>
                 <textarea
-                  id="rla-notes"
-                  rows={2}
-                  value={clerkNotes}
-                  onChange={(e) => setClerkNotes(e.target.value)}
-                  placeholder="e.g., Adjourned for written reply; interim order continues."
+                  id="rla-summary"
+                  rows={4}
+                  value={summary}
+                  onChange={(e) => setSummary(e.target.value)}
+                  placeholder="Concise factual background, key statutory issues, and judicial reasoning..."
                   className="form-input"
                 />
               </div>
 
-              <div className="flex justify-end gap-3 border-t border-midnight/10 pt-5">
+              {/* Recorded Outcome / Disposition */}
+              <div>
+                <label htmlFor="rla-outcome" className="form-label">
+                  Recorded Outcome / Disposition
+                </label>
+                <input
+                  id="rla-outcome"
+                  value={outcome}
+                  onChange={(e) => setOutcome(e.target.value)}
+                  placeholder="e.g., Petition allowed; impugned notice set aside."
+                  className="form-input"
+                />
+              </div>
+
+              {/* Attach File (PDF) */}
+              <FileUploader
+                label="Attach File (PDF)"
+                existingFileUrl={editing?.pdf_url}
+                selectedFile={selectedPdf}
+                removeExisting={removePdf}
+                onFileSelect={setSelectedPdf}
+                onToggleRemoveExisting={setRemovePdf}
+              />
+
+              <div className="flex items-center justify-end gap-3 border-t border-midnight/10 pt-5">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
@@ -743,9 +727,9 @@ export function RlaCasesManager({
                   className="btn-navy px-6 py-2.5"
                 >
                   {saving
-                    ? "Saving..."
+                    ? "Saving Case..."
                     : editing
-                      ? "Update RLA Case"
+                      ? "Save Changes"
                       : "Save RLA Case"}
                 </button>
               </div>
@@ -757,8 +741,8 @@ export function RlaCasesManager({
       <ConfirmationDialog
         open={Boolean(deleteTarget)}
         title="Delete RLA Case"
-        description={`Remove case ${deleteTarget?.case_number}/${deleteTarget?.case_year} (${deleteTarget?.court_name}) from Rehmat Law Associates RLA Cases?`}
-        confirmLabel="Remove Case"
+        description={`Delete "${deleteTarget?.case_title || (deleteTarget?.case_number ? `Case ${deleteTarget.case_number}` : `Case #${deleteTarget?.serial_number}`)}" and any attached PDF file from storage? This action cannot be undone.`}
+        confirmLabel="Delete Case"
         isLoading={deleting}
         onConfirm={handleDelete}
         onCancel={() => setDeleteTarget(null)}

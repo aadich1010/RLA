@@ -245,8 +245,6 @@ export async function getAdminTrackedCases(params: {
 }
 
 export async function getAdminRlaCases(params: {
-  search?: string;
-  court?: string;
   page?: number;
   pageSize?: number;
 }): Promise<PaginatedResult<RlaCaseRow>> {
@@ -257,32 +255,13 @@ export async function getAdminRlaCases(params: {
   const page = Math.max(1, params.page || 1);
   const pageSize = Math.min(50, Math.max(1, params.pageSize || 10));
 
-  let query = supabase.from("rla_cases").select("*", { count: "exact" });
-
-  if (params.court && params.court !== "all" && isValidCourtCode(params.court)) {
-    query = query.eq("court_code", params.court);
-  }
-
-  const rawSearch = params.search?.trim().replace(/[%_,]/g, "");
-  if (rawSearch) {
-    const slashMatch = rawSearch.match(/^(.+?)\s*\/\s*(\d{2}|\d{4})$/);
-    if (slashMatch && slashMatch[1]) {
-      const baseNum = slashMatch[1].trim();
-      query = query.or(
-        `case_number.ilike.%${rawSearch}%,case_number.ilike.%${baseNum}%,case_title.ilike.%${rawSearch}%,petitioner_vs_respondent.ilike.%${rawSearch}%,bench_judge.ilike.%${rawSearch}%,court_name.ilike.%${rawSearch}%`
-      );
-    } else {
-      query = query.or(
-        `case_number.ilike.%${rawSearch}%,case_title.ilike.%${rawSearch}%,petitioner_vs_respondent.ilike.%${rawSearch}%,bench_judge.ilike.%${rawSearch}%,court_name.ilike.%${rawSearch}%`
-      );
-    }
-  }
-
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
 
-  const { data, count } = await query
-    .order("updated_at", { ascending: false })
+  const { data, count } = await supabase
+    .from("rla_cases")
+    .select("*", { count: "exact" })
+    .order("serial_number", { ascending: false })
     .range(from, to);
 
   const total = count ?? 0;
@@ -293,6 +272,21 @@ export async function getAdminRlaCases(params: {
     pageSize,
     totalPages: Math.ceil(total / pageSize),
   };
+}
+
+export async function getNextRlaCaseSerialNumber(): Promise<number> {
+  await requireAdminApi();
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) return 1;
+
+  const { data } = await supabase
+    .from("rla_cases")
+    .select("serial_number")
+    .order("serial_number", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  return (data?.serial_number ?? 0) + 1;
 }
 
 export async function getAdminVideos(params: {
