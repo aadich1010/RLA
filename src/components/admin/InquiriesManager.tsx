@@ -3,16 +3,18 @@
 import { useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Search, Eye, Trash2, X, Mail, Phone, Clock } from "lucide-react";
+import { Search, Eye, Trash2, X, Mail, Phone, Clock, Plus, Scale } from "lucide-react";
 import type { InquiryRow, InquiryStatus, PaginatedResult } from "@/types";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { Pagination } from "@/components/ui/Pagination";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
 import {
+  createInquiryAction,
   deleteInquiryAction,
   updateInquiryStatusAction,
 } from "@/actions/inquiries";
+import { PRACTICE_AREA_NAMES } from "@/config/practice-areas";
 import { formatDateTime } from "@/lib/utils/format";
 import { cn } from "@/lib/utils/cn";
 
@@ -44,6 +46,52 @@ export function InquiriesManager({
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<InquiryRow | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  // Add Inquiry modal state
+  const [createOpen, setCreateOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [newFullName, setNewFullName] = useState("");
+  const [newPhone, setNewPhone] = useState("");
+  const [newEmail, setNewEmail] = useState("");
+  const [newPracticeArea, setNewPracticeArea] = useState("");
+  const [newStatus, setNewStatus] = useState<InquiryStatus>("pending");
+  const [newMessage, setNewMessage] = useState("");
+  const [newInternalNotes, setNewInternalNotes] = useState("");
+
+  function openCreateModal() {
+    setNewFullName("");
+    setNewPhone("");
+    setNewEmail("");
+    setNewPracticeArea("");
+    setNewStatus("pending");
+    setNewMessage("");
+    setNewInternalNotes("");
+    setCreateOpen(true);
+  }
+
+  async function handleCreateSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setCreating(true);
+    const res = await createInquiryAction({
+      fullName: newFullName,
+      phone: newPhone,
+      email: newEmail,
+      practiceArea: newPracticeArea,
+      status: newStatus,
+      message: newMessage,
+      internalNotes: newInternalNotes,
+    });
+    setCreating(false);
+
+    if (!res.success) {
+      toast.error(res.error || "Failed to add inquiry.");
+      return;
+    }
+
+    toast.success("Consultation inquiry added successfully.");
+    setCreateOpen(false);
+    router.refresh();
+  }
 
   function navigate(nextSearch: string, nextStatus: InquiryStatus | "all") {
     const qs = new URLSearchParams();
@@ -186,8 +234,8 @@ export function InquiriesManager({
 
   return (
     <div className="space-y-6">
-      {/* Filter Toolbar */}
-      <div className="surface-card flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between">
+      {/* Filter Toolbar + Add Inquiry */}
+      <div className="surface-card flex flex-col gap-4 p-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap gap-1.5">
           {statusTabs.map((tab) => (
             <button
@@ -195,10 +243,10 @@ export function InquiriesManager({
               type="button"
               onClick={() => navigate(search, tab.value)}
               className={cn(
-                "rounded-sm border px-3.5 py-1.5 text-xs font-semibold uppercase tracking-wider transition-colors",
+                "rounded-sm border px-3.5 py-1.5 text-xs font-semibold uppercase tracking-wider transition-all duration-200",
                 activeStatus === tab.value
                   ? "border-midnight bg-midnight text-ivory"
-                  : "border-midnight/15 bg-ivory text-midnight hover:border-champagne"
+                  : "border-midnight/15 bg-ivory text-midnight hover:border-champagne hover:bg-champagne/15"
               )}
             >
               {tab.label}
@@ -206,31 +254,42 @@ export function InquiriesManager({
           ))}
         </div>
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            navigate(search, activeStatus);
-          }}
-          className="flex gap-2"
-        >
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-mutedslate" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search client or phone..."
-              className="form-input py-2 pl-9 text-xs sm:w-64"
-            />
-          </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              navigate(search, activeStatus);
+            }}
+            className="flex gap-2"
+          >
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-mutedslate" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search client or phone..."
+                className="form-input py-2 pl-9 text-xs sm:w-56"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={isPending}
+              className="btn-outline-navy px-4 py-2 text-[11px]"
+            >
+              Search
+            </button>
+          </form>
+
           <button
-            type="submit"
-            disabled={isPending}
+            type="button"
+            onClick={openCreateModal}
             className="btn-navy px-4 py-2 text-[11px]"
           >
-            Search
+            <Plus className="h-4 w-4 text-champagne" />
+            Add Inquiry
           </button>
-        </form>
+        </div>
       </div>
 
       {/* Table */}
@@ -241,7 +300,17 @@ export function InquiriesManager({
         emptyState={
           <EmptyState
             title="No Consultation Inquiries Found"
-            description="Client inquiries submitted through the public consultation form will appear here for confidential review."
+            description="Client inquiries submitted through the public consultation form or logged manually by chambers staff will appear here."
+            action={
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className="btn-navy"
+              >
+                <Plus className="h-4 w-4 text-champagne" />
+                Add Inquiry
+              </button>
+            }
           />
         }
       />
@@ -251,6 +320,176 @@ export function InquiriesManager({
         totalPages={data.totalPages}
         buildHref={buildPageHref}
       />
+
+      {/* Add Consultation Inquiry Modal */}
+      {createOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-midnight/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add Consultation Inquiry"
+        >
+          <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-sm border border-midnight/15 bg-white shadow-editorial-lg">
+            <div className="flex items-center justify-between border-b border-midnight/10 bg-midnight px-6 py-4 text-ivory">
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-champagne/50 bg-navy/90 text-champagne">
+                  <Scale className="h-4 w-4" aria-hidden="true" />
+                </div>
+                <h2 className="font-serif text-xl font-medium">
+                  Add New Consultation Inquiry
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                aria-label="Close modal"
+                className="rounded-sm p-1 text-ivory/75 hover:bg-white/10 hover:text-ivory"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateSubmit} className="space-y-5 p-6">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="new-inq-name" className="form-label">
+                    Client Full Name
+                  </label>
+                  <input
+                    id="new-inq-name"
+                    required
+                    minLength={2}
+                    maxLength={160}
+                    value={newFullName}
+                    onChange={(e) => setNewFullName(e.target.value)}
+                    placeholder="e.g., Muhammad Tariq"
+                    className="form-input"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="new-inq-phone" className="form-label">
+                    Phone / WhatsApp Number
+                  </label>
+                  <input
+                    id="new-inq-phone"
+                    required
+                    minLength={7}
+                    maxLength={40}
+                    value={newPhone}
+                    onChange={(e) => setNewPhone(e.target.value)}
+                    placeholder="e.g., +92 300 1234567"
+                    className="form-input font-data"
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="new-inq-email" className="form-label">
+                    Email Address (Optional)
+                  </label>
+                  <input
+                    id="new-inq-email"
+                    type="email"
+                    maxLength={254}
+                    value={newEmail}
+                    onChange={(e) => setNewEmail(e.target.value)}
+                    placeholder="e.g., client@example.com"
+                    className="form-input"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="new-inq-practice" className="form-label">
+                    Practice Area
+                  </label>
+                  <select
+                    id="new-inq-practice"
+                    value={newPracticeArea}
+                    onChange={(e) => setNewPracticeArea(e.target.value)}
+                    className="form-input"
+                  >
+                    <option value="">General Inquiry</option>
+                    {PRACTICE_AREA_NAMES.map((area) => (
+                      <option key={area} value={area}>
+                        {area}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="new-inq-status" className="form-label">
+                  Workflow Status
+                </label>
+                <select
+                  id="new-inq-status"
+                  value={newStatus}
+                  onChange={(e) =>
+                    setNewStatus(e.target.value as InquiryStatus)
+                  }
+                  className="form-input"
+                >
+                  <option value="pending">Pending</option>
+                  <option value="contacted">Contacted</option>
+                  <option value="closed">Closed</option>
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="new-inq-message" className="form-label">
+                  Client Matter / Inquiry Details
+                </label>
+                <textarea
+                  id="new-inq-message"
+                  required
+                  minLength={10}
+                  maxLength={5000}
+                  rows={4}
+                  value={newMessage}
+                  onChange={(e) => setNewMessage(e.target.value)}
+                  placeholder="Summarize the client's legal matter, court forum, or consultation request..."
+                  className="form-input"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="new-inq-notes" className="form-label">
+                  Internal Counsel / Clerk Notes (Optional)
+                </label>
+                <textarea
+                  id="new-inq-notes"
+                  maxLength={3000}
+                  rows={2}
+                  value={newInternalNotes}
+                  onChange={(e) => setNewInternalNotes(e.target.value)}
+                  placeholder="Walk-in / phone call source, appointment time, or conflict check notes..."
+                  className="form-input"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-3 border-t border-midnight/10 pt-5">
+                <button
+                  type="button"
+                  onClick={() => setCreateOpen(false)}
+                  className="btn-outline-navy px-4 py-2.5"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={creating}
+                  className="btn-navy px-6 py-2.5"
+                >
+                  {creating ? "Saving Inquiry..." : "Save Inquiry"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Inquiry Detail & Status Update Modal */}
       {selected && (

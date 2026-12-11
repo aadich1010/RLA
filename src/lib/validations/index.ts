@@ -97,6 +97,42 @@ export const inquiryStatusUpdateSchema = z.object({
   internalNotes: z.string().trim().max(3000).optional().or(z.literal("")),
 });
 
+export const adminCreateInquirySchema = z.object({
+  fullName: z
+    .string()
+    .trim()
+    .min(2, "Please enter the client's full name (at least 2 characters).")
+    .max(160, "Name must not exceed 160 characters."),
+  phone: z
+    .string()
+    .trim()
+    .min(7, "Please enter a valid contact phone number.")
+    .max(40, "Phone number is too long.")
+    .regex(/^[+\d\s()-]{7,40}$/, "Phone number contains invalid characters."),
+  email: z
+    .string()
+    .trim()
+    .max(254, "Email address is too long.")
+    .email("Please enter a valid email address.")
+    .optional()
+    .or(z.literal("")),
+  practiceArea: z
+    .string()
+    .trim()
+    .max(120, "Practice area selection is invalid.")
+    .optional()
+    .or(z.literal("")),
+  status: z.enum(["pending", "contacted", "closed"]).default("pending"),
+  message: z
+    .string()
+    .trim()
+    .min(10, "Please describe the legal matter (at least 10 characters).")
+    .max(5000, "Message must not exceed 5,000 characters."),
+  internalNotes: z.string().trim().max(3000).optional().or(z.literal("")),
+});
+
+export type AdminCreateInquiryInput = z.input<typeof adminCreateInquirySchema>;
+
 // ----------------------------------------------------------------------------
 // 2. COURT CASE TRACKER LOOKUP SCHEMA (POST /api/track-case)
 // ----------------------------------------------------------------------------
