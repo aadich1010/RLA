@@ -1,5 +1,5 @@
 import { requireAdminPage } from "@/lib/auth/admin";
-import { getAdminCases } from "@/lib/data/admin";
+import { getAdminCases, getNextPastCaseSerialNumber } from "@/lib/data/admin";
 import { CasesManager } from "@/components/admin/CasesManager";
 
 export const dynamic = "force-dynamic";
@@ -14,11 +14,20 @@ export default async function AdminCasesPage({
   await requireAdminPage();
   const params = await searchParams;
 
-  const data = await getAdminCases({
-    search: params.search,
-    page: Math.max(1, Number(params.page) || 1),
-    pageSize: 10,
-  });
+  const [data, nextSerialNumber] = await Promise.all([
+    getAdminCases({
+      search: params.search,
+      page: Math.max(1, Number(params.page) || 1),
+      pageSize: 10,
+    }),
+    getNextPastCaseSerialNumber(),
+  ]);
 
-  return <CasesManager data={data} initialSearch={params.search ?? ""} />;
+  return (
+    <CasesManager
+      data={data}
+      initialSearch={params.search ?? ""}
+      nextSerialNumber={nextSerialNumber}
+    />
+  );
 }

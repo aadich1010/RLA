@@ -175,3 +175,5 @@ export const COURT_NAME_LIST = [
   "Special Court (Offences in Banks)",
   "Customs Appellate Tribunal",
 ] as const;
+
+export const CASE_FOR_OPTIONS = ["Reply", "Notice", "Argument"] as const;

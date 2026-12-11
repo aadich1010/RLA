@@ -1,5 +1,6 @@
 export type InquiryStatus = "pending" | "contacted" | "closed";
 export type AdminRole = "super_admin" | "admin" | "clerk";
+export type CaseForOption = "Reply" | "Notice" | "Argument";
 export type CourtCode =
   | "LHC"
   | "LHC_MULTAN"
@@ -97,10 +98,18 @@ export type InquiryRow = {
 
 export type PastCaseRow = {
   id: string;
+  serial_number: number;
   case_title: string;
+  petitioner_name: string | null;
+  respondent_name: string | null;
   case_number: string | null;
   year: string | null;
   court_name: string | null;
+  case_for: CaseForOption | null;
+  previous_hearing_date: string | null;
+  current_hearing_date: string | null;
+  next_hearing_date: string | null;
+  location: string | null;
   category: string | null;
   summary: string | null;
   outcome: string | null;
@@ -263,9 +272,16 @@ export type Database = {
         Insert: {
           id?: string;
           case_title: string;
+          petitioner_name?: string | null;
+          respondent_name?: string | null;
           case_number?: string | null;
           year?: string | null;
           court_name?: string | null;
+          case_for?: CaseForOption | null;
+          previous_hearing_date?: string | null;
+          current_hearing_date?: string | null;
+          next_hearing_date?: string | null;
+          location?: string | null;
           category?: string | null;
           summary?: string | null;
           outcome?: string | null;
@@ -276,9 +292,16 @@ export type Database = {
         };
         Update: {
           case_title?: string;
+          petitioner_name?: string | null;
+          respondent_name?: string | null;
           case_number?: string | null;
           year?: string | null;
           court_name?: string | null;
+          case_for?: CaseForOption | null;
+          previous_hearing_date?: string | null;
+          current_hearing_date?: string | null;
+          next_hearing_date?: string | null;
+          location?: string | null;
           category?: string | null;
           summary?: string | null;
           outcome?: string | null;

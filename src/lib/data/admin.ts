@@ -156,7 +156,7 @@ export async function getAdminCases(params: {
   const search = params.search?.trim().replace(/[%_,]/g, "");
   if (search) {
     query = query.or(
-      `case_title.ilike.%${search}%,case_number.ilike.%${search}%,court_name.ilike.%${search}%,category.ilike.%${search}%`
+      `case_title.ilike.%${search}%,case_number.ilike.%${search}%,court_name.ilike.%${search}%,category.ilike.%${search}%,case_for.ilike.%${search}%,location.ilike.%${search}%`
     );
   }
 
@@ -164,7 +164,7 @@ export async function getAdminCases(params: {
   const to = from + pageSize - 1;
 
   const { data, count } = await query
-    .order("created_at", { ascending: false })
+    .order("serial_number", { ascending: false })
     .range(from, to);
 
   const total = count ?? 0;
@@ -175,6 +175,21 @@ export async function getAdminCases(params: {
     pageSize,
     totalPages: Math.ceil(total / pageSize),
   };
+}
+
+export async function getNextPastCaseSerialNumber(): Promise<number> {
+  await requireAdminApi();
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) return 1;
+
+  const { data } = await supabase
+    .from("past_cases")
+    .select("serial_number")
+    .order("serial_number", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  return (data?.serial_number ?? 0) + 1;
 }
 
 export async function getAdminTrackedCases(params: {

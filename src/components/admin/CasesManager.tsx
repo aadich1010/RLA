@@ -12,8 +12,11 @@ import {
   X,
   Eye,
   EyeOff,
+  Scale,
+  MapPin,
+  CalendarClock,
 } from "lucide-react";
-import type { PaginatedResult, PastCaseRow } from "@/types";
+import type { CaseForOption, PaginatedResult, PastCaseRow } from "@/types";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { Pagination } from "@/components/ui/Pagination";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -25,15 +28,44 @@ import {
   togglePastCasePublishAction,
 } from "@/actions/cases";
 import { PRACTICE_AREA_NAMES } from "@/config/practice-areas";
-import { COURT_NAME_LIST } from "@/config/courts";
+import { CASE_FOR_OPTIONS, COURT_NAME_LIST } from "@/config/courts";
+import { formatShortDate } from "@/lib/utils/format";
 import { cn } from "@/lib/utils/cn";
 
 interface CasesManagerProps {
   data: PaginatedResult<PastCaseRow>;
   initialSearch: string;
+  nextSerialNumber: number;
 }
 
-export function CasesManager({ data, initialSearch }: CasesManagerProps) {
+function splitCaseTitleParties(
+  title: string,
+  petitioner?: string | null,
+  respondent?: string | null
+): { petitioner: string; respondent: string } {
+  if (petitioner || respondent) {
+    return {
+      petitioner: petitioner ?? "",
+      respondent: respondent ?? "",
+    };
+  }
+
+  const parts = title.split(/\s+(?:v\/s\.?|vs\.?|versus)\s+/i);
+  if (parts.length >= 2) {
+    return {
+      petitioner: parts[0]?.trim() ?? "",
+      respondent: parts.slice(1).join(" V/s ").trim(),
+    };
+  }
+
+  return { petitioner: title.trim(), respondent: "" };
+}
+
+export function CasesManager({
+  data,
+  initialSearch,
+  nextSerialNumber,
+}: CasesManagerProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
@@ -45,11 +77,17 @@ export function CasesManager({ data, initialSearch }: CasesManagerProps) {
   const [deleteTarget, setDeleteTarget] = useState<PastCaseRow | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  // Form states
-  const [caseTitle, setCaseTitle] = useState("");
+  // Form states (in form sequence)
   const [caseNumber, setCaseNumber] = useState("");
-  const [year, setYear] = useState("");
+  const [petitionerName, setPetitionerName] = useState("");
+  const [respondentName, setRespondentName] = useState("");
   const [courtName, setCourtName] = useState("");
+  const [caseFor, setCaseFor] = useState<CaseForOption | "">("");
+  const [previousHearingDate, setPreviousHearingDate] = useState("");
+  const [currentHearingDate, setCurrentHearingDate] = useState("");
+  const [nextHearingDate, setNextHearingDate] = useState("");
+  const [location, setLocation] = useState("");
+  const [year, setYear] = useState("");
   const [category, setCategory] = useState("");
   const [summary, setSummary] = useState("");
   const [outcome, setOutcome] = useState("");
@@ -59,10 +97,16 @@ export function CasesManager({ data, initialSearch }: CasesManagerProps) {
 
   function openCreate() {
     setEditing(null);
-    setCaseTitle("");
     setCaseNumber("");
+    setPetitionerName("");
+    setRespondentName("");
+    setCourtName("");
+    setCaseFor("");
+    setPreviousHearingDate("");
+    setCurrentHearingDate("");
+    setNextHearingDate("");
+    setLocation("");
     setYear(String(new Date().getFullYear()));
-    setCourtName("Lahore High Court");
     setCategory(PRACTICE_AREA_NAMES[0] ?? "");
     setSummary("");
     setOutcome("");
@@ -73,12 +117,29 @@ export function CasesManager({ data, initialSearch }: CasesManagerProps) {
   }
 
   function openEdit(item: PastCaseRow) {
+    const parties = splitCaseTitleParties(
+      item.case_title,
+      item.petitioner_name,
+      item.respondent_name
+    );
+    const validCourt =
+      item.court_name &&
+      (COURT_NAME_LIST as readonly string[]).includes(item.court_name)
+        ? item.court_name
+        : "";
+
     setEditing(item);
-    setCaseTitle(item.case_title);
     setCaseNumber(item.case_number ?? "");
-    setYear(item.year ?? "");
-    setCourtName(item.court_name ?? "");
-    setCategory(item.category ?? "");
+    setPetitionerName(parties.petitioner);
+    setRespondentName(parties.respondent);
+    setCourtName(validCourt);
+    setCaseFor(item.case_for ?? "");
+    setPreviousHearingDate(item.previous_hearing_date ?? "");
+    setCurrentHearingDate(item.current_hearing_date ?? "");
+    setNextHearingDate(item.next_hearing_date ?? "");
+    setLocation(item.location ?? "");
+    setYear(item.year ?? String(new Date().getFullYear()));
+    setCategory(item.category ?? PRACTICE_AREA_NAMES[0] ?? "");
     setSummary(item.summary ?? "");
     setOutcome(item.outcome ?? "");
     setIsPublished(item.is_published);
@@ -93,10 +154,16 @@ export function CasesManager({ data, initialSearch }: CasesManagerProps) {
 
     const formData = new FormData();
     if (editing) formData.set("id", editing.id);
-    formData.set("caseTitle", caseTitle);
     formData.set("caseNumber", caseNumber);
-    formData.set("year", year);
+    formData.set("petitionerName", petitionerName);
+    formData.set("respondentName", respondentName);
     formData.set("courtName", courtName);
+    formData.set("caseFor", caseFor);
+    formData.set("previousHearingDate", previousHearingDate);
+    formData.set("currentHearingDate", currentHearingDate);
+    formData.set("nextHearingDate", nextHearingDate);
+    formData.set("location", location);
+    formData.set("year", year);
     formData.set("category", category);
     formData.set("summary", summary);
     formData.set("outcome", outcome);
@@ -114,7 +181,11 @@ export function CasesManager({ data, initialSearch }: CasesManagerProps) {
       return;
     }
 
-    toast.success(editing ? "Case updated successfully." : "New case added.");
+    toast.success(
+      editing
+        ? `Case Sr. #${res.data?.serial_number ?? editing.serial_number} updated successfully.`
+        : `New case added (Sr. #${res.data?.serial_number ?? nextSerialNumber}).`
+    );
     setModalOpen(false);
     router.refresh();
   }
@@ -162,24 +233,68 @@ export function CasesManager({ data, initialSearch }: CasesManagerProps) {
 
   const columns: DataTableColumn<PastCaseRow>[] = [
     {
+      key: "serial",
+      header: "Sr. #",
+      className: "whitespace-nowrap font-data text-xs font-semibold text-midnight",
+      render: (row) => `#${row.serial_number}`,
+    },
+    {
       key: "title",
       header: "Case Title & Number",
       render: (row) => (
         <div>
           <p className="font-semibold text-midnight">{row.case_title}</p>
-          <p className="mt-0.5 font-data text-xs text-mutedslate">
-            {[row.case_number, row.year].filter(Boolean).join(" • ") || "—"}
-          </p>
+          <div className="mt-0.5 flex flex-wrap items-center gap-2 font-data text-xs text-mutedslate">
+            <span>{[row.case_number, row.year].filter(Boolean).join(" • ") || "—"}</span>
+            {row.case_for && (
+              <span className="inline-flex items-center rounded-sm border border-champagne/40 bg-ivory px-1.5 py-0.5 font-sans text-[10px] font-semibold uppercase tracking-wider text-midnight">
+                For: {row.case_for}
+              </span>
+            )}
+          </div>
         </div>
       ),
     },
     {
       key: "court",
-      header: "Court & Category",
+      header: "Court & Location",
       render: (row) => (
         <div>
           <p className="text-xs font-medium text-midnight">{row.court_name || "—"}</p>
+          {row.location && (
+            <p className="mt-0.5 flex items-center gap-1 text-[11px] text-mutedslate">
+              <MapPin className="h-3 w-3 shrink-0 text-champagne" />
+              <span>{row.location}</span>
+            </p>
+          )}
           <p className="text-xs text-mutedslate">{row.category || "—"}</p>
+        </div>
+      ),
+    },
+    {
+      key: "hearings",
+      header: "Hearing Dates",
+      className: "whitespace-nowrap",
+      render: (row) => (
+        <div className="space-y-0.5 font-data text-[11px]">
+          {row.next_hearing_date ? (
+            <p className="flex items-center gap-1 font-semibold text-midnight">
+              <CalendarClock className="h-3 w-3 shrink-0 text-champagne" />
+              Next: {formatShortDate(row.next_hearing_date)}
+            </p>
+          ) : (
+            <p className="text-mutedslate">Next: —</p>
+          )}
+          {row.current_hearing_date && (
+            <p className="text-mutedslate">
+              Curr: {formatShortDate(row.current_hearing_date)}
+            </p>
+          )}
+          {row.previous_hearing_date && (
+            <p className="text-mutedslate/80">
+              Prev: {formatShortDate(row.previous_hearing_date)}
+            </p>
+          )}
         </div>
       ),
     },
@@ -254,6 +369,10 @@ export function CasesManager({ data, initialSearch }: CasesManagerProps) {
     },
   ];
 
+  const displayedSerialNumber = editing
+    ? String(editing.serial_number)
+    : String(nextSerialNumber);
+
   return (
     <div className="space-y-6">
       <div className="surface-card flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -264,8 +383,8 @@ export function CasesManager({ data, initialSearch }: CasesManagerProps) {
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search title, number, court..."
-              className="form-input py-2 pl-9 text-xs sm:w-72"
+              placeholder="Search title, number, court, for, location..."
+              className="form-input py-2 pl-9 text-xs sm:w-80"
             />
           </div>
           <button type="submit" disabled={isPending} className="btn-outline-navy px-4 py-2 text-[11px]">
@@ -311,11 +430,17 @@ export function CasesManager({ data, initialSearch }: CasesManagerProps) {
           aria-modal="true"
           aria-label={editing ? "Edit Case Record" : "Add Case Record"}
         >
-          <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-sm border border-midnight/15 bg-white shadow-editorial-lg">
+          <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-sm border border-midnight/15 bg-white shadow-editorial-lg">
+            {/* Modal Header with Home Page Scales of Justice Icon */}
             <div className="flex items-center justify-between border-b border-midnight/10 bg-midnight px-6 py-4 text-ivory">
-              <h2 className="font-serif text-xl font-medium">
-                {editing ? "Edit Published Case" : "Add New Published Case"}
-              </h2>
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-champagne/50 bg-navy/90 text-champagne">
+                  <Scale className="h-4 w-4" aria-hidden="true" />
+                </div>
+                <h2 className="font-serif text-xl font-medium">
+                  {editing ? "Edit Published Case" : "Add New Published Case"}
+                </h2>
+              </div>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
@@ -327,52 +452,229 @@ export function CasesManager({ data, initialSearch }: CasesManagerProps) {
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-5 p-6">
-              <div>
-                <label htmlFor="case-title" className="form-label">
-                  Case Title <span className="text-red-800">*</span>
-                </label>
-                <input
-                  id="case-title"
-                  required
-                  value={caseTitle}
-                  onChange={(e) => setCaseTitle(e.target.value)}
-                  placeholder="e.g., ABC Corporation vs. Federal Board of Revenue"
-                  className="form-input"
-                />
-              </div>
-
+              {/* Auto Serial Number + 1. Case Number */}
               <div className="grid gap-4 sm:grid-cols-3">
                 <div>
+                  <label htmlFor="case-serial-number" className="form-label">
+                    Serial Number (Auto) <span className="text-red-800">*</span>
+                  </label>
+                  <input
+                    id="case-serial-number"
+                    type="text"
+                    readOnly
+                    required
+                    tabIndex={-1}
+                    value={displayedSerialNumber}
+                    aria-readonly="true"
+                    className="form-input cursor-default bg-ivory/80 font-data font-semibold text-midnight"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
                   <label htmlFor="case-number" className="form-label">
-                    Case Number
+                    Case Number <span className="text-red-800">*</span>
                   </label>
                   <input
                     id="case-number"
+                    required
+                    maxLength={120}
                     value={caseNumber}
                     onChange={(e) => setCaseNumber(e.target.value)}
                     placeholder="e.g., W.P. No. 12345"
                     className="form-input font-data"
                   />
                 </div>
+              </div>
+
+              {/* 2. Case Title (Two Input Boxes with V/s in the Center) */}
+              <div>
+                <label htmlFor="case-petitioner" className="form-label">
+                  Case Title <span className="text-red-800">*</span>
+                </label>
+                <div className="grid items-center gap-2.5 sm:grid-cols-[1fr_auto_1fr]">
+                  <input
+                    id="case-petitioner"
+                    required
+                    maxLength={140}
+                    value={petitionerName}
+                    onChange={(e) => setPetitionerName(e.target.value)}
+                    placeholder="Petitioner / Appellant / Plaintiff"
+                    aria-label="Petitioner / Appellant / Plaintiff"
+                    className="form-input"
+                  />
+                  <div className="flex items-center justify-center">
+                    <span className="inline-flex items-center justify-center rounded-sm border border-champagne/50 bg-ivory px-3 py-1.5 font-serif text-sm font-semibold tracking-wide text-midnight">
+                      V/s
+                    </span>
+                  </div>
+                  <input
+                    id="case-respondent"
+                    required
+                    maxLength={140}
+                    value={respondentName}
+                    onChange={(e) => setRespondentName(e.target.value)}
+                    placeholder="Respondent / Defendant"
+                    aria-label="Respondent / Defendant"
+                    className="form-input"
+                  />
+                </div>
+              </div>
+
+              {/* 3. Court / Tribunal (Non-editable Dropdown) + 4. FOR Dropdown */}
+              <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label htmlFor="case-year" className="form-label">
-                    Year
+                  <label htmlFor="case-court-name" className="form-label">
+                    Court / Tribunal <span className="text-red-800">*</span>
+                  </label>
+                  <select
+                    id="case-court-name"
+                    required
+                    value={courtName}
+                    onChange={(e) => setCourtName(e.target.value)}
+                    className="form-input"
+                  >
+                    <option value="" disabled>
+                      Select Court / Tribunal
+                    </option>
+                    {COURT_NAME_LIST.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="case-for" className="form-label">
+                    For <span className="text-red-800">*</span>
+                  </label>
+                  <select
+                    id="case-for"
+                    required
+                    value={caseFor}
+                    onChange={(e) => setCaseFor(e.target.value as CaseForOption | "")}
+                    className="form-input"
+                  >
+                    <option value="" disabled>
+                      Select Purpose
+                    </option>
+                    {CASE_FOR_OPTIONS.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* 5. Previous Hearing Date (Optional) | 6. Current Date of Hearing (*) | 7. Next Date of Hearing (*) */}
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div>
+                  <label htmlFor="case-prev-hearing" className="form-label">
+                    Previous Hearing Date
                   </label>
                   <input
-                    id="case-year"
-                    maxLength={4}
-                    value={year}
-                    onChange={(e) => setYear(e.target.value)}
-                    placeholder="2025"
+                    id="case-prev-hearing"
+                    type="date"
+                    value={previousHearingDate}
+                    onChange={(e) => setPreviousHearingDate(e.target.value)}
                     className="form-input font-data"
                   />
                 </div>
+
+                <div>
+                  <label htmlFor="case-current-hearing" className="form-label">
+                    Current Date of Hearing <span className="text-red-800">*</span>
+                  </label>
+                  <input
+                    id="case-current-hearing"
+                    type="date"
+                    required
+                    value={currentHearingDate}
+                    onChange={(e) => setCurrentHearingDate(e.target.value)}
+                    className="form-input font-data"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="case-next-hearing" className="form-label">
+                    Next Date of Hearing <span className="text-red-800">*</span>
+                  </label>
+                  <input
+                    id="case-next-hearing"
+                    type="date"
+                    required
+                    value={nextHearingDate}
+                    onChange={(e) => setNextHearingDate(e.target.value)}
+                    className="form-input font-data"
+                  />
+                </div>
+              </div>
+
+              {/* Location (Optional) + Practice Category (*) */}
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="case-location" className="form-label">
+                    Location
+                  </label>
+                  <input
+                    id="case-location"
+                    maxLength={200}
+                    value={location}
+                    onChange={(e) => setLocation(e.target.value)}
+                    placeholder="e.g., Court Room No. 4, Lahore"
+                    className="form-input"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="case-category-name" className="form-label">
+                    Practice Category <span className="text-red-800">*</span>
+                  </label>
+                  <select
+                    id="case-category-name"
+                    required
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    className="form-input"
+                  >
+                    <option value="" disabled>
+                      Select category
+                    </option>
+                    {PRACTICE_AREA_NAMES.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Existing Fields Preserved: Year (*) + Publication Status (*) */}
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="case-year" className="form-label">
+                    Year <span className="text-red-800">*</span>
+                  </label>
+                  <input
+                    id="case-year"
+                    required
+                    maxLength={4}
+                    pattern="\d{4}"
+                    value={year}
+                    onChange={(e) => setYear(e.target.value)}
+                    placeholder="2026"
+                    className="form-input font-data"
+                  />
+                </div>
+
                 <div>
                   <label htmlFor="case-publish" className="form-label">
-                    Publication Status
+                    Publication Status <span className="text-red-800">*</span>
                   </label>
                   <select
                     id="case-publish"
+                    required
                     value={isPublished ? "published" : "draft"}
                     onChange={(e) => setIsPublished(e.target.value === "published")}
                     className="form-input"
@@ -383,52 +685,14 @@ export function CasesManager({ data, initialSearch }: CasesManagerProps) {
                 </div>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="case-court-name" className="form-label">
-                    Court / Tribunal
-                  </label>
-                  <input
-                    id="case-court-name"
-                    list="court-suggestions"
-                    value={courtName}
-                    onChange={(e) => setCourtName(e.target.value)}
-                    placeholder="Lahore High Court"
-                    className="form-input"
-                  />
-                  <datalist id="court-suggestions">
-                    {COURT_NAME_LIST.map((name) => (
-                      <option key={name} value={name} />
-                    ))}
-                  </datalist>
-                </div>
-
-                <div>
-                  <label htmlFor="case-category-name" className="form-label">
-                    Practice Category
-                  </label>
-                  <select
-                    id="case-category-name"
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    className="form-input"
-                  >
-                    <option value="">Select category</option>
-                    {PRACTICE_AREA_NAMES.map((name) => (
-                      <option key={name} value={name}>
-                        {name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
+              {/* Existing Field Preserved: Legal Summary (*) */}
               <div>
                 <label htmlFor="case-summary" className="form-label">
-                  Legal Summary
+                  Legal Summary <span className="text-red-800">*</span>
                 </label>
                 <textarea
                   id="case-summary"
+                  required
                   rows={4}
                   value={summary}
                   onChange={(e) => setSummary(e.target.value)}
@@ -437,12 +701,14 @@ export function CasesManager({ data, initialSearch }: CasesManagerProps) {
                 />
               </div>
 
+              {/* Existing Field Preserved: Recorded Outcome / Disposition (*) */}
               <div>
                 <label htmlFor="case-outcome" className="form-label">
-                  Recorded Outcome / Disposition
+                  Recorded Outcome / Disposition <span className="text-red-800">*</span>
                 </label>
                 <input
                   id="case-outcome"
+                  required
                   value={outcome}
                   onChange={(e) => setOutcome(e.target.value)}
                   placeholder="e.g., Petition allowed; impugned notice set aside."
@@ -450,6 +716,7 @@ export function CasesManager({ data, initialSearch }: CasesManagerProps) {
                 />
               </div>
 
+              {/* Existing Field Preserved: Judgment PDF Document */}
               <FileUploader
                 existingFileUrl={editing?.pdf_url}
                 selectedFile={selectedPdf}

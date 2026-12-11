@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Calendar, FileDown, Landmark, Scale } from "lucide-react";
+import { ArrowLeft, Calendar, CalendarClock, FileDown, Landmark, MapPin, Scale } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { JsonLd } from "@/components/ui/JsonLd";
 import { getPublicFirmConfig, getPublishedCaseById } from "@/lib/data/public";
 import { buildPageMetadata } from "@/lib/seo/metadata";
 import { buildBreadcrumbJsonLd } from "@/lib/seo/json-ld";
+import { formatShortDate } from "@/lib/utils/format";
 import { isSafeHttpUrl } from "@/lib/utils/sanitize";
 
 interface CaseDetailPageProps {
@@ -137,6 +138,16 @@ export default async function CaseDetailPage({ params }: CaseDetailPageProps) {
                   Matter Reference
                 </h3>
                 <dl className="mt-5 space-y-4 border-t border-midnight/10 pt-4 text-sm">
+                  {item.serial_number && (
+                    <div>
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.15em] text-mutedslate">
+                        Serial Number
+                      </dt>
+                      <dd className="mt-1 font-data font-medium text-midnight">
+                        #{item.serial_number}
+                      </dd>
+                    </div>
+                  )}
                   {item.court_name && (
                     <div>
                       <dt className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.15em] text-mutedslate">
@@ -155,6 +166,60 @@ export default async function CaseDetailPage({ params }: CaseDetailPageProps) {
                       </dt>
                       <dd className="mt-1 font-data font-medium text-midnight">
                         {item.case_number}
+                      </dd>
+                    </div>
+                  )}
+                  {item.case_for && (
+                    <div>
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.15em] text-mutedslate">
+                        For
+                      </dt>
+                      <dd className="mt-1 font-medium text-midnight">
+                        {item.case_for}
+                      </dd>
+                    </div>
+                  )}
+                  {item.previous_hearing_date && (
+                    <div>
+                      <dt className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.15em] text-mutedslate">
+                        <CalendarClock className="h-3.5 w-3.5 text-champagne" />
+                        Previous Hearing Date
+                      </dt>
+                      <dd className="mt-1 font-data font-medium text-midnight">
+                        {formatShortDate(item.previous_hearing_date)}
+                      </dd>
+                    </div>
+                  )}
+                  {item.current_hearing_date && (
+                    <div>
+                      <dt className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.15em] text-mutedslate">
+                        <CalendarClock className="h-3.5 w-3.5 text-champagne" />
+                        Current Date of Hearing
+                      </dt>
+                      <dd className="mt-1 font-data font-medium text-midnight">
+                        {formatShortDate(item.current_hearing_date)}
+                      </dd>
+                    </div>
+                  )}
+                  {item.next_hearing_date && (
+                    <div>
+                      <dt className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.15em] text-mutedslate">
+                        <CalendarClock className="h-3.5 w-3.5 text-champagne" />
+                        Next Date of Hearing
+                      </dt>
+                      <dd className="mt-1 font-data font-medium text-midnight">
+                        {formatShortDate(item.next_hearing_date)}
+                      </dd>
+                    </div>
+                  )}
+                  {item.location && (
+                    <div>
+                      <dt className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.15em] text-mutedslate">
+                        <MapPin className="h-3.5 w-3.5 text-champagne" />
+                        Location
+                      </dt>
+                      <dd className="mt-1 font-medium text-midnight">
+                        {item.location}
                       </dd>
                     </div>
                   )}

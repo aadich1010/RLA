@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { FileDown, Landmark, Calendar, ArrowRight } from "lucide-react";
+import { FileDown, Landmark, Calendar, ArrowRight, MapPin } from "lucide-react";
 import type { PastCaseRow } from "@/types";
 import { isSafeHttpUrl } from "@/lib/utils/sanitize";
 
@@ -50,6 +50,17 @@ export function CaseCard({ item }: CaseCardProps) {
           {item.case_number && (
             <span className="font-data font-medium text-midnight/80">
               No. {item.case_number}
+            </span>
+          )}
+          {item.case_for && (
+            <span className="inline-flex items-center rounded-sm border border-champagne/40 bg-ivory px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-midnight">
+              For: {item.case_for}
+            </span>
+          )}
+          {item.location && (
+            <span className="inline-flex items-center gap-1">
+              <MapPin className="h-3.5 w-3.5 text-champagne" aria-hidden="true" />
+              {item.location}
             </span>
           )}
         </div>

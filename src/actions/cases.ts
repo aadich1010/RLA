@@ -32,10 +32,16 @@ export async function savePastCaseAction(
 
     const parsed = pastCaseSchema.safeParse({
       id: idValue,
-      caseTitle: formData.get("caseTitle")?.toString() ?? "",
       caseNumber: formData.get("caseNumber")?.toString() ?? "",
-      year: formData.get("year")?.toString() ?? "",
+      petitionerName: formData.get("petitionerName")?.toString() ?? "",
+      respondentName: formData.get("respondentName")?.toString() ?? "",
       courtName: formData.get("courtName")?.toString() ?? "",
+      caseFor: formData.get("caseFor")?.toString() ?? "",
+      previousHearingDate: formData.get("previousHearingDate")?.toString() ?? "",
+      currentHearingDate: formData.get("currentHearingDate")?.toString() ?? "",
+      nextHearingDate: formData.get("nextHearingDate")?.toString() ?? "",
+      location: formData.get("location")?.toString() ?? "",
+      year: formData.get("year")?.toString() ?? "",
       category: formData.get("category")?.toString() ?? "",
       summary: formData.get("summary")?.toString() ?? "",
       outcome: formData.get("outcome")?.toString() ?? "",
@@ -43,10 +49,14 @@ export async function savePastCaseAction(
     });
 
     if (!parsed.success) {
+      const fieldErrors = parsed.error.flatten().fieldErrors;
+      const firstError =
+        Object.values(fieldErrors).flat().find(Boolean) ??
+        "Please complete all required case fields.";
       return {
         success: false,
-        error: "Please correct the highlighted case fields.",
-        fieldErrors: parsed.error.flatten().fieldErrors,
+        error: firstError,
+        fieldErrors,
       };
     }
 
@@ -105,20 +115,27 @@ export async function savePastCaseAction(
       nextStoragePath = storagePath;
     }
 
+    const cleanPetitioner = sanitizePlainText(parsed.data.petitionerName);
+    const cleanRespondent = sanitizePlainText(parsed.data.respondentName);
+    const formattedCaseTitle = `${cleanPetitioner} V/s ${cleanRespondent}`;
+
     const payload = {
-      case_title: sanitizePlainText(parsed.data.caseTitle),
-      case_number: parsed.data.caseNumber
-        ? sanitizePlainText(parsed.data.caseNumber)
-        : null,
+      case_title: formattedCaseTitle,
+      petitioner_name: cleanPetitioner,
+      respondent_name: cleanRespondent,
+      case_number: sanitizePlainText(parsed.data.caseNumber),
       year: parsed.data.year,
-      court_name: parsed.data.courtName
-        ? sanitizePlainText(parsed.data.courtName)
+      court_name: sanitizePlainText(parsed.data.courtName),
+      case_for: parsed.data.caseFor,
+      previous_hearing_date: parsed.data.previousHearingDate,
+      current_hearing_date: parsed.data.currentHearingDate,
+      next_hearing_date: parsed.data.nextHearingDate,
+      location: parsed.data.location
+        ? sanitizePlainText(parsed.data.location)
         : null,
-      category: parsed.data.category
-        ? sanitizePlainText(parsed.data.category)
-        : null,
-      summary: parsed.data.summary ? sanitizePlainText(parsed.data.summary) : null,
-      outcome: parsed.data.outcome ? sanitizePlainText(parsed.data.outcome) : null,
+      category: sanitizePlainText(parsed.data.category),
+      summary: sanitizePlainText(parsed.data.summary),
+      outcome: sanitizePlainText(parsed.data.outcome),
       pdf_url: nextPdfUrl,
       pdf_storage_path: nextStoragePath,
       is_published: parsed.data.isPublished,
