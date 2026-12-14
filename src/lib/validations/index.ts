@@ -345,3 +345,77 @@ export const adminLoginSchema = z.object({
 });
 
 export type AdminLoginInput = z.infer<typeof adminLoginSchema>;
+
+// ----------------------------------------------------------------------------
+// 8. MEMBER LOGIN & LIVE CONTENT EDITOR SCHEMAS
+// ----------------------------------------------------------------------------
+export const memberLoginSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .min(3, "Please enter your member username or email address.")
+    .max(254, "Member identifier is too long.")
+    .refine(
+      (val) => {
+        const lower = val.toLowerCase();
+        if (lower.includes("@")) {
+          return z.string().email().safeParse(lower).success;
+        }
+        return /^[a-z0-9._-]{3,64}$/.test(lower);
+      },
+      {
+        message:
+          "Enter a valid member username (e.g., member or superadmin) or email address.",
+      }
+    ),
+  password: z.string().min(6, "Password must be at least 6 characters."),
+});
+
+export type MemberLoginInput = z.infer<typeof memberLoginSchema>;
+
+export const siteContentOverrideSchema = z.object({
+  pagePath: z
+    .string()
+    .trim()
+    .min(1, "Page path is required.")
+    .max(200, "Page path is too long.")
+    .refine(
+      (val) => val === "__global__" || (val.startsWith("/") && !val.startsWith("//")),
+      { message: "Invalid page path." }
+    ),
+  blockKey: z
+    .string()
+    .trim()
+    .min(1, "Content key is required.")
+    .max(400, "Content key is too long."),
+  tagName: z.string().trim().min(1).max(40).default("text"),
+  originalText: z.string().max(10000, "Original text is too long."),
+  editedText: z.string().max(10000, "Edited text cannot exceed 10,000 characters."),
+});
+
+export type SiteContentOverrideInput = z.infer<typeof siteContentOverrideSchema>;
+
+export const deleteSiteContentOverrideSchema = z.object({
+  pagePath: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .refine(
+      (val) => val === "__global__" || (val.startsWith("/") && !val.startsWith("//")),
+      { message: "Invalid page path." }
+    ),
+  blockKey: z.string().trim().min(1).max(400),
+});
+
+export const resetPageContentOverridesSchema = z.object({
+  pagePath: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .refine(
+      (val) => val === "__global__" || (val.startsWith("/") && !val.startsWith("//")),
+      { message: "Invalid page path." }
+    ),
+});

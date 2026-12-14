@@ -210,6 +210,29 @@ export type DeletedRecordRow = {
   deleted_at: string;
 };
 
+export type MemberUserRow = {
+  id: string;
+  user_id: string;
+  email: string;
+  full_name: string;
+  is_active: boolean;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type SiteContentOverrideRow = {
+  id: string;
+  page_path: string;
+  block_key: string;
+  tag_name: string;
+  original_text: string;
+  edited_text: string;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type Database = {
   public: {
     Tables: {
@@ -530,6 +553,48 @@ export type Database = {
         };
         Update: {
           title?: string;
+        };
+        Relationships: [];
+      };
+      member_users: {
+        Row: MemberUserRow;
+        Insert: {
+          id?: string;
+          user_id: string;
+          email: string;
+          full_name?: string;
+          is_active?: boolean;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          email?: string;
+          full_name?: string;
+          is_active?: boolean;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      site_content_overrides: {
+        Row: SiteContentOverrideRow;
+        Insert: {
+          id?: string;
+          page_path: string;
+          block_key: string;
+          tag_name?: string;
+          original_text: string;
+          edited_text: string;
+          updated_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          tag_name?: string;
+          original_text?: string;
+          edited_text?: string;
+          updated_by?: string | null;
+          updated_at?: string;
         };
         Relationships: [];
       };
