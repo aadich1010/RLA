@@ -8,6 +8,7 @@ import type {
   PastCaseRow,
   ResolvedFirmConfig,
   RlaCaseRow,
+  SiteContentOverrideRow,
 } from "@/types";
 
 const UUID_REGEX =
@@ -129,6 +130,28 @@ export async function getPublicFirmConfig(): Promise<ResolvedFirmConfig> {
     return mergeFirmConfig(data);
   } catch {
     return mergeFirmConfig(null);
+  }
+}
+
+export async function getPublicContentOverrides(): Promise<
+  SiteContentOverrideRow[]
+> {
+  const supabase = createSupabasePublicClient();
+  if (!supabase) {
+    return [];
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from("site_content_overrides")
+      .select("*")
+      .order("updated_at", { ascending: false })
+      .limit(2000);
+
+    if (error || !data) return [];
+    return data;
+  } catch {
+    return [];
   }
 }
 

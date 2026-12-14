@@ -77,11 +77,12 @@ export async function updateSession(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   const isAdminRoute = pathname.startsWith("/admin");
   const isAdminLoginRoute = pathname === "/admin/login";
+  const isMemberRoute = pathname.startsWith("/member");
   const isApiRoute = pathname.startsWith("/api/");
 
-  // Enforce same-origin CSRF protection on all state-changing admin & API mutations
+  // Enforce same-origin CSRF protection on all state-changing admin, member & API mutations
   if (
-    (isAdminRoute || isApiRoute) &&
+    (isAdminRoute || isMemberRoute || isApiRoute) &&
     STATE_CHANGING_METHODS.has(request.method.toUpperCase()) &&
     !hasValidSameOriginHeader(request)
   ) {
@@ -111,7 +112,9 @@ export async function updateSession(request: NextRequest) {
       loginUrl.searchParams.set("error", "supabase_unconfigured");
       return withNoStoreAdminHeaders(NextResponse.redirect(loginUrl));
     }
-    return isAdminRoute ? withNoStoreAdminHeaders(supabaseResponse) : supabaseResponse;
+    return isAdminRoute || isMemberRoute
+      ? withNoStoreAdminHeaders(supabaseResponse)
+      : supabaseResponse;
   }
 
   const supabase = createServerClient<Database>(supabaseUrl!, supabaseAnonKey!, {
@@ -170,6 +173,10 @@ export async function updateSession(request: NextRequest) {
         return withNoStoreAdminHeaders(NextResponse.redirect(dashboardUrl));
       }
     }
+  }
+
+  if (isMemberRoute) {
+    withNoStoreAdminHeaders(supabaseResponse);
   }
 
   return supabaseResponse;
