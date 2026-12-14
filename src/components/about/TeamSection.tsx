@@ -68,21 +68,23 @@ function LeadershipCard({ member }: { member: TeamMember }) {
 function PortraitCounselCard({ member }: { member: TeamMember }) {
   return (
     <article className="group surface-card flex h-full flex-col overflow-hidden border-t-2 border-t-champagne/60 transition-all duration-300 hover:-translate-y-0.5 hover:border-champagne/60 hover:border-t-champagne hover:shadow-editorial-lg">
-      <div className="relative aspect-[4/5] w-full overflow-hidden border-b border-midnight/10 bg-[#F5F4F0]">
-        {member.photo && (
-          <Image
-            src={member.photo}
-            alt={`${member.name} — ${member.designation}`}
-            fill
-            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-            style={{ objectPosition: member.photoPosition || "50% 15%" }}
-            className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+      <div className="flex items-center justify-center border-b border-midnight/10 bg-ivory/70 px-5 py-5">
+        <div className="relative aspect-[4/5] w-full max-w-[230px] overflow-hidden rounded-sm border border-midnight/10 bg-white shadow-[0_6px_18px_-10px_rgba(10,17,40,0.22)]">
+          {member.photo && (
+            <Image
+              src={member.photo}
+              alt={`${member.name} — ${member.designation}`}
+              fill
+              sizes="(max-width: 640px) 70vw, 240px"
+              style={{ objectPosition: member.photoPosition || "50% 15%" }}
+              className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+            />
+          )}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-midnight/20 to-transparent"
           />
-        )}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-midnight/25 to-transparent"
-        />
+        </div>
       </div>
 
       <div className="flex flex-1 flex-col justify-between p-6">
