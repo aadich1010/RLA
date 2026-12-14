@@ -191,6 +191,7 @@ function computeElementPath(
       const siblings = parent.children;
       for (let i = 0; i < siblings.length; i += 1) {
         const sibling = siblings[i];
+        if (!sibling) continue;
         if (sibling === current) break;
         if (sibling.tagName === current.tagName) {
           sameTagIndex += 1;
@@ -208,7 +209,7 @@ function getDirectMeaningfulTextNodes(el: Element): Text[] {
   const nodes: Text[] = [];
   for (let i = 0; i < el.childNodes.length; i += 1) {
     const child = el.childNodes[i];
-    if (child.nodeType === Node.TEXT_NODE) {
+    if (child && child.nodeType === Node.TEXT_NODE) {
       const textNode = child as Text;
       const raw = textNode.nodeValue ?? "";
       if (raw.trim().length > 0) {
@@ -524,8 +525,9 @@ export function findEditableTargetFromEvent(
 
   // 3. Direct meaningful text node inside the clicked element
   const directNodes = getDirectMeaningfulTextNodes(eventTarget);
-  if (directNodes.length > 0) {
-    const target = buildEditableTargetFromTextNode(directNodes[0], pathname);
+  const firstDirectNode = directNodes[0];
+  if (firstDirectNode) {
+    const target = buildEditableTargetFromTextNode(firstDirectNode, pathname);
     if (target) return target;
   }
 
