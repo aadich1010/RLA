@@ -19,7 +19,7 @@ export function PageHeader({
   actions,
 }: PageHeaderProps) {
   return (
-    <section className="relative overflow-hidden border-b border-champagne/35 bg-midnight pb-6 pt-[86px] sm:pb-7 sm:pt-[90px]">
+    <section className="relative overflow-hidden border-b border-champagne/35 bg-midnight pb-3.5 pt-[80px] sm:pb-4">
       {/* Subtle architectural chambers backdrop with deep midnight editorial scrim */}
       <div className="pointer-events-none absolute inset-0" aria-hidden="true">
         <Image
@@ -36,7 +36,7 @@ export function PageHeader({
       <div className="container relative z-10">
         {/* Compact single-line meta bar: Breadcrumbs + Section Kicker */}
         {(breadcrumbs?.length || kicker) && (
-          <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <div className="mb-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
             {breadcrumbs && breadcrumbs.length > 0 && (
               <Breadcrumbs items={breadcrumbs} theme="dark" className="mb-0" />
             )}
@@ -53,12 +53,12 @@ export function PageHeader({
           </div>
         )}
 
-        <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-          <div className="max-w-3xl border-l-2 border-champagne pl-4">
-            <h1 className="font-serif text-2xl font-medium leading-tight tracking-tight text-ivory sm:text-[1.9rem]">
+        <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
+          <div className="max-w-4xl border-l-2 border-champagne pl-3.5">
+            <h1 className="font-serif text-xl font-medium leading-tight tracking-tight text-ivory sm:text-2xl">
               {title}
             </h1>
-            <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-ivory/75">
+            <p className="mt-1 max-w-3xl text-xs leading-snug text-ivory/75 sm:text-[13px]">
               {description}
             </p>
           </div>
@@ -67,15 +67,15 @@ export function PageHeader({
             <div className="shrink-0">{actions}</div>
           ) : (
             <div
-              className="hidden shrink-0 items-center gap-3 rounded-sm border border-champagne/25 bg-midnight/70 px-4 py-2 backdrop-blur-sm lg:flex"
+              className="hidden shrink-0 items-center gap-2.5 rounded-sm border border-champagne/25 bg-midnight/70 px-3.5 py-1.5 backdrop-blur-sm lg:flex"
               aria-hidden="true"
             >
-              <Scale className="h-4 w-4 text-champagne" />
-              <div className="border-l border-white/15 pl-3 leading-tight">
-                <p className="font-serif text-xs font-medium tracking-wider text-ivory">
+              <Scale className="h-3.5 w-3.5 text-champagne" />
+              <div className="border-l border-white/15 pl-2.5 leading-tight">
+                <p className="font-serif text-[11px] font-medium tracking-wider text-ivory">
                   Rehmat Law Associates
                 </p>
-                <p className="text-[10px] uppercase tracking-[0.18em] text-champagne/85">
+                <p className="text-[9px] uppercase tracking-[0.18em] text-champagne/85">
                   Lahore &bull; Pakistan
                 </p>
               </div>
