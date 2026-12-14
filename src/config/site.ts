@@ -7,6 +7,20 @@ import type { ResolvedFirmConfig, SiteSettingsRow } from "@/types";
  * environment variables or updated live through the protected Admin CMS
  * (/admin/settings -> public.site_settings).
  */
+function normalizeSiteUrl(raw: string | undefined): string {
+  const trimmed = raw?.trim();
+  if (!trimmed) return "http://localhost:3000";
+  const withProtocol = /^https?:\/\//i.test(trimmed)
+    ? trimmed
+    : `https://${trimmed}`;
+  try {
+    const parsed = new URL(withProtocol);
+    return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "");
+  } catch {
+    return "http://localhost:3000";
+  }
+}
+
 export const DEFAULT_FIRM_CONFIG: ResolvedFirmConfig = {
   firmName: "Rehmat Law Associates",
   tagline: "Strategic Legal Counsel. Unwavering Commitment to Justice.",

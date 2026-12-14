@@ -2,6 +2,8 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import type { Database } from "@/types/database";
 
+const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
 function isPlaceholderValue(val: string | undefined): boolean {
   if (!val) return true;
   const trimmed = val.trim();
@@ -12,7 +14,88 @@ function isPlaceholderValue(val: string | undefined): boolean {
   );
 }
 
+/**
+ * Validates that state-changing browser requests (`POST`, `PUT`, `PATCH`, `DELETE`)
+ * carry a same-origin `Origin` (or `Referer`) header matching the target host,
+ * defending `/api/*` and `/admin/*` against Cross-Site Request Forgery (CSRF).
+ */
+function hasValidSameOriginHeader(request: NextRequest): boolean {
+  const expectedHost = (
+    request.headers.get("x-forwarded-host") ??
+    request.headers.get("host") ??
+    request.nextUrl.host
+  )
+    .split(",")[0]
+    ?.trim()
+    .toLowerCase();
+
+  if (!expectedHost) {
+    return true;
+  }
+
+  const origin = request.headers.get("origin");
+  if (origin) {
+    try {
+      return new URL(origin).host.toLowerCase() === expectedHost;
+    } catch {
+      return false;
+    }
+  }
+
+  const referer = request.headers.get("referer");
+  if (referer) {
+    try {
+      return new URL(referer).host.toLowerCase() === expectedHost;
+    } catch {
+      return false;
+    }
+  }
+
+  // Allow non-browser same-site server calls that omit both Origin & Referer
+  // unless Sec-Fetch-Site explicitly marks a cross-site browser request.
+  const fetchSite = request.headers.get("sec-fetch-site")?.toLowerCase();
+  if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") {
+    return false;
+  }
+
+  return true;
+}
+
+function withNoStoreAdminHeaders(response: NextResponse): NextResponse {
+  response.headers.set(
+    "Cache-Control",
+    "no-store, no-cache, must-revalidate, proxy-revalidate"
+  );
+  response.headers.set("Pragma", "no-cache");
+  response.headers.set("Expires", "0");
+  response.headers.set("X-Robots-Tag", "noindex, nofollow");
+  return response;
+}
+
 export async function updateSession(request: NextRequest) {
+  const pathname = request.nextUrl.pathname;
+  const isAdminRoute = pathname.startsWith("/admin");
+  const isAdminLoginRoute = pathname === "/admin/login";
+  const isApiRoute = pathname.startsWith("/api/");
+
+  // Enforce same-origin CSRF protection on all state-changing admin & API mutations
+  if (
+    (isAdminRoute || isApiRoute) &&
+    STATE_CHANGING_METHODS.has(request.method.toUpperCase()) &&
+    !hasValidSameOriginHeader(request)
+  ) {
+    return NextResponse.json(
+      { success: false, error: "Forbidden cross-origin request." },
+      {
+        status: 403,
+        headers: {
+          "Cache-Control": "no-store",
+          "X-Robots-Tag": "noindex, nofollow",
+        },
+      }
+    );
+  }
+
   let supabaseResponse = NextResponse.next({
     request,
   });
@@ -20,18 +103,14 @@ export async function updateSession(request: NextRequest) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-  const pathname = request.nextUrl.pathname;
-  const isAdminRoute = pathname.startsWith("/admin");
-  const isAdminLoginRoute = pathname === "/admin/login";
-
   if (isPlaceholderValue(supabaseUrl) || isPlaceholderValue(supabaseAnonKey)) {
     if (isAdminRoute && !isAdminLoginRoute) {
       const loginUrl = request.nextUrl.clone();
       loginUrl.pathname = "/admin/login";
       loginUrl.searchParams.set("error", "supabase_unconfigured");
-      return NextResponse.redirect(loginUrl);
+      return withNoStoreAdminHeaders(NextResponse.redirect(loginUrl));
     }
-    return supabaseResponse;
+    return isAdminRoute ? withNoStoreAdminHeaders(supabaseResponse) : supabaseResponse;
   }
 
   const supabase = createServerClient<Database>(supabaseUrl!, supabaseAnonKey!, {
@@ -59,17 +138,13 @@ export async function updateSession(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   if (isAdminRoute) {
-    supabaseResponse.headers.set(
-      "Cache-Control",
-      "no-store, no-cache, must-revalidate, proxy-revalidate"
-    );
-    supabaseResponse.headers.set("X-Robots-Tag", "noindex, nofollow");
+    withNoStoreAdminHeaders(supabaseResponse);
 
     if (!user && !isAdminLoginRoute) {
       const loginUrl = request.nextUrl.clone();
       loginUrl.pathname = "/admin/login";
       loginUrl.searchParams.set("redirectTo", pathname);
-      return NextResponse.redirect(loginUrl);
+      return withNoStoreAdminHeaders(NextResponse.redirect(loginUrl));
     }
 
     if (user) {
@@ -84,14 +159,14 @@ export async function updateSession(request: NextRequest) {
         const loginUrl = request.nextUrl.clone();
         loginUrl.pathname = "/admin/login";
         loginUrl.searchParams.set("error", "unauthorized");
-        return NextResponse.redirect(loginUrl);
+        return withNoStoreAdminHeaders(NextResponse.redirect(loginUrl));
       }
 
       if (adminRecord && isAdminLoginRoute) {
         const dashboardUrl = request.nextUrl.clone();
         dashboardUrl.pathname = "/admin";
         dashboardUrl.search = "";
-        return NextResponse.redirect(dashboardUrl);
+        return withNoStoreAdminHeaders(NextResponse.redirect(dashboardUrl));
       }
     }
   }

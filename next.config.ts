@@ -9,6 +9,9 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https://i.ytimg.com https://img.youtube.com https://*.supabase.co",
   "font-src 'self' data:",
+  "media-src 'self'",
+  "manifest-src 'self'",
+  "worker-src 'self' blob:",
   "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
   "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://www.google.com https://maps.google.com https://*.supabase.co",
   "object-src 'none'",
@@ -38,6 +41,14 @@ const securityHeaders = [
   {
     key: "X-Permitted-Cross-Domain-Policies",
     value: "none",
+  },
+  {
+    key: "Cross-Origin-Opener-Policy",
+    value: "same-origin-allow-popups",
+  },
+  {
+    key: "Origin-Agent-Cluster",
+    value: "?1",
   },
   {
     key: "Referrer-Policy",
@@ -83,6 +94,15 @@ const nextConfig: NextConfig = {
         headers: securityHeaders,
       },
       {
+        source: "/images/:path*",
+        headers: [
+          {
+            key: "Cross-Origin-Resource-Policy",
+            value: "cross-origin",
+          },
+        ],
+      },
+      {
         source: "/admin/:path*",
         headers: [
           {
@@ -94,8 +114,16 @@ const nextConfig: NextConfig = {
             value: "no-cache",
           },
           {
+            key: "Expires",
+            value: "0",
+          },
+          {
             key: "X-Robots-Tag",
             value: "noindex, nofollow",
+          },
+          {
+            key: "Cross-Origin-Resource-Policy",
+            value: "same-origin",
           },
         ],
       },
@@ -107,8 +135,20 @@ const nextConfig: NextConfig = {
             value: "no-store, no-cache, must-revalidate",
           },
           {
+            key: "Pragma",
+            value: "no-cache",
+          },
+          {
+            key: "Expires",
+            value: "0",
+          },
+          {
             key: "X-Robots-Tag",
             value: "noindex, nofollow",
+          },
+          {
+            key: "Cross-Origin-Resource-Policy",
+            value: "same-origin",
           },
         ],
       },

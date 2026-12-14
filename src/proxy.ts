@@ -8,9 +8,10 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     /*
-     * Match all routes except static assets, metadata endpoints, and public image
-     * formats so Supabase auth cookies refresh reliably without extra overhead.
+     * Match all routes except static assets, metadata endpoints, healthcheck, and
+     * public image formats so Supabase auth cookies refresh and CSRF rules run
+     * reliably without unnecessary overhead.
      */
-    "/((?!_next/static|_next/image|favicon.ico|icon|apple-icon|robots.txt|sitemap.xml|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    "/((?!_next/static|_next/image|api/health|favicon.ico|icon|apple-icon|opengraph-image|twitter-image|manifest.webmanifest|robots.txt|sitemap.xml|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };

@@ -54,7 +54,7 @@ export function buildPageMetadata(options: {
       type: "website",
       images: [
         {
-          url: `${siteUrl}/images/hero-chambers.jpg`,
+          url: `${siteUrl}/opengraph-image`,
           width: 1200,
           height: 630,
           alt: `${cfg.firmName} — Legal Chambers in Lahore, Pakistan`,
@@ -65,7 +65,7 @@ export function buildPageMetadata(options: {
       card: "summary_large_image",
       title: `${options.title} | ${cfg.firmName}`,
       description: options.description,
-      images: [`${siteUrl}/images/hero-chambers.jpg`],
+      images: [`${siteUrl}/opengraph-image`],
     },
   };
 }
