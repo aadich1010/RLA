@@ -121,13 +121,13 @@ export function MemberLoginForm({
 
         <div>
           <label htmlFor="member-email" className="form-label mb-1 text-[11px]">
-            Member Username or Email
+            Admin Username or Email
           </label>
           <input
             id="member-email"
             type="text"
             autoComplete="username"
-            placeholder="member or superadmin@rehmatlaw.pk"
+            placeholder="superadmin or admin@rehmatlaw.pk"
             className="form-input py-2"
             aria-invalid={Boolean(errors.email)}
             {...register("email")}
@@ -167,7 +167,7 @@ export function MemberLoginForm({
         >
           <Pencil className="h-3.5 w-3.5 text-champagne" />
           {isSubmitting
-            ? "Verifying Member Access..."
+            ? "Verifying Admin Access..."
             : "Sign In & Edit Live Website"}
           <ArrowRight className="h-4 w-4" />
         </button>

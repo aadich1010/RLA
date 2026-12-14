@@ -325,31 +325,41 @@ export function Navbar({ firmName }: NavbarProps) {
                 data-rla-editor-ui="true"
                 onClick={() => setIsEditMode(!isEditMode)}
                 className={cn(
-                  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-sm border px-2.5 py-1.5 text-[9.5px] font-semibold uppercase tracking-[0.06em] transition-all duration-200 hover:!shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne xl:px-3 xl:text-[10.5px] xl:tracking-[0.08em] 2xl:px-3.5 2xl:text-[11px] 2xl:tracking-[0.1em]",
-                  isEditMode
-                    ? "border-champagne bg-champagne text-midnight hover:bg-imperial"
-                    : "border-champagne/70 bg-champagne/10 text-champagne hover:bg-champagne hover:text-midnight"
+                  "group relative inline-flex items-center gap-1 whitespace-nowrap py-1 text-[9.5px] font-medium uppercase tracking-[0.04em] transition-colors hover:text-champagne hover:!shadow-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-champagne xl:gap-1.5 xl:text-[10.5px] xl:tracking-[0.08em] 2xl:text-[11.5px] 2xl:tracking-[0.1em]",
+                  isEditMode ? "text-champagne" : "text-ivory/85"
                 )}
               >
+                <Pencil
+                  className="h-3 w-3 shrink-0 text-champagne/90"
+                  aria-hidden="true"
+                />
+                {isEditMode ? "Edit Mode ON" : "Enable Edit Mode"}
                 <span
                   aria-hidden="true"
                   className={cn(
-                    "h-1.5 w-1.5 rounded-full",
-                    isEditMode ? "bg-emerald-700" : "bg-champagne"
+                    "absolute inset-x-0 -bottom-1 h-[1.5px] origin-left bg-champagne transition-transform duration-200",
+                    isEditMode
+                      ? "scale-x-100"
+                      : "scale-x-0 group-hover:scale-x-100"
                   )}
                 />
-                <Pencil className="h-3 w-3 shrink-0" aria-hidden="true" />
-                {isEditMode ? "Edit Mode ON" : "Enable Edit Mode"}
               </button>
             ) : (
               <Link
                 href={`/member/login?next=${encodeURIComponent(pathname || "/")}`}
                 data-rla-editor-ui="true"
                 onClick={() => setOpenDropdown(null)}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-sm border border-champagne/70 bg-champagne/10 px-2.5 py-1.5 text-[9.5px] font-semibold uppercase tracking-[0.06em] text-champagne transition-all duration-200 hover:border-champagne hover:bg-champagne hover:text-midnight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne xl:px-3 xl:text-[10.5px] xl:tracking-[0.08em] 2xl:px-3.5 2xl:text-[11px] 2xl:tracking-[0.1em]"
+                className="group relative inline-flex items-center gap-1 whitespace-nowrap py-1 text-[9.5px] font-medium uppercase tracking-[0.04em] text-ivory/85 transition-colors hover:text-champagne xl:gap-1.5 xl:text-[10.5px] xl:tracking-[0.08em] 2xl:text-[11.5px] 2xl:tracking-[0.1em]"
               >
-                <UserPen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                Member Login
+                <UserPen
+                  className="h-3 w-3 shrink-0 text-champagne/90"
+                  aria-hidden="true"
+                />
+                Admin Login
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-x-0 -bottom-1 h-[1.5px] origin-left scale-x-0 bg-champagne transition-transform duration-200 group-hover:scale-x-100"
+                />
               </Link>
             )}
           </nav>

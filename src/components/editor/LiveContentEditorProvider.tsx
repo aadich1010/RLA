@@ -543,7 +543,7 @@ export function LiveContentEditorProvider({
       setIsEditMode(false);
       setDrawerOpen(false);
       setHoverBox(null);
-      toast.success("Signed out of Member Live Editor.");
+      toast.success("Signed out of Live Website Editor.");
       router.refresh();
     } finally {
       setIsLoggingOut(false);

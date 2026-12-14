@@ -212,7 +212,7 @@ export function MobileNavigation({
                 </span>
               </Link>
             </li>
-            <li className="pt-3.5" data-rla-editor-ui="true">
+            <li data-rla-editor-ui="true">
               {isAuthenticatedEditor ? (
                 <button
                   type="button"
@@ -221,23 +221,28 @@ export function MobileNavigation({
                     handleClose();
                   }}
                   className={cn(
-                    "flex w-full items-center justify-center gap-2 rounded-sm border px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] transition-colors hover:!shadow-none",
-                    isEditMode
-                      ? "border-champagne bg-champagne text-midnight"
-                      : "border-champagne/70 bg-champagne/10 text-champagne hover:bg-champagne hover:text-midnight"
+                    "flex w-full items-center justify-between border-b border-white/5 py-3.5 text-sm font-medium tracking-wide transition-colors hover:text-champagne hover:!shadow-none",
+                    isEditMode ? "text-champagne" : "text-ivory/85"
                   )}
                 >
-                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                  {isEditMode ? "Live Edit Mode ON" : "Enable Live Edit Mode"}
+                  <span className="inline-flex items-center gap-2">
+                    <Pencil className="h-3.5 w-3.5 text-champagne" aria-hidden="true" />
+                    {isEditMode ? "Edit Mode ON" : "Enable Edit Mode"}
+                  </span>
+                  {isEditMode && (
+                    <span className="h-1.5 w-1.5 rounded-full bg-champagne" />
+                  )}
                 </button>
               ) : (
                 <Link
                   href={`/member/login?next=${encodeURIComponent(pathname || "/")}`}
                   onClick={handleClose}
-                  className="flex w-full items-center justify-center gap-2 rounded-sm border border-champagne/70 bg-champagne/10 px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-champagne transition-colors hover:border-champagne hover:bg-champagne hover:text-midnight"
+                  className="flex items-center justify-between border-b border-white/5 py-3.5 text-sm font-medium tracking-wide text-ivory/85 transition-colors hover:text-champagne"
                 >
-                  <UserPen className="h-4 w-4" aria-hidden="true" />
-                  Member Login
+                  <span className="inline-flex items-center gap-2">
+                    <UserPen className="h-3.5 w-3.5 text-champagne" aria-hidden="true" />
+                    Admin Login
+                  </span>
                 </Link>
               )}
             </li>

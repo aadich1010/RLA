@@ -7,7 +7,7 @@ import { getAuthenticatedSiteEditor } from "@/lib/auth/member";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Member Login | Live Website Editor",
+  title: "Admin Login | Live Website Editor",
   robots: { index: false, follow: false },
 };
 
@@ -44,7 +44,7 @@ export default async function MemberLoginPage({
             Live Content Editor
           </p>
           <h1 className="font-serif text-2xl font-medium leading-tight text-ivory sm:text-[1.75rem]">
-            Member Login
+            Admin Login
           </h1>
           <p className="mt-1 text-xs leading-relaxed text-ivory/70">
             Sign in to open the full website with live inline editing enabled
