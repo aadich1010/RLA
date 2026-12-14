@@ -84,8 +84,8 @@ export const TEAM_MEMBERS: TeamMember[] = [
     bio: "Advises businesses and individual clients on civil disputes, property documentation, and tax and regulatory representation across Lahore forums.",
   },
   {
-    id: "zahid-iqbal-qureshi-hashmi",
-    name: "M. Zahid Iqbal Qureshi Hashmi",
+    id: "zahid-iqbal-qureshi",
+    name: "M. Zahid Iqbal Qureshi",
     designation: "Advocate",
     tier: "counsel",
     initials: "ZQ",
