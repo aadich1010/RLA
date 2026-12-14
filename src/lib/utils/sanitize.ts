@@ -91,7 +91,8 @@ export async function validatePdfUpload(
 }
 
 /**
- * Builds a clean, collision-resistant storage path inside the case-documents bucket.
+ * Builds a clean, collision-resistant storage path inside the case-documents bucket
+ * using cryptographically secure randomness.
  */
 export function buildSafePdfStoragePath(originalName: string): string {
   const stem = originalName
@@ -101,9 +102,14 @@ export function buildSafePdfStoragePath(originalName: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 60);
 
-  const uniqueSuffix =
-    typeof globalThis.crypto?.randomUUID === "function"
-      ? globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)
-      : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  let uniqueSuffix: string;
+  if (typeof globalThis.crypto?.randomUUID === "function") {
+    uniqueSuffix = globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+  } else {
+    const bytes = new Uint8Array(6);
+    globalThis.crypto.getRandomValues(bytes);
+    uniqueSuffix = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
   return `judgments/${stem || "case-document"}-${Date.now()}-${uniqueSuffix}.pdf`;
 }

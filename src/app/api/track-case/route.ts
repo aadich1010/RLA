@@ -3,6 +3,7 @@ import { createSupabasePublicClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { trackCaseLookupSchema } from "@/lib/validations";
 import { checkRateLimit, extractClientIp } from "@/lib/utils/rate-limit";
+import { readBoundedJsonBody } from "@/lib/utils/http";
 import { parseCaseNumberAndYear } from "@/lib/utils/format";
 import { getCourtByCode } from "@/config/courts";
 import { fetchLiveCourtCase, getCourtAdapter } from "@/lib/court-providers";
@@ -29,14 +30,6 @@ function computeCacheValidUntil(timestamp: string | null | undefined): string | 
 
 export async function POST(request: NextRequest) {
   try {
-    const contentLength = Number(request.headers.get("content-length") ?? "0");
-    if (Number.isFinite(contentLength) && contentLength > 8_192) {
-      return NextResponse.json(
-        { error: "Request payload exceeds maximum allowed size." },
-        { status: 413 }
-      );
-    }
-
     // Rate limiting: 25 lookups per 5 minutes per IP
     const clientIp = extractClientIp(request.headers);
     const rate = checkRateLimit(`track-case:${clientIp}`, 25, 5 * 60 * 1000);
@@ -48,14 +41,22 @@ export async function POST(request: NextRequest) {
         },
         {
           status: 429,
-          headers: { "Retry-After": String(rate.retryAfterSeconds) },
+          headers: {
+            "Retry-After": String(rate.retryAfterSeconds),
+            "X-RateLimit-Remaining": "0",
+            "Cache-Control": "no-store",
+          },
         }
       );
     }
 
-    // STEP 1 — Input Validation with Zod
-    const body: unknown = await request.json().catch(() => null);
-    const parsed = trackCaseLookupSchema.safeParse(body);
+    // STEP 1 — Bounded JSON parsing + Input Validation with Zod
+    const bodyResult = await readBoundedJsonBody(request, 8_192);
+    if (!bodyResult.ok) {
+      return bodyResult.response;
+    }
+
+    const parsed = trackCaseLookupSchema.safeParse(bodyResult.data);
 
     if (!parsed.success) {
       return NextResponse.json(

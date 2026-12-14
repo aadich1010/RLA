@@ -2,19 +2,14 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createSupabasePublicClient } from "@/lib/supabase/server";
 import { inquiryFormSchema } from "@/lib/validations";
 import { checkRateLimit, extractClientIp } from "@/lib/utils/rate-limit";
+import { readBoundedJsonBody } from "@/lib/utils/http";
 import { sanitizePlainText } from "@/lib/utils/sanitize";
 import { sendConsultationNotification } from "@/lib/email/consultation-notification";
 
+const MAX_INQUIRY_BODY_BYTES = 32_768;
+
 export async function POST(request: NextRequest) {
   try {
-    const contentLength = Number(request.headers.get("content-length") ?? "0");
-    if (Number.isFinite(contentLength) && contentLength > 32_768) {
-      return NextResponse.json(
-        { success: false, error: "Request payload exceeds maximum allowed size." },
-        { status: 413 }
-      );
-    }
-
     const clientIp = extractClientIp(request.headers);
     const rate = checkRateLimit(`inquiry:${clientIp}`, 5, 15 * 60 * 1000);
 
@@ -28,20 +23,21 @@ export async function POST(request: NextRequest) {
         },
         {
           status: 429,
-          headers: { "Retry-After": String(rate.retryAfterSeconds) },
+          headers: {
+            "Retry-After": String(rate.retryAfterSeconds),
+            "X-RateLimit-Remaining": "0",
+            "Cache-Control": "no-store",
+          },
         }
       );
     }
 
-    const body: unknown = await request.json().catch(() => null);
-    if (!body || typeof body !== "object") {
-      return NextResponse.json(
-        { success: false, error: "Invalid request payload." },
-        { status: 400 }
-      );
+    const bodyResult = await readBoundedJsonBody(request, MAX_INQUIRY_BODY_BYTES);
+    if (!bodyResult.ok) {
+      return bodyResult.response;
     }
 
-    const parsed = inquiryFormSchema.safeParse(body);
+    const parsed = inquiryFormSchema.safeParse(bodyResult.data);
     if (!parsed.success) {
       return NextResponse.json(
         {
@@ -120,7 +116,13 @@ export async function POST(request: NextRequest) {
         message:
           "Thank you. Your confidential consultation inquiry has been received by Rehmat Law Associates.",
       },
-      { status: 201 }
+      {
+        status: 201,
+        headers: {
+          "Cache-Control": "no-store",
+          "X-RateLimit-Remaining": String(rate.remaining),
+        },
+      }
     );
   } catch {
     return NextResponse.json(

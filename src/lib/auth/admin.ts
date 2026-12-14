@@ -72,6 +72,17 @@ export async function requireAdminApi(): Promise<AuthenticatedAdmin> {
 }
 
 /**
+ * Elevated RBAC guard for super-administrator-only Server Actions or Route Handlers.
+ */
+export async function requireSuperAdminApi(): Promise<AuthenticatedAdmin> {
+  const session = await requireAdminApi();
+  if (session.admin.role !== "super_admin") {
+    throw new Error("FORBIDDEN_SUPER_ADMIN");
+  }
+  return session;
+}
+
+/**
  * Ensures post-login redirect targets are always relative internal admin paths,
  * preventing open-redirect vulnerabilities.
  */
