@@ -102,62 +102,44 @@ export function MobileNavigation({
         <nav className="flex-1 overflow-y-auto px-6 py-6" aria-label="Mobile links">
           <ul className="space-y-1">
             {PUBLIC_HEADER_NAV_ITEMS.map((item) => {
-              if (item.children && item.children.length > 0) {
-                const isExactActive = isHrefActive(item.href);
+              if ("children" in item) {
                 const hasActiveChild = item.children.some((child) =>
                   isHrefActive(child.href)
                 );
                 const isExpanded =
-                  expandedDropdowns[item.href] ?? hasActiveChild;
+                  expandedDropdowns[item.label] ?? hasActiveChild;
                 const submenuId = `mobile-submenu-${item.label
                   .toLowerCase()
                   .replace(/\s+/g, "-")}`;
 
                 return (
-                  <li key={item.href} className="border-b border-white/5">
-                    <div className="flex items-center justify-between">
-                      <Link
-                        href={item.href}
-                        onClick={(event) => handleLinkClick(event, item.href)}
+                  <li key={item.label} className="border-b border-white/5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedDropdowns((prev) => ({
+                          ...prev,
+                          [item.label]: !isExpanded,
+                        }))
+                      }
+                      aria-expanded={isExpanded}
+                      aria-controls={submenuId}
+                      className={cn(
+                        "flex w-full items-center justify-between py-3.5 text-sm font-medium tracking-wide transition-colors hover:text-champagne hover:!shadow-none",
+                        hasActiveChild || isExpanded
+                          ? "text-champagne"
+                          : "text-ivory/85"
+                      )}
+                    >
+                      <span>{item.label}</span>
+                      <ChevronDown
                         className={cn(
-                          "flex flex-1 items-center gap-2 py-3.5 text-sm font-medium tracking-wide transition-colors",
-                          isExactActive || hasActiveChild
-                            ? "text-champagne"
-                            : "text-ivory/85 hover:text-champagne"
+                          "h-4 w-4 transition-transform duration-200",
+                          isExpanded && "rotate-180"
                         )}
-                      >
-                        <span>{item.label}</span>
-                        {isExactActive && (
-                          <span className="h-1.5 w-1.5 rounded-full bg-champagne" />
-                        )}
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setExpandedDropdowns((prev) => ({
-                            ...prev,
-                            [item.href]: !isExpanded,
-                          }))
-                        }
-                        aria-expanded={isExpanded}
-                        aria-controls={submenuId}
-                        aria-label={`Toggle ${item.label} submenu`}
-                        className={cn(
-                          "ml-2 inline-flex h-9 w-9 items-center justify-center rounded-sm transition-colors hover:bg-white/5 hover:text-champagne hover:!shadow-none",
-                          isExpanded || hasActiveChild
-                            ? "text-champagne"
-                            : "text-ivory/75"
-                        )}
-                      >
-                        <ChevronDown
-                          className={cn(
-                            "h-4 w-4 transition-transform duration-200",
-                            isExpanded && "rotate-180"
-                          )}
-                          aria-hidden="true"
-                        />
-                      </button>
-                    </div>
+                        aria-hidden="true"
+                      />
+                    </button>
 
                     {isExpanded && (
                       <ul
