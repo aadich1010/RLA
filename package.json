@@ -10,6 +10,7 @@
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",
     "create-superadmin": "node scripts/create-superadmin.mjs",
+    "create-member": "node scripts/create-member.mjs",
     "court-sync": "node scripts/court-sync-worker.mjs"
   },
   "dependencies": {
