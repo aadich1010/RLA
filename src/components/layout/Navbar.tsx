@@ -1,10 +1,16 @@
 "use client";
 
-import { useEffect, useState, type MouseEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type MouseEvent,
+} from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu, Scale, Lock } from "lucide-react";
-import { PUBLIC_NAV_ITEMS } from "@/config/site";
+import { ChevronDown, Menu, Scale, Lock } from "lucide-react";
+import { PUBLIC_HEADER_NAV_ITEMS } from "@/config/site";
 import { cn } from "@/lib/utils/cn";
 import { MobileNavigation } from "./MobileNavigation";
 
@@ -17,6 +23,11 @@ export function Navbar({ firmName }: NavbarProps) {
   const [scrolled, setScrolled] = useState(false);
   const [activeHash, setActiveHash] = useState("");
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [openDropdown, setOpenDropdown] = useState<{
+    href: string;
+    pathname: string;
+  } | null>(null);
+  const navRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     const syncScrollState = () => {
@@ -43,10 +54,49 @@ export function Navbar({ firmName }: NavbarProps) {
     };
   }, [pathname]);
 
+  useEffect(() => {
+    if (!openDropdown) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpenDropdown(null);
+      }
+    };
+
+    const handlePointerDown = (event: PointerEvent) => {
+      if (
+        navRef.current &&
+        event.target instanceof Node &&
+        !navRef.current.contains(event.target)
+      ) {
+        setOpenDropdown(null);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("pointerdown", handlePointerDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("pointerdown", handlePointerDown);
+    };
+  }, [openDropdown]);
+
+  const isHrefActive = (href: string): boolean => {
+    if (href.startsWith("/#")) {
+      return pathname === "/" && activeHash === href.slice(1);
+    }
+    if (href === "/") {
+      return pathname === "/" && activeHash !== "#videos-section";
+    }
+    return pathname === href || pathname.startsWith(`${href}/`);
+  };
+
   const handleNavClick = (
     event: MouseEvent<HTMLAnchorElement>,
     href: string
   ) => {
+    setOpenDropdown(null);
+
     if (href.startsWith("/#") && pathname === "/") {
       const targetId = href.slice(2);
       const targetElement = document.getElementById(targetId);
@@ -61,6 +111,14 @@ export function Navbar({ firmName }: NavbarProps) {
     }
   };
 
+  const handleDropdownBlur = (event: FocusEvent<HTMLDivElement>) => {
+    if (
+      !event.currentTarget.contains(event.relatedTarget as Node | null)
+    ) {
+      setOpenDropdown(null);
+    }
+  };
+
   return (
     <>
       <header
@@ -71,7 +129,7 @@ export function Navbar({ firmName }: NavbarProps) {
             : "border-champagne/25 bg-midnight/95 backdrop-blur-sm"
         )}
       >
-        <div className="mx-auto flex w-full max-w-[1500px] items-center justify-between gap-2 px-5 sm:px-6 lg:px-3 xl:gap-2.5 xl:px-5 2xl:gap-3 2xl:px-6">
+        <div className="mx-auto flex w-full max-w-[1500px] items-center justify-between gap-2 px-5 sm:px-6 lg:px-4 xl:gap-3 xl:px-5 2xl:gap-4 2xl:px-6">
           {/* Brand Crest */}
           <Link
             href="/"
@@ -92,17 +150,139 @@ export function Navbar({ firmName }: NavbarProps) {
 
           {/* Desktop Navigation — Single Crisp Row */}
           <nav
+            ref={navRef}
             aria-label="Primary Navigation"
-            className="hidden items-center gap-1.5 lg:flex xl:gap-2.5 2xl:gap-3"
+            className="hidden items-center gap-5 lg:flex xl:gap-7 2xl:gap-8"
           >
-            {PUBLIC_NAV_ITEMS.map((item) => {
-              const isHashLink = item.href.startsWith("/#");
-              const isActive = isHashLink
-                ? pathname === "/" && activeHash === item.href.slice(1)
-                : item.href === "/"
-                  ? pathname === "/" && activeHash !== "#videos-section"
-                  : pathname === item.href ||
-                    pathname.startsWith(`${item.href}/`);
+            {PUBLIC_HEADER_NAV_ITEMS.map((item) => {
+              if (item.children && item.children.length > 0) {
+                const isExactActive = isHrefActive(item.href);
+                const hasActiveChild = item.children.some((child) =>
+                  isHrefActive(child.href)
+                );
+                const isSectionActive = isExactActive || hasActiveChild;
+                const isDropdownOpen =
+                  openDropdown?.href === item.href &&
+                  openDropdown.pathname === pathname;
+                const dropdownId = `nav-dropdown-${item.label
+                  .toLowerCase()
+                  .replace(/\s+/g, "-")}`;
+
+                return (
+                  <div
+                    key={item.href}
+                    className="relative flex items-center"
+                    onMouseEnter={() =>
+                      setOpenDropdown({ href: item.href, pathname })
+                    }
+                    onMouseLeave={() => setOpenDropdown(null)}
+                    onBlur={handleDropdownBlur}
+                  >
+                    <div className="group/dropdown relative inline-flex items-center">
+                      <Link
+                        href={item.href}
+                        onClick={(event) => handleNavClick(event, item.href)}
+                        aria-current={isExactActive ? "page" : undefined}
+                        className={cn(
+                          "whitespace-nowrap py-1 text-[10.5px] font-medium uppercase tracking-[0.08em] transition-colors xl:text-[11.5px] xl:tracking-[0.1em] 2xl:text-xs 2xl:tracking-[0.12em]",
+                          isSectionActive || isDropdownOpen
+                            ? "text-champagne"
+                            : "text-ivory/85 hover:text-champagne"
+                        )}
+                      >
+                        {item.label}
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setOpenDropdown((prev) =>
+                            prev?.href === item.href &&
+                            prev.pathname === pathname
+                              ? null
+                              : { href: item.href, pathname }
+                          )
+                        }
+                        aria-expanded={isDropdownOpen}
+                        aria-haspopup="true"
+                        aria-controls={dropdownId}
+                        aria-label={`Toggle ${item.label} menu`}
+                        className={cn(
+                          "inline-flex items-center justify-center py-1 pl-1 pr-0.5 transition-colors hover:!shadow-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-champagne",
+                          isSectionActive || isDropdownOpen
+                            ? "text-champagne"
+                            : "text-ivory/75 hover:text-champagne"
+                        )}
+                      >
+                        <ChevronDown
+                          className={cn(
+                            "h-3.5 w-3.5 transition-transform duration-200",
+                            isDropdownOpen && "rotate-180"
+                          )}
+                          aria-hidden="true"
+                        />
+                      </button>
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "pointer-events-none absolute inset-x-0 -bottom-1 h-[1.5px] origin-left bg-champagne transition-transform duration-200",
+                          isSectionActive || isDropdownOpen
+                            ? "scale-x-100"
+                            : "scale-x-0 group-hover/dropdown:scale-x-100"
+                        )}
+                      />
+                    </div>
+
+                    {/* Dropdown Panel with seamless hover bridge */}
+                    <div
+                      id={dropdownId}
+                      className={cn(
+                        "absolute left-0 top-full z-50 pt-3 transition-all duration-200",
+                        isDropdownOpen
+                          ? "pointer-events-auto visible translate-y-0 opacity-100"
+                          : "pointer-events-none invisible -translate-y-1.5 opacity-0"
+                      )}
+                    >
+                      <ul className="w-56 overflow-hidden rounded-sm border border-champagne/30 border-t-2 border-t-champagne bg-midnight/95 py-1.5 shadow-[0_18px_40px_-12px_rgba(4,9,24,0.85),0_0_0_1px_rgba(197,160,89,0.12)] backdrop-blur-md">
+                        {item.children.map((child) => {
+                          const isChildActive = isHrefActive(child.href);
+                          return (
+                            <li
+                              key={child.href}
+                              className="border-b border-white/[0.06] last:border-b-0"
+                            >
+                              <Link
+                                href={child.href}
+                                onClick={(event) =>
+                                  handleNavClick(event, child.href)
+                                }
+                                aria-current={
+                                  isChildActive ? "page" : undefined
+                                }
+                                className={cn(
+                                  "flex items-center justify-between px-4 py-2.5 text-[11px] font-medium uppercase tracking-[0.1em] transition-colors",
+                                  isChildActive
+                                    ? "bg-champagne/15 text-champagne"
+                                    : "text-ivory/85 hover:bg-champagne/10 hover:text-champagne"
+                                )}
+                              >
+                                <span>{child.label}</span>
+                                {isChildActive && (
+                                  <span
+                                    aria-hidden="true"
+                                    className="h-1.5 w-1.5 rounded-full bg-champagne"
+                                  />
+                                )}
+                              </Link>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  </div>
+                );
+              }
+
+              const isActive = isHrefActive(item.href);
 
               return (
                 <Link
@@ -111,7 +291,7 @@ export function Navbar({ firmName }: NavbarProps) {
                   onClick={(event) => handleNavClick(event, item.href)}
                   aria-current={isActive ? "page" : undefined}
                   className={cn(
-                    "group relative whitespace-nowrap py-1 text-[8.5px] font-medium uppercase tracking-[0.01em] transition-colors xl:text-[10px] xl:tracking-[0.04em] 2xl:text-[10.5px] 2xl:tracking-[0.06em]",
+                    "group relative whitespace-nowrap py-1 text-[10.5px] font-medium uppercase tracking-[0.08em] transition-colors xl:text-[11.5px] xl:tracking-[0.1em] 2xl:text-xs 2xl:tracking-[0.12em]",
                     isActive
                       ? "text-champagne"
                       : "text-ivory/85 hover:text-champagne"
@@ -122,7 +302,9 @@ export function Navbar({ firmName }: NavbarProps) {
                     aria-hidden="true"
                     className={cn(
                       "absolute inset-x-0 -bottom-1 h-[1.5px] origin-left bg-champagne transition-transform duration-200",
-                      isActive ? "scale-x-100" : "scale-x-0 group-hover:scale-x-100"
+                      isActive
+                        ? "scale-x-100"
+                        : "scale-x-0 group-hover:scale-x-100"
                     )}
                   />
                 </Link>
@@ -131,9 +313,13 @@ export function Navbar({ firmName }: NavbarProps) {
 
             <Link
               href="/admin/login"
-              className="group relative inline-flex items-center gap-1 whitespace-nowrap py-1 text-[8.5px] font-medium uppercase tracking-[0.01em] text-ivory/85 transition-colors hover:text-champagne xl:gap-1.5 xl:text-[10px] xl:tracking-[0.04em] 2xl:text-[10.5px] 2xl:tracking-[0.06em]"
+              onClick={() => setOpenDropdown(null)}
+              className="group relative inline-flex items-center gap-1.5 whitespace-nowrap py-1 text-[10.5px] font-medium uppercase tracking-[0.08em] text-ivory/85 transition-colors hover:text-champagne xl:text-[11.5px] xl:tracking-[0.1em] 2xl:text-xs 2xl:tracking-[0.12em]"
             >
-              <Lock className="h-3 w-3 shrink-0 text-champagne/90" aria-hidden="true" />
+              <Lock
+                className="h-3 w-3 shrink-0 text-champagne/90"
+                aria-hidden="true"
+              />
               Counsel Portal
               <span
                 aria-hidden="true"
@@ -143,9 +329,7 @@ export function Navbar({ firmName }: NavbarProps) {
           </nav>
 
           {/* Beta & Testing Status Notice */}
-          <span
-            className="animate-beta-blink hidden shrink-0 select-none text-center text-[8px] font-semibold uppercase leading-tight tracking-[0.05em] text-amber-400 lg:inline-block xl:text-[9px] xl:tracking-[0.06em] 2xl:whitespace-nowrap 2xl:text-[9.5px] 2xl:tracking-[0.06em]"
-          >
+          <span className="animate-beta-blink hidden shrink-0 select-none text-center text-[8px] font-semibold uppercase leading-tight tracking-[0.05em] text-amber-400 lg:inline-block xl:text-[9px] xl:tracking-[0.06em] 2xl:whitespace-nowrap 2xl:text-[9.5px] 2xl:tracking-[0.06em]">
             Beta and <br className="2xl:hidden" />
             Testing Version
           </span>

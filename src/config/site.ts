@@ -83,7 +83,16 @@ export function mergeFirmConfig(
   };
 }
 
-export const PUBLIC_NAV_ITEMS = [
+export interface NavLinkItem {
+  readonly label: string;
+  readonly href: string;
+}
+
+export interface HeaderNavItem extends NavLinkItem {
+  readonly children?: readonly NavLinkItem[];
+}
+
+export const PUBLIC_NAV_ITEMS: readonly NavLinkItem[] = [
   { label: "Home", href: "/" },
   { label: "About", href: "/about" },
   { label: "Practice Areas", href: "/services" },
@@ -91,6 +100,22 @@ export const PUBLIC_NAV_ITEMS = [
   { label: "Legal Insights", href: "/videos" },
   { label: "Videos", href: "/#videos-section" },
   { label: "Case Tracking", href: "/track-case" },
+  { label: "Contact", href: "/contact" },
+] as const;
+
+export const PUBLIC_HEADER_NAV_ITEMS: readonly HeaderNavItem[] = [
+  { label: "Home", href: "/" },
+  {
+    label: "About",
+    href: "/about",
+    children: [
+      { label: "Practice Areas", href: "/services" },
+      { label: "Previous Cases", href: "/cases" },
+      { label: "Legal Insights", href: "/videos" },
+      { label: "Videos", href: "/#videos-section" },
+      { label: "Case Tracking", href: "/track-case" },
+    ],
+  },
   { label: "Contact", href: "/contact" },
 ] as const;
 

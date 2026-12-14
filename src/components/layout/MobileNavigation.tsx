@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, type MouseEvent } from "react";
+import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import Link from "next/link";
-import { X, ArrowRight, Scale, Lock } from "lucide-react";
-import { PUBLIC_NAV_ITEMS } from "@/config/site";
+import { X, ArrowRight, Scale, Lock, ChevronDown } from "lucide-react";
+import { PUBLIC_HEADER_NAV_ITEMS } from "@/config/site";
 import { cn } from "@/lib/utils/cn";
 
 interface MobileNavigationProps {
@@ -19,10 +19,19 @@ export function MobileNavigation({
   pathname,
   firmName,
 }: MobileNavigationProps) {
+  const [expandedDropdowns, setExpandedDropdowns] = useState<
+    Record<string, boolean>
+  >({});
+
+  const handleClose = useCallback(() => {
+    setExpandedDropdowns({});
+    onClose();
+  }, [onClose]);
+
   useEffect(() => {
     if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") handleClose();
     };
     document.body.style.overflow = "hidden";
     window.addEventListener("keydown", handleKey);
@@ -30,7 +39,13 @@ export function MobileNavigation({
       document.body.style.overflow = "";
       window.removeEventListener("keydown", handleKey);
     };
-  }, [open, onClose]);
+  }, [open, handleClose]);
+
+  const isHrefActive = (href: string): boolean => {
+    if (href.startsWith("/#")) return false;
+    if (href === "/") return pathname === "/";
+    return pathname === href || pathname.startsWith(`${href}/`);
+  };
 
   const handleLinkClick = (
     event: MouseEvent<HTMLAnchorElement>,
@@ -41,7 +56,7 @@ export function MobileNavigation({
       const targetElement = document.getElementById(targetId);
       if (targetElement) {
         event.preventDefault();
-        onClose();
+        handleClose();
         window.requestAnimationFrame(() => {
           targetElement.scrollIntoView({ behavior: "smooth", block: "start" });
           window.history.replaceState(null, "", `#${targetId}`);
@@ -49,7 +64,7 @@ export function MobileNavigation({
         return;
       }
     }
-    onClose();
+    handleClose();
   };
 
   if (!open) return null;
@@ -63,7 +78,7 @@ export function MobileNavigation({
     >
       <div
         className="fixed inset-0 bg-midnight/80 backdrop-blur-sm"
-        onClick={onClose}
+        onClick={handleClose}
         aria-hidden="true"
       />
       <div className="fixed inset-y-0 right-0 flex w-full max-w-sm flex-col border-l border-champagne/20 bg-midnight text-ivory shadow-2xl">
@@ -76,7 +91,7 @@ export function MobileNavigation({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="Close navigation menu"
             className="rounded-sm p-2 text-ivory/75 transition-colors hover:bg-white/10 hover:text-ivory"
           >
@@ -86,14 +101,100 @@ export function MobileNavigation({
 
         <nav className="flex-1 overflow-y-auto px-6 py-6" aria-label="Mobile links">
           <ul className="space-y-1">
-            {PUBLIC_NAV_ITEMS.map((item) => {
-              const isHashLink = item.href.startsWith("/#");
-              const isActive = isHashLink
-                ? false
-                : item.href === "/"
-                  ? pathname === "/"
-                  : pathname === item.href ||
-                    pathname.startsWith(`${item.href}/`);
+            {PUBLIC_HEADER_NAV_ITEMS.map((item) => {
+              if (item.children && item.children.length > 0) {
+                const isExactActive = isHrefActive(item.href);
+                const hasActiveChild = item.children.some((child) =>
+                  isHrefActive(child.href)
+                );
+                const isExpanded =
+                  expandedDropdowns[item.href] ?? hasActiveChild;
+                const submenuId = `mobile-submenu-${item.label
+                  .toLowerCase()
+                  .replace(/\s+/g, "-")}`;
+
+                return (
+                  <li key={item.href} className="border-b border-white/5">
+                    <div className="flex items-center justify-between">
+                      <Link
+                        href={item.href}
+                        onClick={(event) => handleLinkClick(event, item.href)}
+                        className={cn(
+                          "flex flex-1 items-center gap-2 py-3.5 text-sm font-medium tracking-wide transition-colors",
+                          isExactActive || hasActiveChild
+                            ? "text-champagne"
+                            : "text-ivory/85 hover:text-champagne"
+                        )}
+                      >
+                        <span>{item.label}</span>
+                        {isExactActive && (
+                          <span className="h-1.5 w-1.5 rounded-full bg-champagne" />
+                        )}
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedDropdowns((prev) => ({
+                            ...prev,
+                            [item.href]: !isExpanded,
+                          }))
+                        }
+                        aria-expanded={isExpanded}
+                        aria-controls={submenuId}
+                        aria-label={`Toggle ${item.label} submenu`}
+                        className={cn(
+                          "ml-2 inline-flex h-9 w-9 items-center justify-center rounded-sm transition-colors hover:bg-white/5 hover:text-champagne hover:!shadow-none",
+                          isExpanded || hasActiveChild
+                            ? "text-champagne"
+                            : "text-ivory/75"
+                        )}
+                      >
+                        <ChevronDown
+                          className={cn(
+                            "h-4 w-4 transition-transform duration-200",
+                            isExpanded && "rotate-180"
+                          )}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    </div>
+
+                    {isExpanded && (
+                      <ul
+                        id={submenuId}
+                        className="mb-3 ml-2 space-y-0.5 border-l border-champagne/30 pl-4 pt-0.5"
+                      >
+                        {item.children.map((child) => {
+                          const isChildActive = isHrefActive(child.href);
+                          return (
+                            <li key={child.href}>
+                              <Link
+                                href={child.href}
+                                onClick={(event) =>
+                                  handleLinkClick(event, child.href)
+                                }
+                                className={cn(
+                                  "flex items-center justify-between py-2.5 text-[13px] font-medium tracking-wide transition-colors",
+                                  isChildActive
+                                    ? "text-champagne"
+                                    : "text-ivory/75 hover:text-champagne"
+                                )}
+                              >
+                                <span>{child.label}</span>
+                                {isChildActive && (
+                                  <span className="h-1.5 w-1.5 rounded-full bg-champagne" />
+                                )}
+                              </Link>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </li>
+                );
+              }
+
+              const isActive = isHrefActive(item.href);
               return (
                 <li key={item.href}>
                   <Link
@@ -117,7 +218,7 @@ export function MobileNavigation({
             <li>
               <Link
                 href="/admin/login"
-                onClick={onClose}
+                onClick={handleClose}
                 className="flex items-center justify-between border-b border-white/5 py-3.5 text-sm font-medium tracking-wide text-ivory/85 transition-colors hover:text-champagne"
               >
                 <span className="inline-flex items-center gap-2">
@@ -135,7 +236,7 @@ export function MobileNavigation({
           </p>
           <Link
             href="/contact"
-            onClick={onClose}
+            onClick={handleClose}
             className="btn-gold w-full justify-center"
           >
             Free Consultation
