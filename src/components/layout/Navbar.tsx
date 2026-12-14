@@ -71,20 +71,20 @@ export function Navbar({ firmName }: NavbarProps) {
             : "border-champagne/25 bg-midnight/95 backdrop-blur-sm"
         )}
       >
-        <div className="container flex items-center justify-between gap-2 lg:px-4 xl:gap-3 xl:px-6">
+        <div className="mx-auto flex w-full max-w-[1500px] items-center justify-between gap-2 px-5 sm:px-6 lg:px-3 xl:gap-2.5 xl:px-5 2xl:gap-3 2xl:px-6">
           {/* Brand Crest */}
           <Link
             href="/"
-            className="group flex shrink-0 items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne xl:gap-2.5"
+            className="group flex shrink-0 items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne lg:gap-1.5 xl:gap-2 2xl:gap-2.5"
           >
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-champagne/50 bg-navy/90 text-champagne transition-colors group-hover:border-imperial group-hover:text-imperial lg:h-8 lg:w-8 xl:h-9 xl:w-9">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-champagne/50 bg-navy/90 text-champagne transition-colors group-hover:border-imperial group-hover:text-imperial lg:h-7 lg:w-7 xl:h-8 xl:w-8 2xl:h-9 2xl:w-9">
               <Scale className="h-4 w-4" aria-hidden="true" />
             </div>
             <div className="leading-tight">
-              <span className="block whitespace-nowrap font-serif text-sm font-semibold uppercase tracking-[0.12em] text-ivory lg:text-[11px] lg:tracking-[0.04em] xl:text-[13px] xl:tracking-[0.09em] 2xl:text-[14px] 2xl:tracking-[0.11em]">
+              <span className="block whitespace-nowrap font-serif text-sm font-semibold uppercase tracking-[0.12em] text-ivory lg:text-[10.5px] lg:tracking-[0.03em] xl:text-[12px] xl:tracking-[0.07em] 2xl:text-[13.5px] 2xl:tracking-[0.09em]">
                 {firmName}
               </span>
-              <span className="block whitespace-nowrap text-[9px] font-medium uppercase tracking-[0.16em] text-champagne/90 lg:text-[7.5px] lg:tracking-[0.08em] xl:text-[8.5px] xl:tracking-[0.15em] 2xl:text-[9px] 2xl:tracking-[0.17em]">
+              <span className="block whitespace-nowrap text-[9px] font-medium uppercase tracking-[0.16em] text-champagne/90 lg:text-[7px] lg:tracking-[0.06em] xl:text-[8px] xl:tracking-[0.13em] 2xl:text-[8.5px] 2xl:tracking-[0.16em]">
                 Advocates &amp; Legal Consultants
               </span>
             </div>
@@ -93,7 +93,7 @@ export function Navbar({ firmName }: NavbarProps) {
           {/* Desktop Navigation — Single Crisp Row */}
           <nav
             aria-label="Primary Navigation"
-            className="hidden items-center gap-2 lg:flex xl:gap-3 2xl:gap-3.5"
+            className="hidden items-center gap-1.5 lg:flex xl:gap-2.5 2xl:gap-3"
           >
             {PUBLIC_NAV_ITEMS.map((item) => {
               const isHashLink = item.href.startsWith("/#");
@@ -111,7 +111,7 @@ export function Navbar({ firmName }: NavbarProps) {
                   onClick={(event) => handleNavClick(event, item.href)}
                   aria-current={isActive ? "page" : undefined}
                   className={cn(
-                    "group relative whitespace-nowrap py-1 text-[9px] font-medium uppercase tracking-[0.02em] transition-colors xl:text-[10.5px] xl:tracking-[0.05em] 2xl:text-[11px] 2xl:tracking-[0.07em]",
+                    "group relative whitespace-nowrap py-1 text-[8.5px] font-medium uppercase tracking-[0.01em] transition-colors xl:text-[10px] xl:tracking-[0.04em] 2xl:text-[10.5px] 2xl:tracking-[0.06em]",
                     isActive
                       ? "text-champagne"
                       : "text-ivory/85 hover:text-champagne"
@@ -131,7 +131,7 @@ export function Navbar({ firmName }: NavbarProps) {
 
             <Link
               href="/admin/login"
-              className="group relative inline-flex items-center gap-1 whitespace-nowrap py-1 text-[9px] font-medium uppercase tracking-[0.02em] text-ivory/85 transition-colors hover:text-champagne xl:gap-1.5 xl:text-[10.5px] xl:tracking-[0.05em] 2xl:text-[11px] 2xl:tracking-[0.07em]"
+              className="group relative inline-flex items-center gap-1 whitespace-nowrap py-1 text-[8.5px] font-medium uppercase tracking-[0.01em] text-ivory/85 transition-colors hover:text-champagne xl:gap-1.5 xl:text-[10px] xl:tracking-[0.04em] 2xl:text-[10.5px] 2xl:tracking-[0.06em]"
             >
               <Lock className="h-3 w-3 shrink-0 text-champagne/90" aria-hidden="true" />
               Counsel Portal
@@ -142,11 +142,19 @@ export function Navbar({ firmName }: NavbarProps) {
             </Link>
           </nav>
 
+          {/* Beta & Testing Status Notice */}
+          <span
+            className="animate-beta-blink hidden shrink-0 select-none text-center text-[8px] font-semibold uppercase leading-tight tracking-[0.05em] text-amber-400 lg:inline-block xl:text-[9px] xl:tracking-[0.06em] 2xl:whitespace-nowrap 2xl:text-[9.5px] 2xl:tracking-[0.06em]"
+          >
+            Beta and <br className="2xl:hidden" />
+            Testing Version
+          </span>
+
           {/* Primary CTA & Mobile Trigger */}
           <div className="flex shrink-0 items-center gap-3">
             <Link
               href="/contact"
-              className="btn-gold hidden whitespace-nowrap px-2.5 py-2 text-[9px] tracking-[0.05em] lg:inline-flex xl:px-3.5 xl:py-2 xl:text-[10.5px] xl:tracking-[0.1em] 2xl:px-4 2xl:py-2.5 2xl:text-[11px]"
+              className="btn-gold hidden whitespace-nowrap px-2 py-2 text-[8.5px] tracking-[0.04em] lg:inline-flex xl:px-3 xl:py-2 xl:text-[10px] xl:tracking-[0.08em] 2xl:px-4 2xl:py-2.5 2xl:text-[11px] 2xl:tracking-[0.1em]"
             >
               Free Consultation
             </Link>

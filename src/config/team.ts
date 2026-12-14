@@ -21,8 +21,8 @@ export interface TeamMember {
 
 export const TEAM_MEMBERS: TeamMember[] = [
   {
-    id: "javaid-iqbal-qureshi-hashmi",
-    name: "M. Javaid Iqbal Qureshi Hashmi",
+    id: "javaid-iqbal-qureshi",
+    name: "M. Javaid Iqbal Qureshi",
     designation: "Senior Partner • Advocate",
     tier: "leadership",
     photo: "/images/team/javaid-iqbal-qureshi.jpg",
@@ -36,8 +36,8 @@ export const TEAM_MEMBERS: TeamMember[] = [
     bio: "Leads litigation and advisory strategy at Rehmat Law Associates, representing institutional, commercial, and individual clients across Lahore's superior and district judicial forums with thorough preparation and courtroom discipline.",
   },
   {
-    id: "shahid-iqbal-qureshi-hashmi",
-    name: "M. Shahid Iqbal Qureshi Hashmi",
+    id: "shahid-iqbal-qureshi",
+    name: "M. Shahid Iqbal Qureshi",
     designation: "Managing Partner • Advocate",
     tier: "leadership",
     photo: "/images/team/shahid-iqbal-qureshi.jpg",

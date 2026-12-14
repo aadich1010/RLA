@@ -130,6 +130,9 @@ export function MobileNavigation({
         </nav>
 
         <div className="border-t border-white/10 p-6">
+          <p className="animate-beta-blink mb-3.5 text-center text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-400">
+            Beta and Testing Version
+          </p>
           <Link
             href="/contact"
             onClick={onClose}
