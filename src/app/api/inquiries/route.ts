@@ -7,6 +7,14 @@ import { sendConsultationNotification } from "@/lib/email/consultation-notificat
 
 export async function POST(request: NextRequest) {
   try {
+    const contentLength = Number(request.headers.get("content-length") ?? "0");
+    if (Number.isFinite(contentLength) && contentLength > 32_768) {
+      return NextResponse.json(
+        { success: false, error: "Request payload exceeds maximum allowed size." },
+        { status: 413 }
+      );
+    }
+
     const clientIp = extractClientIp(request.headers);
     const rate = checkRateLimit(`inquiry:${clientIp}`, 5, 15 * 60 * 1000);
 

@@ -70,10 +70,13 @@ export async function lookupAndTrackCourtCaseAction(input: {
     }
 
     // 1) Query live court portal:
-    //    - On Vercel (overseas), dispatch to the firm's Pakistan Chambers Sync Worker if online.
+    //    - On overseas cloud servers (Vercel, Hostinger, etc.), dispatch to the
+    //      firm's Pakistan Chambers Sync Worker if online.
     //    - Otherwise (or locally in Pakistan), query the official court portal directly.
-    const runningOnVercel = Boolean(process.env.VERCEL);
-    let live = runningOnVercel
+    const useChambersWorker = Boolean(
+      process.env.VERCEL || process.env.COURT_SYNC_USE_WORKER === "true"
+    );
+    let live = useChambersWorker
       ? await dispatchCourtSyncJob(supabase, {
           courtCode: input.courtCode,
           caseNumber,
@@ -389,7 +392,10 @@ export async function refreshTrackedCaseAction(
     }
 
     const adapter = getCourtAdapter(existing.court_code);
-    let live = process.env.VERCEL
+    const useChambersWorker = Boolean(
+      process.env.VERCEL || process.env.COURT_SYNC_USE_WORKER === "true"
+    );
+    let live = useChambersWorker
       ? await dispatchCourtSyncJob(supabase, {
           courtCode: existing.court_code,
           caseNumber: existing.case_number,
@@ -438,7 +444,7 @@ export async function refreshTrackedCaseAction(
     }
 
     const isCloudBlocked =
-      Boolean(process.env.VERCEL) &&
+      useChambersWorker &&
       (live.reason === "timeout" ||
         live.reason === "captcha_or_blocked" ||
         live.reason === "http_error");
@@ -451,7 +457,7 @@ export async function refreshTrackedCaseAction(
           live.reason === "disabled_by_config" || live.reason === "endpoint_unconfigured"
             ? "Automated lookup is not permitted on this court portal (CAPTCHA/restriction). Record remains clerk-maintained."
             : isCloudBlocked
-              ? "Pakistan court portals block overseas cloud servers like Vercel. Start start-court-sync.bat on your Lahore chambers PC to refresh live directly from this portal."
+              ? "Pakistan court portals block overseas cloud servers (such as Vercel or Hostinger). Start start-court-sync.bat on your Lahore chambers PC to refresh live directly from this portal."
               : "External court portal did not return live data for this case (not on current cause list, timeout, or unmatched record). Existing values preserved.",
       },
     };

@@ -29,6 +29,14 @@ function computeCacheValidUntil(timestamp: string | null | undefined): string | 
 
 export async function POST(request: NextRequest) {
   try {
+    const contentLength = Number(request.headers.get("content-length") ?? "0");
+    if (Number.isFinite(contentLength) && contentLength > 8_192) {
+      return NextResponse.json(
+        { error: "Request payload exceeds maximum allowed size." },
+        { status: 413 }
+      );
+    }
+
     // Rate limiting: 25 lookups per 5 minutes per IP
     const clientIp = extractClientIp(request.headers);
     const rate = checkRateLimit(`track-case:${clientIp}`, 25, 5 * 60 * 1000);
@@ -112,10 +120,14 @@ export async function POST(request: NextRequest) {
     }
 
     // STEP 3 — Attempt External Court Lookup (when permitted & enabled)
-    // On overseas Vercel servers, dispatch to the firm's Pakistan Chambers Sync Worker if online.
+    // On overseas cloud servers (Vercel, Hostinger, etc.), dispatch to the firm's
+    // Pakistan Chambers Sync Worker if online.
     const adminClient = createSupabaseAdminClient();
+    const useChambersWorker = Boolean(
+      process.env.VERCEL || process.env.COURT_SYNC_USE_WORKER === "true"
+    );
     let liveResult =
-      process.env.VERCEL && adminClient
+      useChambersWorker && adminClient
         ? await dispatchCourtSyncJob(adminClient, {
             courtCode,
             caseNumber,

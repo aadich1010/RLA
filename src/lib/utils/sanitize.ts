@@ -101,6 +101,9 @@ export function buildSafePdfStoragePath(originalName: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 60);
 
-  const uniqueSuffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  return `judgments/${stem || "case-document"}-${uniqueSuffix}.pdf`;
+  const uniqueSuffix =
+    typeof globalThis.crypto?.randomUUID === "function"
+      ? globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  return `judgments/${stem || "case-document"}-${Date.now()}-${uniqueSuffix}.pdf`;
 }
