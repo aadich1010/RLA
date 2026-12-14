@@ -243,7 +243,7 @@ export async function lookupAndTrackCourtCaseAction(input: {
 
     if (isLhcCourt) {
       if (live.reason === "timeout" || live.reason === "http_error" || live.reason === "captcha_or_blocked") {
-        message = runningOnVercel
+        message = useChambersWorker
           ? `${courtDef.name} (data.lhc.gov.pk) requires a Pakistan IP. Start start-court-sync.bat on your Lahore chambers PC to enable live fetching directly on this web portal — or open the official LHC portal below.`
           : `${courtDef.name} portal did not respond in time (${live.reason}). Please retry or verify directly on the official LHC portal.`;
       } else {
@@ -257,7 +257,7 @@ export async function lookupAndTrackCourtCaseAction(input: {
       }
     } else if (input.courtCode === "SCP") {
       if (live.reason === "captcha_or_blocked" || live.reason === "timeout" || live.reason === "http_error") {
-        message = runningOnVercel
+        message = useChambersWorker
           ? `Supreme Court of Pakistan (scp.gov.pk) blocks overseas datacenter IPs. Start start-court-sync.bat on your Lahore chambers PC to enable live active cause-list fetching directly here — or verify on the official portal below.`
           : `Supreme Court of Pakistan portal could not be reached (${live.reason}). Verify directly on the official portal below or add a clerk-maintained record.`;
       } else {

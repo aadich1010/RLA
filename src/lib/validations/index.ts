@@ -140,9 +140,7 @@ const currentMaxYear = new Date().getFullYear() + 1;
 
 export const trackCaseLookupSchema = z.object({
   court: z.enum(COURT_CODES, {
-    errorMap: () => ({
-      message: "Please select a supported court forum.",
-    }),
+    error: "Please select a supported court forum.",
   }),
   caseNumber: z
     .string()

@@ -63,6 +63,7 @@ export async function updateSession(request: NextRequest) {
       "Cache-Control",
       "no-store, no-cache, must-revalidate, proxy-revalidate"
     );
+    supabaseResponse.headers.set("X-Robots-Tag", "noindex, nofollow");
 
     if (!user && !isAdminLoginRoute) {
       const loginUrl = request.nextUrl.clone();
