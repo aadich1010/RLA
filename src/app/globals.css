@@ -114,6 +114,33 @@
   animation: beta-blink 1.1s ease-in-out infinite;
 }
 
+@keyframes lock-shackle-cycle {
+  0%,
+  24% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  34% {
+    transform: translateY(-2.4px) rotate(0deg);
+  }
+  44%,
+  68% {
+    transform: translateY(-2.4px) rotate(22deg);
+  }
+  78% {
+    transform: translateY(-2.4px) rotate(0deg);
+  }
+  86%,
+  100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+}
+
+.animate-lock-shackle {
+  transform-box: view-box;
+  transform-origin: 17px 11px;
+  animation: lock-shackle-cycle 2.8s ease-in-out infinite;
+}
+
 /* Visual cue when Member Live Website Editor is active */
 html[data-rla-live-edit="true"] body {
   padding-bottom: 4.5rem;
