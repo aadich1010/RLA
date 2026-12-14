@@ -9,9 +9,10 @@ import {
 } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronDown, Menu, Scale, Lock } from "lucide-react";
+import { ChevronDown, Menu, Pencil, Scale, Lock, UserPen } from "lucide-react";
 import { PUBLIC_HEADER_NAV_ITEMS } from "@/config/site";
 import { cn } from "@/lib/utils/cn";
+import { useLiveContentEditor } from "@/components/editor/LiveContentEditorProvider";
 import { MobileNavigation } from "./MobileNavigation";
 
 interface NavbarProps {
@@ -20,6 +21,8 @@ interface NavbarProps {
 
 export function Navbar({ firmName }: NavbarProps) {
   const pathname = usePathname();
+  const { isAuthenticatedEditor, isEditMode, setIsEditMode } =
+    useLiveContentEditor();
   const [scrolled, setScrolled] = useState(false);
   const [activeHash, setActiveHash] = useState("");
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -152,7 +155,7 @@ export function Navbar({ firmName }: NavbarProps) {
           <nav
             ref={navRef}
             aria-label="Primary Navigation"
-            className="hidden items-center gap-4 lg:flex xl:gap-6 2xl:gap-7"
+            className="hidden items-center gap-3 lg:flex xl:gap-4 2xl:gap-6"
           >
             {PUBLIC_HEADER_NAV_ITEMS.map((item) => {
               if ("children" in item) {
@@ -196,7 +199,7 @@ export function Navbar({ firmName }: NavbarProps) {
                       aria-haspopup="true"
                       aria-controls={dropdownId}
                       className={cn(
-                        "group relative inline-flex items-center gap-1 whitespace-nowrap py-1 text-[10.5px] font-medium uppercase tracking-[0.08em] transition-colors hover:!shadow-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-champagne xl:text-[11.5px] xl:tracking-[0.1em] 2xl:text-xs 2xl:tracking-[0.12em]",
+                        "group relative inline-flex items-center gap-1 whitespace-nowrap py-1 text-[9.5px] font-medium uppercase tracking-[0.04em] transition-colors hover:!shadow-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-champagne xl:text-[10.5px] xl:tracking-[0.08em] 2xl:text-[11.5px] 2xl:tracking-[0.1em]",
                         hasActiveChild || isDropdownOpen
                           ? "text-champagne"
                           : "text-ivory/85 hover:text-champagne"
@@ -280,7 +283,7 @@ export function Navbar({ firmName }: NavbarProps) {
                   onClick={(event) => handleNavClick(event, item.href)}
                   aria-current={isActive ? "page" : undefined}
                   className={cn(
-                    "group relative whitespace-nowrap py-1 text-[10.5px] font-medium uppercase tracking-[0.08em] transition-colors xl:text-[11.5px] xl:tracking-[0.1em] 2xl:text-xs 2xl:tracking-[0.12em]",
+                    "group relative whitespace-nowrap py-1 text-[9.5px] font-medium uppercase tracking-[0.04em] transition-colors xl:text-[10.5px] xl:tracking-[0.08em] 2xl:text-[11.5px] 2xl:tracking-[0.1em]",
                     isActive
                       ? "text-champagne"
                       : "text-ivory/85 hover:text-champagne"
@@ -303,7 +306,7 @@ export function Navbar({ firmName }: NavbarProps) {
             <Link
               href="/admin/login"
               onClick={() => setOpenDropdown(null)}
-              className="group relative inline-flex items-center gap-1.5 whitespace-nowrap py-1 text-[10.5px] font-medium uppercase tracking-[0.08em] text-ivory/85 transition-colors hover:text-champagne xl:text-[11.5px] xl:tracking-[0.1em] 2xl:text-xs 2xl:tracking-[0.12em]"
+              className="group relative inline-flex items-center gap-1 whitespace-nowrap py-1 text-[9.5px] font-medium uppercase tracking-[0.04em] text-ivory/85 transition-colors hover:text-champagne xl:gap-1.5 xl:text-[10.5px] xl:tracking-[0.08em] 2xl:text-[11.5px] 2xl:tracking-[0.1em]"
             >
               <Lock
                 className="h-3 w-3 shrink-0 text-champagne/90"
@@ -315,6 +318,40 @@ export function Navbar({ firmName }: NavbarProps) {
                 className="absolute inset-x-0 -bottom-1 h-[1.5px] origin-left scale-x-0 bg-champagne transition-transform duration-200 group-hover:scale-x-100"
               />
             </Link>
+
+            {isAuthenticatedEditor ? (
+              <button
+                type="button"
+                data-rla-editor-ui="true"
+                onClick={() => setIsEditMode(!isEditMode)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-sm border px-2.5 py-1.5 text-[9.5px] font-semibold uppercase tracking-[0.06em] transition-all duration-200 hover:!shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne xl:px-3 xl:text-[10.5px] xl:tracking-[0.08em] 2xl:px-3.5 2xl:text-[11px] 2xl:tracking-[0.1em]",
+                  isEditMode
+                    ? "border-champagne bg-champagne text-midnight hover:bg-imperial"
+                    : "border-champagne/70 bg-champagne/10 text-champagne hover:bg-champagne hover:text-midnight"
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "h-1.5 w-1.5 rounded-full",
+                    isEditMode ? "bg-emerald-700" : "bg-champagne"
+                  )}
+                />
+                <Pencil className="h-3 w-3 shrink-0" aria-hidden="true" />
+                {isEditMode ? "Edit Mode ON" : "Enable Edit Mode"}
+              </button>
+            ) : (
+              <Link
+                href={`/member/login?next=${encodeURIComponent(pathname || "/")}`}
+                data-rla-editor-ui="true"
+                onClick={() => setOpenDropdown(null)}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-sm border border-champagne/70 bg-champagne/10 px-2.5 py-1.5 text-[9.5px] font-semibold uppercase tracking-[0.06em] text-champagne transition-all duration-200 hover:border-champagne hover:bg-champagne hover:text-midnight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne xl:px-3 xl:text-[10.5px] xl:tracking-[0.08em] 2xl:px-3.5 2xl:text-[11px] 2xl:tracking-[0.1em]"
+              >
+                <UserPen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                Member Login
+              </Link>
+            )}
           </nav>
 
           {/* Beta & Testing Status Notice */}

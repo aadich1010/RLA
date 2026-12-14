@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import Link from "next/link";
-import { X, ArrowRight, Scale, Lock, ChevronDown } from "lucide-react";
+import { X, ArrowRight, Scale, Lock, ChevronDown, Pencil, UserPen } from "lucide-react";
 import { PUBLIC_HEADER_NAV_ITEMS } from "@/config/site";
 import { cn } from "@/lib/utils/cn";
+import { useLiveContentEditor } from "@/components/editor/LiveContentEditorProvider";
 
 interface MobileNavigationProps {
   open: boolean;
@@ -19,6 +20,8 @@ export function MobileNavigation({
   pathname,
   firmName,
 }: MobileNavigationProps) {
+  const { isAuthenticatedEditor, isEditMode, setIsEditMode } =
+    useLiveContentEditor();
   const [expandedDropdowns, setExpandedDropdowns] = useState<
     Record<string, boolean>
   >({});
@@ -208,6 +211,35 @@ export function MobileNavigation({
                   Counsel Portal
                 </span>
               </Link>
+            </li>
+            <li className="pt-3.5" data-rla-editor-ui="true">
+              {isAuthenticatedEditor ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsEditMode(!isEditMode);
+                    handleClose();
+                  }}
+                  className={cn(
+                    "flex w-full items-center justify-center gap-2 rounded-sm border px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] transition-colors hover:!shadow-none",
+                    isEditMode
+                      ? "border-champagne bg-champagne text-midnight"
+                      : "border-champagne/70 bg-champagne/10 text-champagne hover:bg-champagne hover:text-midnight"
+                  )}
+                >
+                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                  {isEditMode ? "Live Edit Mode ON" : "Enable Live Edit Mode"}
+                </button>
+              ) : (
+                <Link
+                  href={`/member/login?next=${encodeURIComponent(pathname || "/")}`}
+                  onClick={handleClose}
+                  className="flex w-full items-center justify-center gap-2 rounded-sm border border-champagne/70 bg-champagne/10 px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-champagne transition-colors hover:border-champagne hover:bg-champagne hover:text-midnight"
+                >
+                  <UserPen className="h-4 w-4" aria-hidden="true" />
+                  Member Login
+                </Link>
+              )}
             </li>
           </ul>
         </nav>
