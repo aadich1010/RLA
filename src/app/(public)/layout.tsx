@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
+import { LegalNoticePopup } from "@/components/layout/LegalNoticePopup";
 import { JsonLd } from "@/components/ui/JsonLd";
 import { getPublicFirmConfig } from "@/lib/data/public";
 import {
@@ -23,6 +24,10 @@ export default async function PublicLayout({
       <JsonLd data={buildWebSiteJsonLd(firmConfig)} />
 
       <Navbar firmName={firmConfig.firmName} />
+      <LegalNoticePopup
+        firmName={firmConfig.firmName}
+        verificationNotice={firmConfig.verificationNotice}
+      />
       <main className="flex-1">{children}</main>
       <Footer config={firmConfig} />
     </div>

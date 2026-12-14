@@ -169,17 +169,9 @@ export function Footer({ config }: FooterProps) {
           </div>
         </div>
 
-        {/* Legal Disclaimer & Copyright */}
+        {/* Copyright */}
         <div className="mt-6 border-t border-white/10 pt-4">
-          <p className="text-[11px] leading-relaxed text-ivory/50">
-            <strong className="font-semibold text-ivory/70">Legal Notice:</strong>{" "}
-            Information presented on this website is provided for general
-            informational purposes only and does not constitute formal legal
-            advice or establish an advocate-client relationship. Confidential
-            representation commences only upon formal engagement.{" "}
-            {config.verificationNotice}
-          </p>
-          <div className="mt-3 flex items-center justify-center text-center text-xs text-ivory/55">
+          <div className="flex items-center justify-center text-center text-xs text-ivory/55">
             <p>
               &copy; {currentYear} {config.firmName}. All rights reserved.
             </p>
