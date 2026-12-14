@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { Search, RotateCcw } from "lucide-react";
 
 interface CaseFiltersProps {
@@ -20,17 +20,13 @@ export function CaseFilters({ courts, categories, years }: CaseFiltersProps) {
   const urlCategory = searchParams.get("category") ?? "";
   const urlYear = searchParams.get("year") ?? "";
 
+  const [prevUrlSearch, setPrevUrlSearch] = useState(urlSearch);
   const [search, setSearch] = useState(urlSearch);
-  const [court, setCourt] = useState(urlCourt);
-  const [category, setCategory] = useState(urlCategory);
-  const [year, setYear] = useState(urlYear);
 
-  useEffect(() => {
+  if (prevUrlSearch !== urlSearch) {
+    setPrevUrlSearch(urlSearch);
     setSearch(urlSearch);
-    setCourt(urlCourt);
-    setCategory(urlCategory);
-    setYear(urlYear);
-  }, [urlSearch, urlCourt, urlCategory, urlYear]);
+  }
 
   function applyFilters(next: {
     search?: string;
@@ -40,9 +36,9 @@ export function CaseFilters({ courts, categories, years }: CaseFiltersProps) {
   }) {
     const params = new URLSearchParams();
     const s = (next.search ?? search).trim();
-    const c = (next.court ?? court).trim();
-    const cat = (next.category ?? category).trim();
-    const y = (next.year ?? year).trim();
+    const c = (next.court ?? urlCourt).trim();
+    const cat = (next.category ?? urlCategory).trim();
+    const y = (next.year ?? urlYear).trim();
 
     if (s) params.set("search", s);
     if (c) params.set("court", c);
@@ -57,15 +53,12 @@ export function CaseFilters({ courts, categories, years }: CaseFiltersProps) {
 
   function handleReset() {
     setSearch("");
-    setCourt("");
-    setCategory("");
-    setYear("");
     startTransition(() => {
       router.push("/cases");
     });
   }
 
-  const hasActiveFilters = Boolean(search || court || category || year);
+  const hasActiveFilters = Boolean(search || urlCourt || urlCategory || urlYear);
 
   return (
     <form
@@ -87,7 +80,7 @@ export function CaseFilters({ courts, categories, years }: CaseFiltersProps) {
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="e.g., W.P. 1420 or Contract Dispute"
+              placeholder="e.g., 61/2025, PIA ECHS, or DRCS"
               className="form-input pl-10"
             />
           </div>
@@ -99,11 +92,8 @@ export function CaseFilters({ courts, categories, years }: CaseFiltersProps) {
           </label>
           <select
             id="case-court"
-            value={court}
-            onChange={(e) => {
-              setCourt(e.target.value);
-              applyFilters({ court: e.target.value });
-            }}
+            value={urlCourt}
+            onChange={(e) => applyFilters({ court: e.target.value })}
             className="form-input"
           >
             <option value="">All Courts</option>
@@ -121,11 +111,8 @@ export function CaseFilters({ courts, categories, years }: CaseFiltersProps) {
           </label>
           <select
             id="case-category"
-            value={category}
-            onChange={(e) => {
-              setCategory(e.target.value);
-              applyFilters({ category: e.target.value });
-            }}
+            value={urlCategory}
+            onChange={(e) => applyFilters({ category: e.target.value })}
             className="form-input"
           >
             <option value="">All Categories</option>
@@ -143,11 +130,8 @@ export function CaseFilters({ courts, categories, years }: CaseFiltersProps) {
           </label>
           <select
             id="case-year"
-            value={year}
-            onChange={(e) => {
-              setYear(e.target.value);
-              applyFilters({ year: e.target.value });
-            }}
+            value={urlYear}
+            onChange={(e) => applyFilters({ year: e.target.value })}
             className="form-input font-data"
           >
             <option value="">All Years</option>
@@ -162,7 +146,9 @@ export function CaseFilters({ courts, categories, years }: CaseFiltersProps) {
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-midnight/10 pt-4">
         <p className="text-xs text-mutedslate">
-          {isPending ? "Updating case directory..." : "Filter published judgments and case summaries."}
+          {isPending
+            ? "Updating case directory..."
+            : "Filter published judgments and case summaries."}
         </p>
         <div className="flex items-center gap-3">
           {hasActiveFilters && (
