@@ -27,7 +27,8 @@ function hasValidSameOriginHeader(request: NextRequest): boolean {
   )
     .split(",")[0]
     ?.trim()
-    .toLowerCase();
+    .toLowerCase()
+    .replace(/:(?:80|443)$/, "");
 
   if (!expectedHost) {
     return true;
