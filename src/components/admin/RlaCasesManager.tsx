@@ -212,13 +212,13 @@ export function RlaCasesManager({
         const displayYear = row.year || row.case_year;
         const hearings = [
           row.previous_hearing_date
-            ? `Prev: ${formatShortDate(row.previous_hearing_date)}`
+            ? `Prev: ${escapeHtml(formatShortDate(row.previous_hearing_date))}`
             : null,
           row.current_hearing_date
-            ? `Curr: ${formatShortDate(row.current_hearing_date)}`
+            ? `Curr: ${escapeHtml(formatShortDate(row.current_hearing_date))}`
             : null,
           row.next_hearing_date
-            ? `<strong>Next: ${formatShortDate(row.next_hearing_date)}</strong>`
+            ? `<strong>Next: ${escapeHtml(formatShortDate(row.next_hearing_date))}</strong>`
             : null,
         ]
           .filter(Boolean)
