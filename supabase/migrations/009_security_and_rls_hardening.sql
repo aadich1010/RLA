@@ -310,13 +310,14 @@ CREATE POLICY "Admins can delete court sync jobs"
   TO authenticated
   USING ((SELECT private.is_admin()));
 
--- rla_cases
+-- rla_cases (single non-overlapping SELECT policy covering published + admin views)
 DROP POLICY IF EXISTS "Admins can view all RLA cases" ON public.rla_cases;
-CREATE POLICY "Admins can view all RLA cases"
+DROP POLICY IF EXISTS "Public can view published RLA cases" ON public.rla_cases;
+CREATE POLICY "Public can view published RLA cases"
   ON public.rla_cases
   FOR SELECT
-  TO authenticated
-  USING ((SELECT private.is_admin()));
+  TO anon, authenticated
+  USING (is_published = TRUE OR (SELECT private.is_admin()));
 
 DROP POLICY IF EXISTS "Admins can insert RLA cases" ON public.rla_cases;
 CREATE POLICY "Admins can insert RLA cases"

@@ -193,6 +193,9 @@ export async function saveRlaCaseAction(
         .remove([oldStoragePathToDelete]);
     }
 
+    revalidatePath("/");
+    revalidatePath("/cases");
+    revalidatePath("/sitemap.xml");
     revalidatePath("/admin/rla-cases");
     revalidatePath("/admin");
 
@@ -223,6 +226,9 @@ export async function toggleRlaCasePublishAction(
       return { success: false, error: "Failed to update visibility state." };
     }
 
+    revalidatePath("/");
+    revalidatePath("/cases");
+    revalidatePath("/sitemap.xml");
     revalidatePath("/admin/rla-cases");
     revalidatePath("/admin");
     return { success: true };
@@ -290,6 +296,9 @@ export async function deleteRlaCaseAction(
     const { error } = await supabase.from("rla_cases").delete().eq("id", id);
     if (error) return { success: false, error: "Failed to delete RLA case." };
 
+    revalidatePath("/");
+    revalidatePath("/cases");
+    revalidatePath("/sitemap.xml");
     revalidatePath("/admin/rla-cases");
     revalidatePath("/admin/deleted-cases");
     revalidatePath("/admin");

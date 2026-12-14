@@ -1,6 +1,14 @@
 import Link from "next/link";
-import { FileDown, Landmark, Calendar, ArrowRight, MapPin } from "lucide-react";
+import {
+  FileDown,
+  Landmark,
+  Calendar,
+  CalendarClock,
+  ArrowRight,
+  MapPin,
+} from "lucide-react";
 import type { PastCaseRow } from "@/types";
+import { formatShortDate } from "@/lib/utils/format";
 import { isSafeHttpUrl } from "@/lib/utils/sanitize";
 
 interface CaseCardProps {
@@ -9,6 +17,14 @@ interface CaseCardProps {
 
 export function CaseCard({ item }: CaseCardProps) {
   const hasSafePdf = isSafeHttpUrl(item.pdf_url);
+  const displayTitle =
+    item.case_title ||
+    [item.petitioner_name, item.respondent_name].filter(Boolean).join(" V/s ") ||
+    (item.case_number ? `Case ${item.case_number}` : `Case ${item.serial_number}`);
+
+  const hasHearingDates = Boolean(
+    item.next_hearing_date || item.current_hearing_date || item.previous_hearing_date
+  );
 
   return (
     <article className="surface-card flex flex-col justify-between p-6 hover:-translate-y-0.5 hover:border-champagne hover:shadow-editorial-lg">
@@ -36,7 +52,7 @@ export function CaseCard({ item }: CaseCardProps) {
             href={`/cases/${item.id}`}
             className="transition-colors hover:text-champagne"
           >
-            {item.case_title || (item.case_number ? `Case ${item.case_number}` : `Case ${item.serial_number}`)}
+            {displayTitle}
           </Link>
         </h3>
 
@@ -64,6 +80,38 @@ export function CaseCard({ item }: CaseCardProps) {
             </span>
           )}
         </div>
+
+        {hasHearingDates && (
+          <div className="mt-4 space-y-1 rounded-sm border border-midnight/10 bg-ivory/70 px-3.5 py-2.5 text-xs">
+            {item.next_hearing_date && (
+              <p className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-medium text-mutedslate">
+                  <CalendarClock className="h-3.5 w-3.5 text-champagne" aria-hidden="true" />
+                  Next Hearing
+                </span>
+                <span className="font-data font-semibold text-midnight">
+                  {formatShortDate(item.next_hearing_date)}
+                </span>
+              </p>
+            )}
+            {item.current_hearing_date && (
+              <p className="flex items-center justify-between gap-2">
+                <span className="text-mutedslate">Current Hearing</span>
+                <span className="font-data font-medium text-midnight/85">
+                  {formatShortDate(item.current_hearing_date)}
+                </span>
+              </p>
+            )}
+            {!item.next_hearing_date && item.previous_hearing_date && (
+              <p className="flex items-center justify-between gap-2">
+                <span className="text-mutedslate">Previous Hearing</span>
+                <span className="font-data font-medium text-midnight/85">
+                  {formatShortDate(item.previous_hearing_date)}
+                </span>
+              </p>
+            )}
+          </div>
+        )}
 
         {item.summary && (
           <p className="mt-4 line-clamp-3 text-sm leading-relaxed text-mutedslate">

@@ -102,7 +102,7 @@ export default async function CasesPage({ searchParams }: CasesPageProps) {
               </strong>{" "}
               published matter{result.total === 1 ? "" : "s"}
             </p>
-            <p>All records reflect published summaries maintained in Supabase.</p>
+            <p>All records reflect verified published matters curated by Rehmat Law Associates.</p>
           </div>
 
           {error ? (

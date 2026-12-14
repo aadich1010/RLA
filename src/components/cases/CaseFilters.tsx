@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { Search, RotateCcw } from "lucide-react";
 
 interface CaseFiltersProps {
@@ -15,10 +15,22 @@ export function CaseFilters({ courts, categories, years }: CaseFiltersProps) {
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
 
-  const [search, setSearch] = useState(searchParams.get("search") ?? "");
-  const [court, setCourt] = useState(searchParams.get("court") ?? "");
-  const [category, setCategory] = useState(searchParams.get("category") ?? "");
-  const [year, setYear] = useState(searchParams.get("year") ?? "");
+  const urlSearch = searchParams.get("search") ?? "";
+  const urlCourt = searchParams.get("court") ?? "";
+  const urlCategory = searchParams.get("category") ?? "";
+  const urlYear = searchParams.get("year") ?? "";
+
+  const [search, setSearch] = useState(urlSearch);
+  const [court, setCourt] = useState(urlCourt);
+  const [category, setCategory] = useState(urlCategory);
+  const [year, setYear] = useState(urlYear);
+
+  useEffect(() => {
+    setSearch(urlSearch);
+    setCourt(urlCourt);
+    setCategory(urlCategory);
+    setYear(urlYear);
+  }, [urlSearch, urlCourt, urlCategory, urlYear]);
 
   function applyFilters(next: {
     search?: string;
