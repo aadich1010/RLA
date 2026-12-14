@@ -9,10 +9,11 @@ import {
 } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronDown, Menu, Pencil, Scale, Lock, UserPen } from "lucide-react";
+import { ChevronDown, Menu, Pencil, Scale, UserPen } from "lucide-react";
 import { PUBLIC_HEADER_NAV_ITEMS } from "@/config/site";
 import { cn } from "@/lib/utils/cn";
 import { useLiveContentEditor } from "@/components/editor/LiveContentEditorProvider";
+import { AnimatedLockIcon } from "@/components/ui/AnimatedLockIcon";
 import { MobileNavigation } from "./MobileNavigation";
 
 interface NavbarProps {
@@ -308,10 +309,7 @@ export function Navbar({ firmName }: NavbarProps) {
               onClick={() => setOpenDropdown(null)}
               className="group relative inline-flex items-center gap-1 whitespace-nowrap py-1 text-[9.5px] font-medium uppercase tracking-[0.04em] text-ivory/85 transition-colors hover:text-champagne xl:gap-1.5 xl:text-[10.5px] xl:tracking-[0.08em] 2xl:text-[11.5px] 2xl:tracking-[0.1em]"
             >
-              <Lock
-                className="h-3 w-3 shrink-0 text-champagne/90"
-                aria-hidden="true"
-              />
+              <AnimatedLockIcon className="h-3.5 w-3.5 shrink-0 text-champagne/95" />
               Counsel Portal
               <span
                 aria-hidden="true"

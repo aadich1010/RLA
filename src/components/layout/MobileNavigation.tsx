@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import Link from "next/link";
-import { X, ArrowRight, Scale, Lock, ChevronDown, Pencil, UserPen } from "lucide-react";
+import { X, ArrowRight, Scale, ChevronDown, Pencil, UserPen } from "lucide-react";
 import { PUBLIC_HEADER_NAV_ITEMS } from "@/config/site";
 import { cn } from "@/lib/utils/cn";
 import { useLiveContentEditor } from "@/components/editor/LiveContentEditorProvider";
+import { AnimatedLockIcon } from "@/components/ui/AnimatedLockIcon";
 
 interface MobileNavigationProps {
   open: boolean;
@@ -207,7 +208,7 @@ export function MobileNavigation({
                 className="flex items-center justify-between border-b border-white/5 py-3.5 text-sm font-medium tracking-wide text-ivory/85 transition-colors hover:text-champagne"
               >
                 <span className="inline-flex items-center gap-2">
-                  <Lock className="h-3.5 w-3.5 text-champagne" aria-hidden="true" />
+                  <AnimatedLockIcon className="h-4 w-4 text-champagne" />
                   Counsel Portal
                 </span>
               </Link>
