@@ -179,15 +179,10 @@ export function Footer({ config }: FooterProps) {
             representation commences only upon formal engagement.{" "}
             {config.verificationNotice}
           </p>
-          <div className="mt-3 flex flex-col items-start justify-between gap-2 text-xs text-ivory/55 sm:flex-row sm:items-center">
+          <div className="mt-3 flex items-center justify-center text-center text-xs text-ivory/55">
             <p>
               &copy; {currentYear} {config.firmName}. All rights reserved.
             </p>
-            <div className="flex items-center gap-5">
-              <Link href="/contact" className="hover:text-champagne">
-                Request Consultation
-              </Link>
-            </div>
           </div>
         </div>
       </div>
