@@ -42,9 +42,7 @@ export const DEFAULT_FIRM_CONFIG: ResolvedFirmConfig = {
     "Rehmat Law Associates provides strategic legal representation, corporate and commercial advisory, constitutional litigation, civil and property disputes, and tax counsel in Lahore, Pakistan.",
   verificationNotice:
     "Office coordinates, court enrollment particulars, and published details are maintained through verified administrative configuration.",
-  siteUrl: (
-    process.env.NEXT_PUBLIC_SITE_URL?.trim() || "http://localhost:3000"
-  ).replace(/\/+$/, ""),
+  siteUrl: normalizeSiteUrl(process.env.NEXT_PUBLIC_SITE_URL),
 };
 
 export function mergeFirmConfig(

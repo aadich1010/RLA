@@ -116,7 +116,10 @@ export async function POST(request: NextRequest) {
       };
       return NextResponse.json(responseBody, {
         status: 200,
-        headers: { "Cache-Control": "no-store" },
+        headers: {
+          "Cache-Control": "no-store",
+          "X-RateLimit-Remaining": String(rate.remaining),
+        },
       });
     }
 
@@ -216,7 +219,10 @@ export async function POST(request: NextRequest) {
 
       return NextResponse.json(responseBody, {
         status: 200,
-        headers: { "Cache-Control": "no-store" },
+        headers: {
+          "Cache-Control": "no-store",
+          "X-RateLimit-Remaining": String(rate.remaining),
+        },
       });
     }
 
@@ -238,7 +244,10 @@ export async function POST(request: NextRequest) {
 
       return NextResponse.json(responseBody, {
         status: 200,
-        headers: { "Cache-Control": "no-store" },
+        headers: {
+          "Cache-Control": "no-store",
+          "X-RateLimit-Remaining": String(rate.remaining),
+        },
       });
     }
 
@@ -297,7 +306,10 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(notFoundBody, {
       status: 200,
-      headers: { "Cache-Control": "no-store" },
+      headers: {
+        "Cache-Control": "no-store",
+        "X-RateLimit-Remaining": String(rate.remaining),
+      },
     });
   } catch {
     return NextResponse.json(
