@@ -113,3 +113,136 @@ export function buildSafePdfStoragePath(originalName: string): string {
 
   return `judgments/${stem || "case-document"}-${Date.now()}-${uniqueSuffix}.pdf`;
 }
+
+export const LEGAL_VIDEOS_BUCKET = "legal-videos";
+export const MAX_VIDEO_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
+
+export const ALLOWED_VIDEO_EXTENSIONS = [
+  "mp4",
+  "webm",
+  "mov",
+  "ogg",
+  "m4v",
+] as const;
+
+export const ALLOWED_VIDEO_MIME_TYPES = [
+  "video/mp4",
+  "video/webm",
+  "video/quicktime",
+  "video/ogg",
+] as const;
+
+const EXTENSION_TO_VIDEO_MIME: Record<string, string> = {
+  mp4: "video/mp4",
+  m4v: "video/mp4",
+  webm: "video/webm",
+  mov: "video/quicktime",
+  ogg: "video/ogg",
+};
+
+/**
+ * Extracts and validates the file extension for direct video uploads.
+ */
+export function getAllowedVideoExtension(fileName: string): string | null {
+  const match = fileName.trim().toLowerCase().match(/\.([a-z0-9]+)$/);
+  if (!match || !match[1]) return null;
+  return (ALLOWED_VIDEO_EXTENSIONS as readonly string[]).includes(match[1])
+    ? match[1]
+    : null;
+}
+
+/**
+ * Maps a selected video file to an allowed bucket MIME type so browsers
+ * that report empty MIME types or video/x-m4v still upload reliably.
+ */
+export function resolveVideoContentType(file: File): string | null {
+  const ext = getAllowedVideoExtension(file.name);
+  if (!ext) return null;
+
+  if (
+    file.type &&
+    (ALLOWED_VIDEO_MIME_TYPES as readonly string[]).includes(file.type)
+  ) {
+    return file.type;
+  }
+
+  return EXTENSION_TO_VIDEO_MIME[ext] ?? null;
+}
+
+/**
+ * Validates a video file on the client before direct Supabase Storage upload.
+ */
+export function validateVideoFileSelection(
+  file: File
+): { valid: true; contentType: string; extension: string } | { valid: false; error: string } {
+  if (!file || file.size === 0) {
+    return { valid: false, error: "Selected video file is empty." };
+  }
+
+  if (file.size > MAX_VIDEO_SIZE_BYTES) {
+    return {
+      valid: false,
+      error: "Video file exceeds the maximum allowed size of 50 MB.",
+    };
+  }
+
+  const extension = getAllowedVideoExtension(file.name);
+  if (!extension) {
+    return {
+      valid: false,
+      error: "Only MP4, WebM, MOV, OGG, or M4V video files are supported.",
+    };
+  }
+
+  const contentType = resolveVideoContentType(file);
+  if (!contentType) {
+    return {
+      valid: false,
+      error: "Unsupported video file format.",
+    };
+  }
+
+  return { valid: true, contentType, extension };
+}
+
+/**
+ * Builds a clean, collision-resistant storage path inside the legal-videos bucket.
+ */
+export function buildSafeVideoStoragePath(originalName: string): string {
+  const ext = getAllowedVideoExtension(originalName) ?? "mp4";
+  const stem = originalName
+    .replace(/\.[^.]+$/, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+
+  let uniqueSuffix: string;
+  if (typeof globalThis.crypto?.randomUUID === "function") {
+    uniqueSuffix = globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+  } else {
+    const bytes = new Uint8Array(6);
+    globalThis.crypto.getRandomValues(bytes);
+    uniqueSuffix = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  return `videos/${stem || "legal-video"}-${Date.now()}-${uniqueSuffix}.${ext}`;
+}
+
+/**
+ * Verifies a legal-videos storage path stays strictly inside `videos/` with an allowed extension.
+ */
+export function isSafeVideoStoragePath(path: string | null | undefined): boolean {
+  if (!path) return false;
+  const trimmed = path.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > 500 ||
+    trimmed.includes("..") ||
+    trimmed.includes("\\") ||
+    trimmed.startsWith("/")
+  ) {
+    return false;
+  }
+  return /^videos\/[a-z0-9][a-z0-9._-]*\.(mp4|webm|mov|ogg|m4v)$/i.test(trimmed);
+}

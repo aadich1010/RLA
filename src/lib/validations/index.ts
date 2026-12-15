@@ -249,17 +249,33 @@ export const legalVideoSchema = z.object({
   title: z
     .string()
     .trim()
-    .min(3, "Video title must be at least 3 characters.")
-    .max(240, "Video title cannot exceed 240 characters."),
+    .max(240, "Video title cannot exceed 240 characters.")
+    .optional()
+    .or(z.literal(""))
+    .transform((val) => (val ? val.trim() : "")),
   youtubeUrl: z
     .string()
     .trim()
-    .min(10, "Please enter a valid YouTube URL.")
-    .max(500)
-    .refine((val) => extractYouTubeId(val) !== null, {
-      message:
-        "Please enter a valid YouTube URL (watch?v=, youtu.be/, embed/, shorts/, or youtube-nocookie.com).",
-    }),
+    .max(500, "YouTube URL cannot exceed 500 characters.")
+    .optional()
+    .or(z.literal(""))
+    .refine(
+      (val) => !val || val.trim() === "" || extractYouTubeId(val) !== null,
+      {
+        message:
+          "Please enter a valid YouTube URL (watch?v=, youtu.be/, embed/, shorts/, or youtube-nocookie.com), or leave it blank.",
+      }
+    )
+    .transform((val) => (val && val.trim().length > 0 ? val.trim() : null)),
+  videoUrl: z
+    .string()
+    .trim()
+    .max(1000)
+    .optional()
+    .or(z.literal(""))
+    .transform((val) => (val && val.trim().length > 0 ? val.trim() : null)),
+  videoStoragePath: optionalTrimmedString(500),
+  removeUploadedVideo: z.boolean().optional().default(false),
   category: optionalTrimmedString(120),
   description: optionalTrimmedString(3000),
   isPublished: z.boolean().default(true),
