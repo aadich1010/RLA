@@ -79,7 +79,7 @@ export const TEAM_MEMBERS: TeamMember[] = [
   },
   {
     id: "saba-shahid-qureshi",
-    name: "Miss Saba Shahid Qureshi",
+    name: "Saba Shahid",
     designation: "Advocate",
     tier: "counsel",
     initials: "SS",
@@ -92,7 +92,7 @@ export const TEAM_MEMBERS: TeamMember[] = [
   },
   {
     id: "waseem-qureshi",
-    name: "Muhammad Waseem Qureshi",
+    name: "Muhammad Waseem",
     designation: "Advocate",
     tier: "counsel",
     photo: "/images/team/waseem-qureshi.jpg",

@@ -68,7 +68,7 @@ export const GALLERY_PHOTOS: GalleryPhotoItem[] = [
   },
   {
     id: "waseem-qureshi",
-    title: "Muhammad Waseem Qureshi",
+    title: "Muhammad Waseem",
     subtitle: "Advocate",
     category: "Counsel",
     src: "/images/team/waseem-qureshi.jpg",
