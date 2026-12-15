@@ -158,17 +158,17 @@ function PortraitCounselCard({ member }: { member: TeamMember }) {
               />
             </>
           ) : (
-            <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-b from-midnight via-navy to-midnight px-4 text-center text-champagne">
-              <div className="flex h-20 w-20 items-center justify-center rounded-full border border-champagne/55 bg-midnight/75 shadow-inner">
+            <div className="flex h-full w-full flex-col items-center justify-center bg-white px-4 text-center">
+              <div className="flex h-24 w-24 items-center justify-center rounded-full border-2 border-champagne/60 bg-midnight shadow-editorial">
                 <span className="font-serif text-2xl font-semibold tracking-wider text-champagne">
                   {member.initials}
                 </span>
               </div>
               <Scale
-                className="mt-4 h-4 w-4 text-champagne/75"
+                className="mt-4 h-4 w-4 text-champagne"
                 aria-hidden="true"
               />
-              <p className="mt-2 text-[9.5px] font-semibold uppercase tracking-[0.2em] text-ivory/65">
+              <p className="mt-2 text-[9.5px] font-semibold uppercase tracking-[0.2em] text-midnight/60">
                 Rehmat Law Associates
               </p>
             </div>
