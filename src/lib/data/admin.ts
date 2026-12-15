@@ -217,14 +217,14 @@ export async function getAdminRlaCases(params: {
   const search = params.search?.trim().replace(/[%_,]/g, "");
   if (search) {
     query = query.or(
-      `case_number.ilike.%${search}%,case_title.ilike.%${search}%,petitioner_name.ilike.%${search}%,respondent_name.ilike.%${search}%`
+      `case_number.ilike.%${search}%,case_title.ilike.%${search}%,petitioner_name.ilike.%${search}%,respondent_name.ilike.%${search}%,referred_by_name.ilike.%${search}%,referred_by_phone.ilike.%${search}%`
     );
   }
 
   const dateFilter = params.date?.trim();
   if (dateFilter && /^\d{4}-\d{2}-\d{2}$/.test(dateFilter)) {
     query = query.or(
-      `previous_hearing_date.eq.${dateFilter},current_hearing_date.eq.${dateFilter},next_hearing_date.eq.${dateFilter}`
+      `previous_hearing_date.eq.${dateFilter},previous_hearing_dates.cs.{${dateFilter}},current_hearing_date.eq.${dateFilter},next_hearing_date.eq.${dateFilter}`
     );
   }
 

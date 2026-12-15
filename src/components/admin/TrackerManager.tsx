@@ -591,7 +591,7 @@ export function TrackerManager({
           <p>
             <strong className="text-midnight">Live Portal Sync:</strong> Select{" "}
             <span className="font-medium text-midnight">
-              Lahore High Court (Principal Seat, Multan &amp; Rawalpindi Benches)
+              Lahore High Court (Principal Seat, Multan, Rawalpindi &amp; Bahawalpur Benches)
             </span>{" "}
             or{" "}
             <span className="font-medium text-midnight">

@@ -11,6 +11,7 @@ import {
   sanitizePlainText,
   validatePdfUpload,
 } from "@/lib/utils/sanitize";
+import { getLatestPreviousHearingDate } from "@/lib/utils/rla-case";
 import type { ActionResult, RlaCaseRow } from "@/types";
 
 const CASE_DOCUMENTS_BUCKET = "case-documents";
@@ -32,14 +33,23 @@ export async function saveRlaCaseAction(
     const idValue = formData.get("id")?.toString().trim() || undefined;
     const removePdf = formData.get("removePdf") === "true";
 
+    const rawPreviousHearingDates = formData
+      .getAll("previousHearingDates")
+      .map((entry) => entry.toString());
+
     const parsed = rlaCaseSchema.safeParse({
       id: idValue,
       caseNumber: formData.get("caseNumber")?.toString() ?? "",
       petitionerName: formData.get("petitionerName")?.toString() ?? "",
       respondentName: formData.get("respondentName")?.toString() ?? "",
+      petitionerBold: formData.get("petitionerBold") === "true",
+      respondentBold: formData.get("respondentBold") === "true",
+      referredByName: formData.get("referredByName")?.toString() ?? "",
+      referredByPhone: formData.get("referredByPhone")?.toString() ?? "",
       courtName: formData.get("courtName")?.toString() ?? "",
       caseFor: formData.get("caseFor")?.toString() ?? "",
       previousHearingDate: formData.get("previousHearingDate")?.toString() ?? "",
+      previousHearingDates: rawPreviousHearingDates,
       currentHearingDate: formData.get("currentHearingDate")?.toString() ?? "",
       nextHearingDate: formData.get("nextHearingDate")?.toString() ?? "",
       location: formData.get("location")?.toString() ?? "",
@@ -137,18 +147,39 @@ export async function saveRlaCaseAction(
       ? sanitizePlainText(parsed.data.courtName)
       : null;
 
+    const cleanReferredByName = parsed.data.referredByName
+      ? sanitizePlainText(parsed.data.referredByName)
+      : null;
+    const cleanReferredByPhone = parsed.data.referredByPhone
+      ? sanitizePlainText(parsed.data.referredByPhone)
+      : null;
+
+    const resolvedPreviousDates =
+      parsed.data.previousHearingDates.length > 0
+        ? parsed.data.previousHearingDates
+        : parsed.data.previousHearingDate
+          ? [parsed.data.previousHearingDate]
+          : [];
+
+    const latestPreviousDate = getLatestPreviousHearingDate(resolvedPreviousDates);
+
     const payload = {
       case_title: formattedCaseTitle,
       petitioner_name: cleanPetitioner,
       respondent_name: cleanRespondent,
+      petitioner_bold: parsed.data.petitionerBold,
+      respondent_bold: parsed.data.respondentBold,
       petitioner_vs_respondent: formattedCaseTitle || null,
+      referred_by_name: cleanReferredByName,
+      referred_by_phone: cleanReferredByPhone,
       case_number: cleanCaseNumber,
       case_year: parsed.data.year,
       year: parsed.data.year,
       court_code: getCourtCodeByName(cleanCourtName),
       court_name: cleanCourtName,
       case_for: parsed.data.caseFor,
-      previous_hearing_date: parsed.data.previousHearingDate,
+      previous_hearing_date: latestPreviousDate,
+      previous_hearing_dates: resolvedPreviousDates,
       current_hearing_date: parsed.data.currentHearingDate,
       next_hearing_date: parsed.data.nextHearingDate,
       location: parsed.data.location

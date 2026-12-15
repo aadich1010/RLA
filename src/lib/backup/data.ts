@@ -10,6 +10,10 @@ import {
 } from "@/config/courts";
 import { extractYouTubeId, isValidYouTubeId } from "@/lib/youtube";
 import { sanitizePlainText } from "@/lib/utils/sanitize";
+import {
+  getLatestPreviousHearingDate,
+  normalizePreviousHearingDates,
+} from "@/lib/utils/rla-case";
 import { buildXlsxWorkbook, parseXlsxWorkbook } from "@/lib/backup/xlsx";
 import type {
   ChambersBackupCounts,
@@ -208,11 +212,16 @@ export function buildChambersExcelBuffer(backup: ChambersBackupPayload): Buffer 
         "case_title",
         "petitioner_name",
         "respondent_name",
+        "petitioner_bold",
+        "respondent_bold",
+        "referred_by_name",
+        "referred_by_phone",
         "court_code",
         "court_name",
         "location",
         "case_for",
         "previous_hearing_date",
+        "previous_hearing_dates",
         "current_hearing_date",
         "next_hearing_date",
         "category",
@@ -234,11 +243,19 @@ export function buildChambersExcelBuffer(backup: ChambersBackupPayload): Buffer 
         r.case_title,
         r.petitioner_name,
         r.respondent_name,
+        r.petitioner_bold,
+        r.respondent_bold,
+        r.referred_by_name,
+        r.referred_by_phone,
         r.court_code,
         r.court_name,
         r.location,
         r.case_for,
         r.previous_hearing_date,
+        normalizePreviousHearingDates(
+          r.previous_hearing_dates,
+          r.previous_hearing_date
+        ).join(", "),
         r.current_hearing_date,
         r.next_hearing_date,
         r.category,
@@ -520,9 +537,13 @@ export function buildChambersPdfBuffer(backup: ChambersBackupPayload): Buffer {
               .filter(Boolean)
               .join(" / ");
             const courtLoc = [r.court_name, r.location].filter(Boolean).join("\n");
-            const hearings = [
+            const prevDates = normalizePreviousHearingDates(
+              r.previous_hearing_dates,
               r.previous_hearing_date
-                ? `Prev: ${formatDateDisplay(r.previous_hearing_date)}`
+            );
+            const hearings = [
+              prevDates.length > 0
+                ? `Prev: ${prevDates.map((d) => formatDateDisplay(d)).join(", ")}`
                 : null,
               r.current_hearing_date
                 ? `Curr: ${formatDateDisplay(r.current_hearing_date)}`
@@ -918,7 +939,7 @@ export async function restoreChambersBackupData(
 
       const caseForRaw = toOptionalStr(
         pickField(row, ["case_for", "caseFor", "For"]),
-        30
+        60
       );
       const caseFor: CaseForOption | null =
         caseForRaw && (CASE_FOR_OPTIONS as readonly string[]).includes(caseForRaw)
@@ -957,6 +978,18 @@ export async function restoreChambersBackupData(
           ? (sourceTypeRaw as TrackedCaseSourceType)
           : "manual";
 
+      const legacyPrevDate = toOptionalIsoDate(
+        pickField(row, ["previous_hearing_date", "previousHearingDate"])
+      );
+      const restoredPrevDates = normalizePreviousHearingDates(
+        pickField(row, [
+          "previous_hearing_dates",
+          "previousHearingDates",
+          "Previous Dates of Hearing",
+        ]),
+        legacyPrevDate
+      );
+
       const payload: Database["public"]["Tables"]["rla_cases"]["Insert"] = {
         court_code: resolvedCourtCode,
         court_name:
@@ -971,11 +1004,31 @@ export async function restoreChambersBackupData(
         case_title: combinedTitle ?? "",
         petitioner_name: petitioner,
         respondent_name: respondent,
-        petitioner_vs_respondent: combinedTitle,
-        location: toOptionalStr(pickField(row, ["location", "Location"]), 200),
-        previous_hearing_date: toOptionalIsoDate(
-          pickField(row, ["previous_hearing_date", "previousHearingDate"])
+        petitioner_bold: toBool(
+          pickField(row, ["petitioner_bold", "petitionerBold"]),
+          false
         ),
+        respondent_bold: toBool(
+          pickField(row, ["respondent_bold", "respondentBold"]),
+          false
+        ),
+        petitioner_vs_respondent: combinedTitle,
+        referred_by_name: toOptionalStr(
+          pickField(row, ["referred_by_name", "referredByName", "Referred By Name"]),
+          160
+        ),
+        referred_by_phone: toOptionalStr(
+          pickField(row, [
+            "referred_by_phone",
+            "referredByPhone",
+            "Referred By Phone",
+          ]),
+          40
+        ),
+        location: toOptionalStr(pickField(row, ["location", "Location"]), 200),
+        previous_hearing_date:
+          getLatestPreviousHearingDate(restoredPrevDates) ?? legacyPrevDate,
+        previous_hearing_dates: restoredPrevDates,
         current_hearing_date: toOptionalIsoDate(
           pickField(row, ["current_hearing_date", "currentHearingDate"])
         ),

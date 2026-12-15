@@ -228,7 +228,8 @@ export async function lookupAndTrackCourtCaseAction(input: {
     const isLhcCourt =
       input.courtCode === "LHC" ||
       input.courtCode === "LHC_MULTAN" ||
-      input.courtCode === "LHC_RAWALPINDI";
+      input.courtCode === "LHC_RAWALPINDI" ||
+      input.courtCode === "LHC_BAHAWALPUR";
     const isDistrictPunjabCourt =
       input.courtCode === "DSC_LHR" ||
       input.courtCode === "SESSION_COURT" ||
@@ -236,12 +237,6 @@ export async function lookupAndTrackCourtCaseAction(input: {
       input.courtCode === "DISTRICT_COURT" ||
       input.courtCode === "MODEL_TOWN_COURT" ||
       input.courtCode === "JUDICIAL_COMPLEX";
-    const isCooperativeCourt =
-      input.courtCode === "PCD_SECRETARY" ||
-      input.courtCode === "RCS" ||
-      input.courtCode === "DRCS" ||
-      input.courtCode === "CRCS" ||
-      input.courtCode === "ARCS";
 
     if (isLhcCourt) {
       if (live.reason === "timeout" || live.reason === "http_error" || live.reason === "captcha_or_blocked") {
@@ -254,7 +249,9 @@ export async function lookupAndTrackCourtCaseAction(input: {
             ? "Multan Bench (Last Hearing Status, Regular & Urgent Cause Lists)"
             : input.courtCode === "LHC_RAWALPINDI"
               ? "Rawalpindi Bench (Last Hearing Status, Regular & Urgent Cause Lists)"
-              : "Last Hearing Status, Regular & Urgent Cause Lists across Lahore, Rawalpindi, Multan, and Bahawalpur benches";
+              : input.courtCode === "LHC_BAHAWALPUR"
+                ? "Bahawalpur Bench (Last Hearing Status, Regular & Urgent Cause Lists)"
+                : "Last Hearing Status, Regular & Urgent Cause Lists across Lahore, Rawalpindi, Multan, and Bahawalpur benches";
         message = `No matching case was returned by ${courtDef.name} (${benchHint}) for ${caseNumber}/${caseYear}.`;
       }
     } else if (input.courtCode === "SCP") {
@@ -267,7 +264,7 @@ export async function lookupAndTrackCourtCaseAction(input: {
       }
     } else if (isDistrictPunjabCourt) {
       message = `${courtDef.name} (dsj.punjab.gov.pk) requires human CAPTCHA verification and does not permit automated scraping. Verify directly on the official portal and save as a clerk-maintained record.`;
-    } else if (isCooperativeCourt) {
+    } else {
       message = `${courtDef.name} does not expose an automated public case API. Enter the hearing details below to maintain an internal clerk-verified record.`;
     }
 

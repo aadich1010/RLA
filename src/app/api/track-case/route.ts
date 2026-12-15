@@ -12,6 +12,10 @@ import { readBoundedJsonBody } from "@/lib/utils/http";
 import { formatShortDate, parseCaseNumberAndYear } from "@/lib/utils/format";
 import { isSafeHttpUrl, sanitizePlainText } from "@/lib/utils/sanitize";
 import {
+  getLatestPreviousHearingDate,
+  normalizePreviousHearingDates,
+} from "@/lib/utils/rla-case";
+import {
   getCourtByCode,
   getCourtCodeByName,
   getLinkedCourtCodes,
@@ -33,6 +37,15 @@ import type {
 export const maxDuration = 30;
 
 const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
+
+// Explicit public docket columns — excludes internal referral PII (referred_by_name / referred_by_phone)
+const PUBLIC_RLA_CASE_COLUMNS =
+  "id, serial_number, court_code, court_name, case_number, case_year, year, case_title, petitioner_name, respondent_name, petitioner_bold, respondent_bold, petitioner_vs_respondent, location, previous_hearing_date, previous_hearing_dates, current_hearing_date, next_hearing_date, case_for, category, summary, outcome, pdf_url, pdf_storage_path, is_published, bench_judge, case_status, source_type, source_portal_url, clerk_notes, last_synced_at, created_at, updated_at" as const;
+
+type PublicRlaCaseRow = Omit<
+  RlaCaseRow,
+  "referred_by_name" | "referred_by_phone" | "created_by" | "updated_by"
+>;
 
 function isWithinCacheWindow(timestamp: string | null | undefined): boolean {
   if (!timestamp) return false;
@@ -66,7 +79,7 @@ function hasExplicitYearSuffix(raw: string): boolean {
   return /\/\s*(\d{2}|\d{4})\s*$/.test(raw.trim());
 }
 
-function normalizeRlaRowToItem(row: RlaCaseRow): TrackedCaseListItem {
+function normalizeRlaRowToItem(row: PublicRlaCaseRow): TrackedCaseListItem {
   const combinedParties = [row.petitioner_name, row.respondent_name]
     .map((part) => part?.trim())
     .filter(Boolean)
@@ -93,6 +106,10 @@ function normalizeRlaRowToItem(row: RlaCaseRow): TrackedCaseListItem {
     (row.case_for ? `Fixed for ${row.case_for}` : null);
 
   const resolvedCourtName = row.court_name?.trim() || "RLA Cases";
+  const previousHearingDates = normalizePreviousHearingDates(
+    row.previous_hearing_dates,
+    row.previous_hearing_date
+  );
 
   return {
     id: row.id,
@@ -103,8 +120,16 @@ function normalizeRlaRowToItem(row: RlaCaseRow): TrackedCaseListItem {
     caseNumber: row.case_number?.trim() || null,
     caseYear: resolvedYear,
     caseTitle: resolvedTitle,
+    petitionerName: row.petitioner_name?.trim() || null,
+    respondentName: row.respondent_name?.trim() || null,
+    petitionerBold: Boolean(row.petitioner_bold),
+    respondentBold: Boolean(row.respondent_bold),
     petitionerVsRespondent: resolvedParties,
-    previousHearingDate: row.previous_hearing_date ?? null,
+    previousHearingDate:
+      getLatestPreviousHearingDate(previousHearingDates) ??
+      row.previous_hearing_date ??
+      null,
+    previousHearingDates,
     currentHearingDate: row.current_hearing_date ?? null,
     nextHearingDate: row.next_hearing_date ?? null,
     caseFor: row.case_for ?? null,
@@ -214,9 +239,14 @@ function mergeRlaAndTrackedItem(
       ...trackedItem,
       serialNumber: rlaItem.serialNumber,
       caseTitle: trackedItem.caseTitle || rlaItem.caseTitle,
+      petitionerName: rlaItem.petitionerName,
+      respondentName: rlaItem.respondentName,
+      petitionerBold: rlaItem.petitionerBold,
+      respondentBold: rlaItem.respondentBold,
       petitionerVsRespondent:
         trackedItem.petitionerVsRespondent || rlaItem.petitionerVsRespondent,
       previousHearingDate: rlaItem.previousHearingDate,
+      previousHearingDates: rlaItem.previousHearingDates,
       currentHearingDate: rlaItem.currentHearingDate,
       nextHearingDate: trackedItem.nextHearingDate || rlaItem.nextHearingDate,
       caseFor: rlaItem.caseFor,
@@ -241,7 +271,7 @@ function mergeRlaAndTrackedItem(
 }
 
 function mergeCourtListItems(
-  rlaRows: RlaCaseRow[],
+  rlaRows: PublicRlaCaseRow[],
   trackedRows: TrackedCaseRow[]
 ): TrackedCaseListItem[] {
   const rlaItems = rlaRows.map(normalizeRlaRowToItem);
@@ -570,19 +600,19 @@ export async function POST(request: NextRequest) {
     // PATH A: "RLA Cases" selected in the Court Forum dropdown
     // =========================================================================
     if (isRlaCasesForum(selectedForum)) {
-      let rlaRows: RlaCaseRow[] = [];
+      let rlaRows: PublicRlaCaseRow[] = [];
 
       if (supabase) {
         const { data, error } = await supabase
           .from("rla_cases")
-          .select("*")
+          .select(PUBLIC_RLA_CASE_COLUMNS)
           .order("serial_number", { ascending: true })
           .limit(1000);
 
         if (error) {
           console.error("[API /track-case] RLA cases lookup error:", error.code);
         } else {
-          rlaRows = data ?? [];
+          rlaRows = (data as PublicRlaCaseRow[] | null) ?? [];
         }
       }
 
@@ -704,7 +734,7 @@ export async function POST(request: NextRequest) {
     // Fetch existing database records linked to this court category
     // (tracked_cases + rla_cases)
     let courtTrackedRows: TrackedCaseRow[] = [];
-    let courtRlaRows: RlaCaseRow[] = [];
+    let courtRlaRows: PublicRlaCaseRow[] = [];
 
     if (supabase) {
       const [trackedRes, rlaRes] = await Promise.all([
@@ -724,13 +754,13 @@ export async function POST(request: NextRequest) {
         linkedCourtNames.length > 1
           ? supabase
               .from("rla_cases")
-              .select("*")
+              .select(PUBLIC_RLA_CASE_COLUMNS)
               .in("court_name", linkedCourtNames)
               .order("serial_number", { ascending: true })
               .limit(1000)
           : supabase
               .from("rla_cases")
-              .select("*")
+              .select(PUBLIC_RLA_CASE_COLUMNS)
               .ilike("court_name", courtDef.name)
               .order("serial_number", { ascending: true })
               .limit(1000),
@@ -751,7 +781,7 @@ export async function POST(request: NextRequest) {
           rlaRes.error.code
         );
       } else {
-        courtRlaRows = rlaRes.data ?? [];
+        courtRlaRows = (rlaRes.data as PublicRlaCaseRow[] | null) ?? [];
       }
     }
 
@@ -1087,7 +1117,8 @@ export async function POST(request: NextRequest) {
     const isLhcCourt =
       courtCode === "LHC" ||
       courtCode === "LHC_MULTAN" ||
-      courtCode === "LHC_RAWALPINDI";
+      courtCode === "LHC_RAWALPINDI" ||
+      courtCode === "LHC_BAHAWALPUR";
     const isDistrictPunjabCourt =
       courtCode === "DSC_LHR" ||
       courtCode === "SESSION_COURT" ||
@@ -1095,12 +1126,6 @@ export async function POST(request: NextRequest) {
       courtCode === "DISTRICT_COURT" ||
       courtCode === "MODEL_TOWN_COURT" ||
       courtCode === "JUDICIAL_COMPLEX";
-    const isCooperativeCourt =
-      courtCode === "PCD_SECRETARY" ||
-      courtCode === "RCS" ||
-      courtCode === "DRCS" ||
-      courtCode === "CRCS" ||
-      courtCode === "ARCS";
 
     if (isLhcCourt) {
       const benchScope =
@@ -1108,7 +1133,9 @@ export async function POST(request: NextRequest) {
           ? "Multan Bench (Last Hearing Status, Regular & Urgent Cause Lists)"
           : courtCode === "LHC_RAWALPINDI"
             ? "Rawalpindi Bench (Last Hearing Status, Regular & Urgent Cause Lists)"
-            : "Last Hearing Status, Regular & Urgent Cause Lists across Lahore, Rawalpindi, Multan, and Bahawalpur benches";
+            : courtCode === "LHC_BAHAWALPUR"
+              ? "Bahawalpur Bench (Last Hearing Status, Regular & Urgent Cause Lists)"
+              : "Last Hearing Status, Regular & Urgent Cause Lists across Lahore, Rawalpindi, Multan, and Bahawalpur benches";
       notFoundNotice =
         liveResult?.reason === "timeout" || liveResult?.reason === "http_error"
           ? `The ${courtDef.name} portal did not respond in time and no cached or RLA docket record was found. Please try again shortly, leave Case Number blank to view all registered ${courtDef.name} cases, or verify directly on the official portal below.`
@@ -1118,7 +1145,7 @@ export async function POST(request: NextRequest) {
         "This case was not found on the current active Supreme Court of Pakistan cause list or in our chambers registry. For historical or unfixed Supreme Court cases, verify directly on the official Supreme Court Online Case Information portal (reCAPTCHA-protected) below or contact our chambers clerk.";
     } else if (isDistrictPunjabCourt) {
       notFoundNotice = `No record was found in our tracker or RLA docket for "${rawCaseNumber}" in ${courtDef.name}. Leave Case Number blank to browse all registered ${courtDef.name} cases, verify on the official portal below, or contact our chambers clerk.`;
-    } else if (isCooperativeCourt) {
+    } else {
       notFoundNotice = `No record was found in our tracker or RLA docket for "${rawCaseNumber}" in ${courtDef.name}. Leave Case Number blank to view all registered ${courtDef.name} cases or contact our chambers clerk.`;
     }
 

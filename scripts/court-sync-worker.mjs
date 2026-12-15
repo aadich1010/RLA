@@ -28,9 +28,13 @@ const PORTAL_URLS = {
   LHC: "https://data.lhc.gov.pk/case_management/last_hearing_status",
   LHC_MULTAN: "https://data.lhc.gov.pk/case_management/last_hearing_status",
   LHC_RAWALPINDI: "https://data.lhc.gov.pk/case_management/last_hearing_status",
+  LHC_BAHAWALPUR: "https://data.lhc.gov.pk/case_management/last_hearing_status",
   SCP: "https://scp.gov.pk/OnlineCaseInformation",
+  FCC: null,
   DSC_LHR: "https://dsj.punjab.gov.pk/",
+  BOR: null,
   PCD_SECRETARY: null,
+  RACS: null,
   RCS: null,
   DRCS: null,
   CRCS: null,
@@ -40,15 +44,25 @@ const PORTAL_URLS = {
   DISTRICT_COURT: "https://dsj.punjab.gov.pk/",
   MODEL_TOWN_COURT: "https://dsj.punjab.gov.pk/",
   JUDICIAL_COMPLEX: "https://dsj.punjab.gov.pk/",
+  DEFAMATION_TRIBUNAL: null,
+  LABOUR_COURT: null,
+  PST: null,
+  FST: null,
+  DRUGS_COURT: null,
+  OTHER_COURTS: null,
 };
 
 const COURT_NAMES = {
   LHC: "Lahore High Court",
   LHC_MULTAN: "Multan Bench (LHC)",
   LHC_RAWALPINDI: "Rawalpindi Bench (LHC)",
+  LHC_BAHAWALPUR: "Bahawalpur Bench (LHC)",
   SCP: "Supreme Court of Pakistan",
+  FCC: "Federal Constitutional Court",
   DSC_LHR: "District & Sessions Courts Lahore",
+  BOR: "Board of Revenue (BOR)",
   PCD_SECRETARY: "PCD Secretary Court",
+  RACS: "Regulatory Authority Cooperative Societies",
   RCS: "RCS Court",
   DRCS: "DRCS Court",
   CRCS: "CRCS Court",
@@ -58,6 +72,12 @@ const COURT_NAMES = {
   DISTRICT_COURT: "District Court",
   MODEL_TOWN_COURT: "Model Town Court",
   JUDICIAL_COMPLEX: "Judicial Complex",
+  DEFAMATION_TRIBUNAL: "Defamation Tribunal",
+  LABOUR_COURT: "Labour Court",
+  PST: "Punjab Service Tribunal (PST)",
+  FST: "Federal Service Tribunal (FST)",
+  DRUGS_COURT: "Drugs Court",
+  OTHER_COURTS: "Other Courts",
 };
 
 const LHC_STATUS_ENDPOINT = "https://data.lhc.gov.pk/dynamic/case_status_result.php";
@@ -463,7 +483,13 @@ async function lookupLhc(caseNumber, caseYear, specificBench = null) {
   const hit = regional.find((r) => r.res.parsed !== null);
   if (hit?.res.parsed) {
     const resolvedCourtCode =
-      hit.bench === "R" ? "LHC_RAWALPINDI" : hit.bench === "M" ? "LHC_MULTAN" : "LHC";
+      hit.bench === "R"
+        ? "LHC_RAWALPINDI"
+        : hit.bench === "M"
+          ? "LHC_MULTAN"
+          : hit.bench === "B"
+            ? "LHC_BAHAWALPUR"
+            : "LHC";
     return {
       found: true,
       data: { ...hit.res.parsed, resolvedCourtCode },
@@ -590,6 +616,7 @@ async function runCourtLookup(courtCode, caseNumber, caseYear) {
   if (courtCode === "LHC") return lookupLhc(caseNumber, caseYear, null);
   if (courtCode === "LHC_MULTAN") return lookupLhc(caseNumber, caseYear, "M");
   if (courtCode === "LHC_RAWALPINDI") return lookupLhc(caseNumber, caseYear, "R");
+  if (courtCode === "LHC_BAHAWALPUR") return lookupLhc(caseNumber, caseYear, "B");
   if (courtCode === "SCP") return lookupScp(caseNumber, caseYear);
   return {
     found: false,

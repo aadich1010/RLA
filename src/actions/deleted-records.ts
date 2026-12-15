@@ -5,6 +5,10 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { requireAdminApi } from "@/lib/auth/admin";
 import { verifyAdminPassword } from "@/lib/auth/verify-password";
 import { getCourtCodeByName } from "@/config/courts";
+import {
+  getLatestPreviousHearingDate,
+  normalizePreviousHearingDates,
+} from "@/lib/utils/rla-case";
 import type {
   ActionResult,
   CaseForOption,
@@ -77,6 +81,10 @@ export async function restoreDeletedRecordAction(
 
     if (archived.source_table === "rla_cases") {
       const restoredCourtName = asStr("court_name");
+      const restoredPrevDates = normalizePreviousHearingDates(
+        d.previous_hearing_dates,
+        asStr("previous_hearing_date")
+      );
       const { error } = await supabase.from("rla_cases").insert({
         court_code:
           getCourtCodeByName(restoredCourtName) ??
@@ -89,9 +97,16 @@ export async function restoreDeletedRecordAction(
         case_title: typeof d.case_title === "string" ? d.case_title : "",
         petitioner_name: asStr("petitioner_name"),
         respondent_name: asStr("respondent_name"),
+        petitioner_bold: asBool("petitioner_bold", false),
+        respondent_bold: asBool("respondent_bold", false),
         petitioner_vs_respondent: asStr("petitioner_vs_respondent"),
+        referred_by_name: asStr("referred_by_name"),
+        referred_by_phone: asStr("referred_by_phone"),
         location: asStr("location"),
-        previous_hearing_date: asStr("previous_hearing_date"),
+        previous_hearing_date:
+          getLatestPreviousHearingDate(restoredPrevDates) ??
+          asStr("previous_hearing_date"),
+        previous_hearing_dates: restoredPrevDates,
         current_hearing_date: asStr("current_hearing_date"),
         next_hearing_date: asStr("next_hearing_date"),
         case_for: (asStr("case_for") as CaseForOption | null) ?? null,

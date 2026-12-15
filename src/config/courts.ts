@@ -4,9 +4,13 @@ export const COURT_CODES = [
   "LHC",
   "LHC_MULTAN",
   "LHC_RAWALPINDI",
+  "LHC_BAHAWALPUR",
   "SCP",
+  "FCC",
   "DSC_LHR",
+  "BOR",
   "PCD_SECRETARY",
+  "RACS",
   "RCS",
   "DRCS",
   "CRCS",
@@ -16,6 +20,12 @@ export const COURT_CODES = [
   "DISTRICT_COURT",
   "MODEL_TOWN_COURT",
   "JUDICIAL_COMPLEX",
+  "DEFAMATION_TRIBUNAL",
+  "LABOUR_COURT",
+  "PST",
+  "FST",
+  "DRUGS_COURT",
+  "OTHER_COURTS",
 ] as const;
 
 export const RLA_CASES_FORUM_CODE = "RLA_CASES" as const;
@@ -51,12 +61,28 @@ export const COURTS: CourtDefinition[] = [
     lookupEndpointEnvKey: "COURT_LHC_LOOKUP_ENDPOINT",
   },
   {
+    code: "LHC_BAHAWALPUR",
+    name: "Bahawalpur Bench (LHC)",
+    shortName: "Bahawalpur Bench",
+    jurisdiction: "Lahore High Court — Bahawalpur Bench",
+    portalUrlEnvKey: "COURT_LHC_PORTAL_URL",
+    lookupEndpointEnvKey: "COURT_LHC_LOOKUP_ENDPOINT",
+  },
+  {
     code: "SCP",
     name: "Supreme Court of Pakistan",
     shortName: "SCP",
     jurisdiction: "Apex Court — Islamabad & Lahore Registry",
     portalUrlEnvKey: "COURT_SCP_PORTAL_URL",
     lookupEndpointEnvKey: "COURT_SCP_LOOKUP_ENDPOINT",
+  },
+  {
+    code: "FCC",
+    name: "Federal Constitutional Court",
+    shortName: "FCC",
+    jurisdiction: "Federal Constitutional Court of Pakistan",
+    portalUrlEnvKey: "COURT_FCC_PORTAL_URL",
+    lookupEndpointEnvKey: "COURT_FCC_LOOKUP_ENDPOINT",
   },
   {
     code: "DSC_LHR",
@@ -67,12 +93,28 @@ export const COURTS: CourtDefinition[] = [
     lookupEndpointEnvKey: "COURT_DSC_LHR_LOOKUP_ENDPOINT",
   },
   {
+    code: "BOR",
+    name: "Board of Revenue (BOR)",
+    shortName: "BOR",
+    jurisdiction: "Board of Revenue, Punjab",
+    portalUrlEnvKey: "COURT_BOR_PORTAL_URL",
+    lookupEndpointEnvKey: "COURT_BOR_LOOKUP_ENDPOINT",
+  },
+  {
     code: "PCD_SECRETARY",
     name: "PCD Secretary Court",
     shortName: "PCD Secretary Court",
     jurisdiction: "Punjab Cooperative Department — Secretary Cooperative Court",
     portalUrlEnvKey: "COURT_PCD_SECRETARY_PORTAL_URL",
     lookupEndpointEnvKey: "COURT_PCD_SECRETARY_LOOKUP_ENDPOINT",
+  },
+  {
+    code: "RACS",
+    name: "Regulatory Authority Cooperative Societies",
+    shortName: "Regulatory Authority Cooperative Societies",
+    jurisdiction: "Regulatory Authority for Cooperative Societies, Punjab",
+    portalUrlEnvKey: "COURT_RACS_PORTAL_URL",
+    lookupEndpointEnvKey: "COURT_RACS_LOOKUP_ENDPOINT",
   },
   {
     code: "RCS",
@@ -146,6 +188,54 @@ export const COURTS: CourtDefinition[] = [
     portalUrlEnvKey: "COURT_DSC_LHR_PORTAL_URL",
     lookupEndpointEnvKey: "COURT_JUDICIAL_COMPLEX_LOOKUP_ENDPOINT",
   },
+  {
+    code: "DEFAMATION_TRIBUNAL",
+    name: "Defamation Tribunal",
+    shortName: "Defamation Tribunal",
+    jurisdiction: "Defamation Tribunal, Punjab",
+    portalUrlEnvKey: "COURT_DEFAMATION_TRIBUNAL_PORTAL_URL",
+    lookupEndpointEnvKey: "COURT_DEFAMATION_TRIBUNAL_LOOKUP_ENDPOINT",
+  },
+  {
+    code: "LABOUR_COURT",
+    name: "Labour Court",
+    shortName: "Labour Court",
+    jurisdiction: "Punjab Labour Courts",
+    portalUrlEnvKey: "COURT_LABOUR_COURT_PORTAL_URL",
+    lookupEndpointEnvKey: "COURT_LABOUR_COURT_LOOKUP_ENDPOINT",
+  },
+  {
+    code: "PST",
+    name: "Punjab Service Tribunal (PST)",
+    shortName: "PST",
+    jurisdiction: "Punjab Service Tribunal, Lahore",
+    portalUrlEnvKey: "COURT_PST_PORTAL_URL",
+    lookupEndpointEnvKey: "COURT_PST_LOOKUP_ENDPOINT",
+  },
+  {
+    code: "FST",
+    name: "Federal Service Tribunal (FST)",
+    shortName: "FST",
+    jurisdiction: "Federal Service Tribunal, Islamabad & Lahore Bench",
+    portalUrlEnvKey: "COURT_FST_PORTAL_URL",
+    lookupEndpointEnvKey: "COURT_FST_LOOKUP_ENDPOINT",
+  },
+  {
+    code: "DRUGS_COURT",
+    name: "Drugs Court",
+    shortName: "Drugs Court",
+    jurisdiction: "Drugs Court, Punjab",
+    portalUrlEnvKey: "COURT_DRUGS_COURT_PORTAL_URL",
+    lookupEndpointEnvKey: "COURT_DRUGS_COURT_LOOKUP_ENDPOINT",
+  },
+  {
+    code: "OTHER_COURTS",
+    name: "Other Courts",
+    shortName: "Other Courts",
+    jurisdiction: "Other Courts & Specialized Tribunals",
+    portalUrlEnvKey: "COURT_OTHER_COURTS_PORTAL_URL",
+    lookupEndpointEnvKey: "COURT_OTHER_COURTS_LOOKUP_ENDPOINT",
+  },
 ];
 
 export const COURT_MAP: Record<CourtCode, CourtDefinition> = Object.fromEntries(
@@ -175,7 +265,11 @@ export function getCourtCodeByName(
 ): CourtCode | null {
   const normalized = courtName?.trim().toLowerCase();
   if (!normalized) return null;
-  const match = COURTS.find((court) => court.name.toLowerCase() === normalized);
+  const match = COURTS.find(
+    (court) =>
+      court.name.toLowerCase() === normalized ||
+      court.shortName.toLowerCase() === normalized
+  );
   return match?.code ?? null;
 }
 
@@ -217,9 +311,13 @@ export const COURT_NAME_LIST = [
   "Lahore High Court",
   "Multan Bench (LHC)",
   "Rawalpindi Bench (LHC)",
+  "Bahawalpur Bench (LHC)",
   "Supreme Court of Pakistan",
+  "Federal Constitutional Court",
   "District & Sessions Courts Lahore",
+  "Board of Revenue (BOR)",
   "PCD Secretary Court",
+  "Regulatory Authority Cooperative Societies",
   "RCS Court",
   "DRCS Court",
   "CRCS Court",
@@ -229,11 +327,26 @@ export const COURT_NAME_LIST = [
   "District Court",
   "Model Town Court",
   "Judicial Complex",
+  "Defamation Tribunal",
+  "Labour Court",
+  "Punjab Service Tribunal (PST)",
+  "Federal Service Tribunal (FST)",
+  "Drugs Court",
   "Appellate Tribunal Inland Revenue (ATIR)",
   "Banking Court Lahore",
   "Intellectual Property Tribunal Lahore",
   "Special Court (Offences in Banks)",
   "Customs Appellate Tribunal",
+  "Other Courts",
 ] as const;
 
-export const CASE_FOR_OPTIONS = ["Reply", "Notice", "Argument"] as const;
+export const CASE_FOR_OPTIONS = [
+  "Reply",
+  "Notice",
+  "Argument",
+  "Proclamation",
+  "Evidence Plaintiff",
+  "Evidence Defendant",
+  "Cross Examination",
+  "12(2) CPC",
+] as const;

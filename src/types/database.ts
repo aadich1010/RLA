@@ -1,6 +1,14 @@
 export type InquiryStatus = "pending" | "contacted" | "closed";
 export type AdminRole = "super_admin" | "admin" | "clerk";
-export type CaseForOption = "Reply" | "Notice" | "Argument";
+export type CaseForOption =
+  | "Reply"
+  | "Notice"
+  | "Argument"
+  | "Proclamation"
+  | "Evidence Plaintiff"
+  | "Evidence Defendant"
+  | "Cross Examination"
+  | "12(2) CPC";
 export type DeletedRecordSourceTable =
   | "rla_cases"
   | "tracked_cases"
@@ -10,9 +18,13 @@ export type CourtCode =
   | "LHC"
   | "LHC_MULTAN"
   | "LHC_RAWALPINDI"
+  | "LHC_BAHAWALPUR"
   | "SCP"
+  | "FCC"
   | "DSC_LHR"
+  | "BOR"
   | "PCD_SECRETARY"
+  | "RACS"
   | "RCS"
   | "DRCS"
   | "CRCS"
@@ -21,7 +33,13 @@ export type CourtCode =
   | "CIVIL_COURT"
   | "DISTRICT_COURT"
   | "MODEL_TOWN_COURT"
-  | "JUDICIAL_COMPLEX";
+  | "JUDICIAL_COMPLEX"
+  | "DEFAMATION_TRIBUNAL"
+  | "LABOUR_COURT"
+  | "PST"
+  | "FST"
+  | "DRUGS_COURT"
+  | "OTHER_COURTS";
 export type TrackedCaseSourceType = "manual" | "court_portal";
 export type CourtSyncJobStatus =
   | "pending"
@@ -132,9 +150,14 @@ export type RlaCaseRow = {
   case_title: string | null;
   petitioner_name: string | null;
   respondent_name: string | null;
+  petitioner_bold: boolean;
+  respondent_bold: boolean;
   petitioner_vs_respondent: string | null;
+  referred_by_name: string | null;
+  referred_by_phone: string | null;
   location: string | null;
   previous_hearing_date: string | null;
+  previous_hearing_dates: string[];
   current_hearing_date: string | null;
   next_hearing_date: string | null;
   case_for: CaseForOption | null;
@@ -351,9 +374,14 @@ export type Database = {
           case_title?: string | null;
           petitioner_name?: string | null;
           respondent_name?: string | null;
+          petitioner_bold?: boolean;
+          respondent_bold?: boolean;
           petitioner_vs_respondent?: string | null;
+          referred_by_name?: string | null;
+          referred_by_phone?: string | null;
           location?: string | null;
           previous_hearing_date?: string | null;
+          previous_hearing_dates?: string[];
           current_hearing_date?: string | null;
           next_hearing_date?: string | null;
           case_for?: CaseForOption | null;
@@ -381,9 +409,14 @@ export type Database = {
           case_title?: string | null;
           petitioner_name?: string | null;
           respondent_name?: string | null;
+          petitioner_bold?: boolean;
+          respondent_bold?: boolean;
           petitioner_vs_respondent?: string | null;
+          referred_by_name?: string | null;
+          referred_by_phone?: string | null;
           location?: string | null;
           previous_hearing_date?: string | null;
+          previous_hearing_dates?: string[];
           current_hearing_date?: string | null;
           next_hearing_date?: string | null;
           case_for?: CaseForOption | null;

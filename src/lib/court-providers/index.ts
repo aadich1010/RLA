@@ -64,9 +64,13 @@ const DEFAULT_VERIFIED_PORTAL_URLS: Record<CourtCode, string | null> = {
   LHC: "https://data.lhc.gov.pk/case_management/last_hearing_status",
   LHC_MULTAN: "https://data.lhc.gov.pk/case_management/last_hearing_status",
   LHC_RAWALPINDI: "https://data.lhc.gov.pk/case_management/last_hearing_status",
+  LHC_BAHAWALPUR: "https://data.lhc.gov.pk/case_management/last_hearing_status",
   SCP: "https://scp.gov.pk/OnlineCaseInformation",
+  FCC: null,
   DSC_LHR: "https://dsj.punjab.gov.pk/",
+  BOR: null,
   PCD_SECRETARY: null,
+  RACS: null,
   RCS: null,
   DRCS: null,
   CRCS: null,
@@ -76,6 +80,12 @@ const DEFAULT_VERIFIED_PORTAL_URLS: Record<CourtCode, string | null> = {
   DISTRICT_COURT: "https://dsj.punjab.gov.pk/",
   MODEL_TOWN_COURT: "https://dsj.punjab.gov.pk/",
   JUDICIAL_COMPLEX: "https://dsj.punjab.gov.pk/",
+  DEFAMATION_TRIBUNAL: null,
+  LABOUR_COURT: null,
+  PST: null,
+  FST: null,
+  DRUGS_COURT: null,
+  OTHER_COURTS: null,
 };
 
 const DEFAULT_VERIFIED_LOOKUP_ENDPOINTS: Record<CourtCode, string | null> = {
@@ -83,11 +93,15 @@ const DEFAULT_VERIFIED_LOOKUP_ENDPOINTS: Record<CourtCode, string | null> = {
   LHC: "https://data.lhc.gov.pk/dynamic/case_status_result.php",
   LHC_MULTAN: "https://data.lhc.gov.pk/dynamic/case_status_result.php",
   LHC_RAWALPINDI: "https://data.lhc.gov.pk/dynamic/case_status_result.php",
+  LHC_BAHAWALPUR: "https://data.lhc.gov.pk/dynamic/case_status_result.php",
   // Verified public SCP Cause List page serving active benches JSON on GET
   SCP: "https://scp.gov.pk/CauseListSearch",
-  // District/Sessions/Cooperative courts are CAPTCHA-protected or clerk-maintained
+  // District/Sessions/Cooperative/Tribunal courts are CAPTCHA-protected or clerk-maintained
+  FCC: null,
   DSC_LHR: null,
+  BOR: null,
   PCD_SECRETARY: null,
+  RACS: null,
   RCS: null,
   DRCS: null,
   CRCS: null,
@@ -97,6 +111,12 @@ const DEFAULT_VERIFIED_LOOKUP_ENDPOINTS: Record<CourtCode, string | null> = {
   DISTRICT_COURT: null,
   MODEL_TOWN_COURT: null,
   JUDICIAL_COMPLEX: null,
+  DEFAMATION_TRIBUNAL: null,
+  LABOUR_COURT: null,
+  PST: null,
+  FST: null,
+  DRUGS_COURT: null,
+  OTHER_COURTS: null,
 };
 
 const LHC_REGULAR_CAUSE_LIST_ENDPOINT =
@@ -962,16 +982,27 @@ export async function fetchLiveCourtCase(
   const courtDef = getCourtByCode(req.court);
 
   // 1) Lahore High Court — supports Principal Seat (LHC), Multan Bench (LHC_MULTAN),
-  //    and Rawalpindi Bench (LHC_RAWALPINDI) across Last Hearing + Urgent + Regular Cause Lists.
+  //    Rawalpindi Bench (LHC_RAWALPINDI), and Bahawalpur Bench (LHC_BAHAWALPUR)
+  //    across Last Hearing + Urgent + Regular Cause Lists.
   if (
     req.court === "LHC" ||
     req.court === "LHC_MULTAN" ||
-    req.court === "LHC_RAWALPINDI"
+    req.court === "LHC_RAWALPINDI" ||
+    req.court === "LHC_BAHAWALPUR"
   ) {
     const searchToken = buildLhcSearchToken(req.caseNumber, req.year);
 
-    if (req.court === "LHC_MULTAN" || req.court === "LHC_RAWALPINDI") {
-      const targetBench = req.court === "LHC_MULTAN" ? "M" : "R";
+    if (
+      req.court === "LHC_MULTAN" ||
+      req.court === "LHC_RAWALPINDI" ||
+      req.court === "LHC_BAHAWALPUR"
+    ) {
+      const targetBench =
+        req.court === "LHC_MULTAN"
+          ? "M"
+          : req.court === "LHC_RAWALPINDI"
+            ? "R"
+            : "B";
       const benchResult = await queryLhcBench(
         endpoint,
         targetBench,
@@ -1045,7 +1076,9 @@ export async function fetchLiveCourtCase(
           ? "LHC_RAWALPINDI"
           : matchedRegional.bench === "M"
             ? "LHC_MULTAN"
-            : "LHC";
+            : matchedRegional.bench === "B"
+              ? "LHC_BAHAWALPUR"
+              : "LHC";
 
       return {
         attempted: true,

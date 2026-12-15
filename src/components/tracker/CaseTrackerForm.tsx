@@ -36,6 +36,8 @@ import {
   formatRelativeTime,
   formatShortDate,
 } from "@/lib/utils/format";
+import { normalizePreviousHearingDates } from "@/lib/utils/rla-case";
+import { CaseTitleText } from "@/components/ui/CaseTitleText";
 
 function formatHearingValue(value: string | null | undefined): string {
   if (!value || !value.trim()) return "To be fixed / awaiting cause list";
@@ -315,8 +317,24 @@ export function CaseTrackerForm() {
                       ? ` • Sr. No. ${activeSingleItem.serialNumber}`
                       : ""}
                   </p>
-                  <h3 className="mt-1.5 font-serif text-2xl font-medium text-ivory">
-                    {activeSingleItem.caseTitle}
+                  <h3 className="mt-1.5 font-serif text-2xl font-normal text-ivory">
+                    {activeSingleItem.petitionerBold ||
+                    activeSingleItem.respondentBold ? (
+                      <CaseTitleText
+                        caseTitle={
+                          activeSingleItem.caseTitle ||
+                          activeSingleItem.petitionerVsRespondent
+                        }
+                        petitionerName={activeSingleItem.petitionerName}
+                        respondentName={activeSingleItem.respondentName}
+                        petitionerBold={activeSingleItem.petitionerBold}
+                        respondentBold={activeSingleItem.respondentBold}
+                        fallback={activeSingleItem.caseTitle}
+                        vsClassName="text-champagne/90"
+                      />
+                    ) : (
+                      activeSingleItem.caseTitle
+                    )}
                   </h3>
                   <p className="mt-1 font-data text-sm text-ivory/75">
                     {activeSingleItem.caseNumber
@@ -407,10 +425,18 @@ export function CaseTrackerForm() {
                 <p className="text-[11px] font-semibold uppercase tracking-[0.15em] text-mutedslate">
                   Petitioner vs. Respondent
                 </p>
-                <p className="mt-2 text-sm font-semibold text-midnight">
-                  {activeSingleItem.petitionerVsRespondent ||
-                    activeSingleItem.caseTitle ||
-                    "Pending clerk entry"}
+                <p className="mt-2 text-sm text-midnight">
+                  <CaseTitleText
+                    caseTitle={
+                      activeSingleItem.petitionerVsRespondent ||
+                      activeSingleItem.caseTitle
+                    }
+                    petitionerName={activeSingleItem.petitionerName}
+                    respondentName={activeSingleItem.respondentName}
+                    petitionerBold={activeSingleItem.petitionerBold}
+                    respondentBold={activeSingleItem.respondentBold}
+                    fallback="Pending clerk entry"
+                  />
                 </p>
               </div>
 
@@ -450,17 +476,37 @@ export function CaseTrackerForm() {
                 </div>
               )}
 
-              {activeSingleItem.previousHearingDate && (
-                <div className="rounded-sm border border-midnight/10 bg-ivory/60 p-4">
-                  <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.15em] text-mutedslate">
-                    <CalendarClock className="h-3.5 w-3.5 text-champagne" />
-                    Previous Hearing Date
-                  </p>
-                  <p className="mt-2 font-data text-sm font-medium text-midnight">
-                    {formatHearingValue(activeSingleItem.previousHearingDate)}
-                  </p>
-                </div>
-              )}
+              {(() => {
+                const prevDates = normalizePreviousHearingDates(
+                  activeSingleItem.previousHearingDates,
+                  activeSingleItem.previousHearingDate
+                );
+                if (prevDates.length === 0) return null;
+                return (
+                  <div className="rounded-sm border border-midnight/10 bg-ivory/60 p-4">
+                    <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.15em] text-mutedslate">
+                      <CalendarClock className="h-3.5 w-3.5 text-champagne" />
+                      Previous Hearing Date{prevDates.length > 1 ? "s" : ""}
+                    </p>
+                    {prevDates.length === 1 ? (
+                      <p className="mt-2 font-data text-sm font-medium text-midnight">
+                        {formatHearingValue(prevDates[0])}
+                      </p>
+                    ) : (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {prevDates.map((d, idx) => (
+                          <span
+                            key={`${d}-${idx}`}
+                            className="inline-flex items-center rounded-sm border border-midnight/15 bg-white px-2 py-0.5 font-data text-xs font-medium text-midnight"
+                          >
+                            {formatHearingValue(d)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {activeSingleItem.currentHearingDate &&
                 (activeSingleItem.location || activeSingleItem.benchJudge) && (
@@ -739,8 +785,15 @@ export function CaseTrackerForm() {
                       </td>
 
                       <td className="max-w-[240px] px-4 py-3.5 align-top">
-                        <p className="font-semibold leading-snug text-midnight">
-                          {item.caseTitle}
+                        <p className="leading-snug text-midnight">
+                          <CaseTitleText
+                            caseTitle={item.caseTitle}
+                            petitionerName={item.petitionerName}
+                            respondentName={item.respondentName}
+                            petitionerBold={item.petitionerBold}
+                            respondentBold={item.respondentBold}
+                            fallback={item.caseTitle}
+                          />
                         </p>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
                           {item.caseFor && (
@@ -795,11 +848,30 @@ export function CaseTrackerForm() {
                               Curr: {formatHearingValue(item.currentHearingDate)}
                             </p>
                           )}
-                          {item.previousHearingDate && (
-                            <p className="text-mutedslate/80">
-                              Prev: {formatHearingValue(item.previousHearingDate)}
-                            </p>
-                          )}
+                          {(() => {
+                            const prevDates = normalizePreviousHearingDates(
+                              item.previousHearingDates,
+                              item.previousHearingDate
+                            );
+                            if (prevDates.length === 0) return null;
+                            const visible = prevDates.slice(0, 2);
+                            const extra = prevDates.length - visible.length;
+                            return (
+                              <div className="text-mutedslate/80">
+                                {visible.map((d, idx) => (
+                                  <p key={`${d}-${idx}`}>
+                                    {idx === 0 ? "Prev: " : "      "}
+                                    {formatHearingValue(d)}
+                                  </p>
+                                ))}
+                                {extra > 0 && (
+                                  <p className="text-[10px] font-medium text-champagne">
+                                    +{extra} more previous
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </div>
                         {item.caseStatus &&
                           item.caseStatus !== `Fixed for ${item.caseFor}` && (

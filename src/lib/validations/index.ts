@@ -193,6 +193,10 @@ export const rlaCaseSchema = z.object({
   caseNumber: optionalTrimmedString(120),
   petitionerName: optionalTrimmedString(140),
   respondentName: optionalTrimmedString(140),
+  petitionerBold: z.boolean().default(false),
+  respondentBold: z.boolean().default(false),
+  referredByName: optionalTrimmedString(160),
+  referredByPhone: optionalTrimmedString(40),
   courtName: z
     .string()
     .trim()
@@ -213,7 +217,7 @@ export const rlaCaseSchema = z.object({
     .refine(
       (val) =>
         !val || (CASE_FOR_OPTIONS as readonly string[]).includes(val),
-      { message: "Please select Reply, Notice, or Argument." }
+      { message: "Please select a valid purpose from the dropdown list." }
     )
     .transform((val) =>
       val && val.trim().length > 0
@@ -221,6 +225,30 @@ export const rlaCaseSchema = z.object({
         : null
     ),
   previousHearingDate: optionalIsoDateString,
+  previousHearingDates: z
+    .array(
+      z
+        .string()
+        .trim()
+        .refine((val) => !val || isValidIsoDate(val), {
+          message: "Please provide valid previous hearing dates (YYYY-MM-DD).",
+        })
+    )
+    .max(200, "At most 200 previous hearing dates are allowed.")
+    .optional()
+    .default([])
+    .transform((dates) => {
+      const seen = new Set<string>();
+      const clean: string[] = [];
+      for (const item of dates) {
+        const trimmed = item.trim();
+        if (trimmed && !seen.has(trimmed)) {
+          seen.add(trimmed);
+          clean.push(trimmed);
+        }
+      }
+      return clean;
+    }),
   currentHearingDate: optionalIsoDateString,
   nextHearingDate: optionalIsoDateString,
   location: optionalTrimmedString(200),

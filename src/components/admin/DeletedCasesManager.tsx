@@ -28,6 +28,10 @@ import {
 } from "@/actions/deleted-records";
 import { formatDateTime, formatShortDate } from "@/lib/utils/format";
 import { printDetailSheet } from "@/lib/utils/print";
+import {
+  formatReferredBy,
+  normalizePreviousHearingDates,
+} from "@/lib/utils/rla-case";
 import { cn } from "@/lib/utils/cn";
 
 const SOURCE_LABELS: Record<DeletedRecordSourceTable, string> = {
@@ -115,9 +119,16 @@ export function DeletedCasesManager({
 
   function handlePrint(row: DeletedRecordRow) {
     const d = row.record_data ?? {};
-    const prevDate = getStringField(d, "previous_hearing_date");
+    const prevDates = normalizePreviousHearingDates(
+      d.previous_hearing_dates,
+      getStringField(d, "previous_hearing_date")
+    );
     const currDate = getStringField(d, "current_hearing_date");
     const nextDate = getStringField(d, "next_hearing_date");
+    const referredBy = formatReferredBy(
+      getStringField(d, "referred_by_name"),
+      getStringField(d, "referred_by_phone")
+    );
 
     printDetailSheet({
       documentTitle: `Deleted ${SOURCE_LABELS[row.source_table]} - ${row.title}`,
@@ -129,10 +140,15 @@ export function DeletedCasesManager({
         { label: "Title / Name", value: row.title || "—" },
         { label: "Court / Area", value: row.court_name ?? "—" },
         { label: "Location / Bench", value: row.location ?? "—" },
+        { label: "Referred By", value: referredBy ?? "—" },
         { label: "For", value: getStringField(d, "case_for") ?? "—" },
         {
-          label: "Previous Hearing Date",
-          value: prevDate ? formatShortDate(prevDate) : "—",
+          label: "Previous Dates of Hearing",
+          value:
+            prevDates.length > 0
+              ? prevDates.map((dt) => formatShortDate(dt)).join("\n")
+              : "—",
+          preWrap: true,
         },
         {
           label: "Current Date of Hearing",

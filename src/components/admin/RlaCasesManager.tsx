@@ -20,12 +20,15 @@ import {
   FileDown,
   ChevronDown,
   Check,
+  Phone,
+  UserCheck,
 } from "lucide-react";
 import type { CaseForOption, PaginatedResult, RlaCaseRow } from "@/types";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { Pagination } from "@/components/ui/Pagination";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { FileUploader } from "@/components/ui/FileUploader";
+import { CaseTitleText } from "@/components/ui/CaseTitleText";
 import { RowActionMatrix } from "@/components/admin/RowActionMatrix";
 import { ProtectedDeleteDialog } from "@/components/admin/ProtectedDeleteDialog";
 import {
@@ -37,6 +40,12 @@ import { PRACTICE_AREA_NAMES } from "@/config/practice-areas";
 import { CASE_FOR_OPTIONS, COURT_NAME_LIST } from "@/config/courts";
 import { formatShortDate } from "@/lib/utils/format";
 import { escapeHtml, openPrintDocument } from "@/lib/utils/print";
+import {
+  formatCaseTitleHtml,
+  formatReferredBy,
+  normalizePreviousHearingDates,
+  splitCaseTitleParties,
+} from "@/lib/utils/rla-case";
 import { cn } from "@/lib/utils/cn";
 
 interface RlaCasesManagerProps {
@@ -55,34 +64,6 @@ function getRowDisplayTitle(row: RlaCaseRow): string {
   );
 }
 
-function splitCaseTitleParties(
-  title?: string | null,
-  petitioner?: string | null,
-  respondent?: string | null
-): { petitioner: string; respondent: string } {
-  if (petitioner || respondent) {
-    return {
-      petitioner: petitioner ?? "",
-      respondent: respondent ?? "",
-    };
-  }
-
-  const safeTitle = title?.trim() ?? "";
-  if (!safeTitle) {
-    return { petitioner: "", respondent: "" };
-  }
-
-  const parts = safeTitle.split(/\s+(?:v\/s\.?|vs\.?|versus)\s+/i);
-  if (parts.length >= 2) {
-    return {
-      petitioner: parts[0]?.trim() ?? "",
-      respondent: parts.slice(1).join(" V/s ").trim(),
-    };
-  }
-
-  return { petitioner: safeTitle, respondent: "" };
-}
-
 export function RlaCasesManager({
   data,
   nextSerialNumber,
@@ -95,6 +76,8 @@ export function RlaCasesManager({
   const [, startTransition] = useTransition();
   const dateInputRef = useRef<HTMLInputElement | null>(null);
   const courtDropdownRef = useRef<HTMLDivElement | null>(null);
+  const prevDateInputRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const pendingFocusPrevDateIdxRef = useRef<number | null>(null);
 
   const [search, setSearch] = useState(initialSearch);
   const [dateFilter, setDateFilter] = useState(initialDate);
@@ -112,9 +95,13 @@ export function RlaCasesManager({
   const [caseNumber, setCaseNumber] = useState("");
   const [petitionerName, setPetitionerName] = useState("");
   const [respondentName, setRespondentName] = useState("");
+  const [petitionerBold, setPetitionerBold] = useState(false);
+  const [respondentBold, setRespondentBold] = useState(false);
+  const [referredByName, setReferredByName] = useState("");
+  const [referredByPhone, setReferredByPhone] = useState("");
   const [courtName, setCourtName] = useState("");
   const [location, setLocation] = useState("");
-  const [previousHearingDate, setPreviousHearingDate] = useState("");
+  const [previousHearingDates, setPreviousHearingDates] = useState<string[]>([""]);
   const [currentHearingDate, setCurrentHearingDate] = useState("");
   const [nextHearingDate, setNextHearingDate] = useState("");
   const [caseFor, setCaseFor] = useState<CaseForOption | "">("");
@@ -125,6 +112,35 @@ export function RlaCasesManager({
   const [isPublished, setIsPublished] = useState(true);
   const [selectedPdf, setSelectedPdf] = useState<File | null>(null);
   const [removePdf, setRemovePdf] = useState(false);
+
+  useEffect(() => {
+    const idx = pendingFocusPrevDateIdxRef.current;
+    if (idx !== null) {
+      pendingFocusPrevDateIdxRef.current = null;
+      prevDateInputRefs.current[idx]?.focus();
+    }
+  }, [previousHearingDates.length]);
+
+  function addPreviousHearingDateField() {
+    setPreviousHearingDates((prev) => {
+      if (prev.length >= 200) return prev;
+      pendingFocusPrevDateIdxRef.current = prev.length;
+      return [...prev, ""];
+    });
+  }
+
+  function updatePreviousHearingDateField(index: number, value: string) {
+    setPreviousHearingDates((prev) =>
+      prev.map((item, i) => (i === index ? value : item))
+    );
+  }
+
+  function removePreviousHearingDateField(index: number) {
+    setPreviousHearingDates((prev) => {
+      if (prev.length <= 1) return [""];
+      return prev.filter((_, i) => i !== index);
+    });
+  }
 
   function applyFilters(nextSearch: string, nextDate: string, nextCourt: string) {
     const qs = new URLSearchParams();
@@ -201,6 +217,26 @@ export function RlaCasesManager({
 
   function printSingleCase(row: RlaCaseRow) {
     const displayTitle = getRowDisplayTitle(row);
+    const titleHtml = formatCaseTitleHtml({
+      caseTitle: row.case_title || row.petitioner_vs_respondent,
+      petitionerName: row.petitioner_name,
+      respondentName: row.respondent_name,
+      petitionerBold: row.petitioner_bold,
+      respondentBold: row.respondent_bold,
+      fallback: displayTitle,
+    });
+    const prevDates = normalizePreviousHearingDates(
+      row.previous_hearing_dates,
+      row.previous_hearing_date
+    );
+    const prevDatesHtml =
+      prevDates.length > 0
+        ? prevDates.map((d) => escapeHtml(formatShortDate(d))).join("<br />")
+        : "—";
+    const referredByDisplay = formatReferredBy(
+      row.referred_by_name,
+      row.referred_by_phone
+    );
     const displayYear = row.year || row.case_year || "—";
     const bodyHtml = `
       <h2>RLA Case Brief — Sr. No. 1</h2>
@@ -208,10 +244,11 @@ export function RlaCasesManager({
         <tbody>
           <tr><td class="detail-label">Sr. No.</td><td>1</td></tr>
           <tr><td class="detail-label">Case Number</td><td>${escapeHtml(row.case_number)}</td></tr>
-          <tr><td class="detail-label">Case Title</td><td><strong>${escapeHtml(displayTitle)}</strong></td></tr>
+          <tr><td class="detail-label">Case Title</td><td>${titleHtml}</td></tr>
           <tr><td class="detail-label">Court / Tribunal</td><td>${escapeHtml(row.court_name)}</td></tr>
           <tr><td class="detail-label">Location</td><td>${escapeHtml(row.location)}</td></tr>
-          <tr><td class="detail-label">Previous Hearing Date</td><td>${row.previous_hearing_date ? escapeHtml(formatShortDate(row.previous_hearing_date)) : "—"}</td></tr>
+          <tr><td class="detail-label">Referred By</td><td>${escapeHtml(referredByDisplay)}</td></tr>
+          <tr><td class="detail-label">Previous Dates of Hearing</td><td>${prevDatesHtml}</td></tr>
           <tr><td class="detail-label">Current Date of Hearing</td><td>${row.current_hearing_date ? escapeHtml(formatShortDate(row.current_hearing_date)) : "—"}</td></tr>
           <tr><td class="detail-label">Next Date of Hearing</td><td><strong>${row.next_hearing_date ? escapeHtml(formatShortDate(row.next_hearing_date)) : "—"}</strong></td></tr>
           <tr><td class="detail-label">For</td><td>${row.case_for ? `<span class="badge">${escapeHtml(row.case_for)}</span>` : "—"}</td></tr>
@@ -247,10 +284,24 @@ export function RlaCasesManager({
       .map((row, index) => {
         const printSerialNumber = index + 1;
         const displayTitle = getRowDisplayTitle(row);
+        const titleHtml = formatCaseTitleHtml({
+          caseTitle: row.case_title || row.petitioner_vs_respondent,
+          petitionerName: row.petitioner_name,
+          respondentName: row.respondent_name,
+          petitionerBold: row.petitioner_bold,
+          respondentBold: row.respondent_bold,
+          fallback: displayTitle,
+        });
         const displayYear = row.year || row.case_year;
-        const hearings = [
+        const prevDates = normalizePreviousHearingDates(
+          row.previous_hearing_dates,
           row.previous_hearing_date
-            ? `Prev: ${escapeHtml(formatShortDate(row.previous_hearing_date))}`
+        );
+        const hearings = [
+          prevDates.length > 0
+            ? `Prev: ${prevDates
+                .map((d) => escapeHtml(formatShortDate(d)))
+                .join(", ")}`
             : null,
           row.current_hearing_date
             ? `Curr: ${escapeHtml(formatShortDate(row.current_hearing_date))}`
@@ -265,7 +316,7 @@ export function RlaCasesManager({
         return `<tr>
           <td style="width:56px;font-weight:600;white-space:nowrap;">${printSerialNumber}</td>
           <td>${escapeHtml([row.case_number, displayYear].filter(Boolean).join(" / "))}</td>
-          <td><strong>${escapeHtml(displayTitle)}</strong></td>
+          <td>${titleHtml}</td>
           <td>${escapeHtml(row.court_name)}${row.location ? `<br /><span class="muted">${escapeHtml(row.location)}</span>` : ""}</td>
           <td style="white-space:nowrap;">${row.case_for ? `<span class="badge">${escapeHtml(row.case_for)}</span>` : "—"}</td>
           <td>${hearings || "—"}</td>
@@ -303,9 +354,13 @@ export function RlaCasesManager({
     setCaseNumber("");
     setPetitionerName("");
     setRespondentName("");
+    setPetitionerBold(false);
+    setRespondentBold(false);
+    setReferredByName("");
+    setReferredByPhone("");
     setCourtName("");
     setLocation("");
-    setPreviousHearingDate("");
+    setPreviousHearingDates([""]);
     setCurrentHearingDate("");
     setNextHearingDate("");
     setCaseFor("");
@@ -330,14 +385,22 @@ export function RlaCasesManager({
       (COURT_NAME_LIST as readonly string[]).includes(item.court_name)
         ? item.court_name
         : "";
+    const existingPrevDates = normalizePreviousHearingDates(
+      item.previous_hearing_dates,
+      item.previous_hearing_date
+    );
 
     setEditing(item);
     setCaseNumber(item.case_number ?? "");
     setPetitionerName(parties.petitioner);
     setRespondentName(parties.respondent);
+    setPetitionerBold(Boolean(item.petitioner_bold));
+    setRespondentBold(Boolean(item.respondent_bold));
+    setReferredByName(item.referred_by_name ?? "");
+    setReferredByPhone(item.referred_by_phone ?? "");
     setCourtName(validCourt);
     setLocation(item.location ?? "");
-    setPreviousHearingDate(item.previous_hearing_date ?? "");
+    setPreviousHearingDates(existingPrevDates.length > 0 ? existingPrevDates : [""]);
     setCurrentHearingDate(item.current_hearing_date ?? "");
     setNextHearingDate(item.next_hearing_date ?? "");
     setCaseFor(item.case_for ?? "");
@@ -360,9 +423,18 @@ export function RlaCasesManager({
     formData.set("caseNumber", caseNumber);
     formData.set("petitionerName", petitionerName);
     formData.set("respondentName", respondentName);
+    formData.set("petitionerBold", String(petitionerBold));
+    formData.set("respondentBold", String(respondentBold));
+    formData.set("referredByName", referredByName);
+    formData.set("referredByPhone", referredByPhone);
     formData.set("courtName", courtName);
     formData.set("location", location);
-    formData.set("previousHearingDate", previousHearingDate);
+    for (const dateVal of previousHearingDates) {
+      const trimmed = dateVal.trim();
+      if (trimmed) {
+        formData.append("previousHearingDates", trimmed);
+      }
+    }
     formData.set("currentHearingDate", currentHearingDate);
     formData.set("nextHearingDate", nextHearingDate);
     formData.set("caseFor", caseFor);
@@ -446,10 +518,23 @@ export function RlaCasesManager({
       render: (row) => {
         const displayTitle = getRowDisplayTitle(row);
         const displayYear = row.year || row.case_year;
+        const referredByDisplay = formatReferredBy(
+          row.referred_by_name,
+          row.referred_by_phone
+        );
 
         return (
           <div>
-            <p className="font-semibold text-midnight">{displayTitle}</p>
+            <p className="text-midnight">
+              <CaseTitleText
+                caseTitle={row.case_title || row.petitioner_vs_respondent}
+                petitionerName={row.petitioner_name}
+                respondentName={row.respondent_name}
+                petitionerBold={row.petitioner_bold}
+                respondentBold={row.respondent_bold}
+                fallback={displayTitle}
+              />
+            </p>
             <div className="mt-0.5 flex flex-wrap items-center gap-2 font-data text-xs text-mutedslate">
               <span>
                 {[row.case_number, displayYear].filter(Boolean).join(" • ") || "—"}
@@ -460,6 +545,23 @@ export function RlaCasesManager({
                 </span>
               )}
             </div>
+            {referredByDisplay && (
+              <p className="mt-1 flex items-center gap-1 text-[11px] text-mutedslate">
+                <UserCheck className="h-3 w-3 shrink-0 text-champagne" />
+                <span>
+                  Ref:{" "}
+                  <span className="font-medium text-midnight">
+                    {row.referred_by_name || "—"}
+                  </span>
+                  {row.referred_by_phone ? (
+                    <span className="font-data text-mutedslate">
+                      {" "}
+                      • {row.referred_by_phone}
+                    </span>
+                  ) : null}
+                </span>
+              </p>
+            )}
           </div>
         );
       },
@@ -485,28 +587,51 @@ export function RlaCasesManager({
       key: "hearings",
       header: "Hearing Dates",
       className: "px-3.5 whitespace-nowrap",
-      render: (row) => (
-        <div className="space-y-0.5 font-data text-[11px]">
-          {row.next_hearing_date ? (
-            <p className="flex items-center gap-1 font-semibold text-midnight">
-              <CalendarClock className="h-3 w-3 shrink-0 text-champagne" />
-              Next: {formatShortDate(row.next_hearing_date)}
-            </p>
-          ) : (
-            <p className="text-mutedslate">Next: —</p>
-          )}
-          {row.current_hearing_date && (
-            <p className="text-mutedslate">
-              Curr: {formatShortDate(row.current_hearing_date)}
-            </p>
-          )}
-          {row.previous_hearing_date && (
-            <p className="text-mutedslate/80">
-              Prev: {formatShortDate(row.previous_hearing_date)}
-            </p>
-          )}
-        </div>
-      ),
+      render: (row) => {
+        const prevDates = normalizePreviousHearingDates(
+          row.previous_hearing_dates,
+          row.previous_hearing_date
+        );
+        const visiblePrevDates = prevDates.slice(0, 3);
+        const extraPrevCount = prevDates.length - visiblePrevDates.length;
+
+        return (
+          <div className="space-y-0.5 font-data text-[11px]">
+            {row.next_hearing_date ? (
+              <p className="flex items-center gap-1 font-semibold text-midnight">
+                <CalendarClock className="h-3 w-3 shrink-0 text-champagne" />
+                Next: {formatShortDate(row.next_hearing_date)}
+              </p>
+            ) : (
+              <p className="text-mutedslate">Next: —</p>
+            )}
+            {row.current_hearing_date && (
+              <p className="text-mutedslate">
+                Curr: {formatShortDate(row.current_hearing_date)}
+              </p>
+            )}
+            {prevDates.length > 0 && (
+              <div
+                title={prevDates.map((d) => formatShortDate(d)).join(", ")}
+                className="space-y-0.5 text-mutedslate/85"
+              >
+                {visiblePrevDates.map((d, idx) => (
+                  <p key={`${d}-${idx}`}>
+                    {idx === 0 ? "Prev: " : "      "}
+                    {formatShortDate(d)}
+                  </p>
+                ))}
+                {extraPrevCount > 0 && (
+                  <p className="text-[10px] font-medium text-champagne">
+                    +{extraPrevCount} more previous{" "}
+                    {extraPrevCount === 1 ? "date" : "dates"}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      },
     },
     {
       key: "pdf",
@@ -854,8 +979,19 @@ export function RlaCasesManager({
                   <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-champagne">
                     RLA Case Preview — Sr. No. {previewTarget.serial_number}
                   </p>
-                  <h2 className="font-serif text-lg font-medium">
-                    {getRowDisplayTitle(previewTarget)}
+                  <h2 className="font-serif text-lg font-normal text-ivory">
+                    <CaseTitleText
+                      caseTitle={
+                        previewTarget.case_title ||
+                        previewTarget.petitioner_vs_respondent
+                      }
+                      petitionerName={previewTarget.petitioner_name}
+                      respondentName={previewTarget.respondent_name}
+                      petitionerBold={previewTarget.petitioner_bold}
+                      respondentBold={previewTarget.respondent_bold}
+                      fallback={getRowDisplayTitle(previewTarget)}
+                      vsClassName="text-champagne/90"
+                    />
                   </h2>
                 </div>
               </div>
@@ -910,40 +1046,87 @@ export function RlaCasesManager({
                       .join(" • ") || "—"}
                   </p>
                 </div>
+                <div className="sm:col-span-2 border-t border-midnight/10 pt-3">
+                  <p className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-mutedslate">
+                    <UserCheck className="h-3 w-3 text-champagne" />
+                    Referred By
+                  </p>
+                  {previewTarget.referred_by_name ||
+                  previewTarget.referred_by_phone ? (
+                    <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-midnight">
+                      <span className="font-medium">
+                        {previewTarget.referred_by_name || "—"}
+                      </span>
+                      {previewTarget.referred_by_phone && (
+                        <a
+                          href={`tel:${previewTarget.referred_by_phone.replace(/[^\d+]/g, "")}`}
+                          className="inline-flex items-center gap-1 font-data text-xs font-medium text-midnight underline decoration-champagne underline-offset-4 hover:text-champagne"
+                        >
+                          <Phone className="h-3 w-3 text-champagne" />
+                          {previewTarget.referred_by_phone}
+                        </a>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="mt-1 text-midnight">—</p>
+                  )}
+                </div>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div className="rounded-sm border border-midnight/10 bg-white p-3">
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-mutedslate">
-                    Previous Hearing
-                  </p>
-                  <p className="mt-1 font-data text-xs font-semibold text-midnight">
-                    {previewTarget.previous_hearing_date
-                      ? formatShortDate(previewTarget.previous_hearing_date)
-                      : "—"}
-                  </p>
-                </div>
-                <div className="rounded-sm border border-midnight/10 bg-white p-3">
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-mutedslate">
-                    Current Hearing
-                  </p>
-                  <p className="mt-1 font-data text-xs font-semibold text-midnight">
-                    {previewTarget.current_hearing_date
-                      ? formatShortDate(previewTarget.current_hearing_date)
-                      : "—"}
-                  </p>
-                </div>
-                <div className="rounded-sm border border-champagne/40 bg-ivory p-3">
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-mutedslate">
-                    Next Hearing
-                  </p>
-                  <p className="mt-1 font-data text-xs font-semibold text-midnight">
-                    {previewTarget.next_hearing_date
-                      ? formatShortDate(previewTarget.next_hearing_date)
-                      : "—"}
-                  </p>
-                </div>
-              </div>
+              {(() => {
+                const previewPrevDates = normalizePreviousHearingDates(
+                  previewTarget.previous_hearing_dates,
+                  previewTarget.previous_hearing_date
+                );
+                return (
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div className="rounded-sm border border-midnight/10 bg-white p-3">
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-mutedslate">
+                        Previous Hearing{previewPrevDates.length > 1 ? "s" : ""}
+                        {previewPrevDates.length > 1
+                          ? ` (${previewPrevDates.length})`
+                          : ""}
+                      </p>
+                      {previewPrevDates.length > 0 ? (
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {previewPrevDates.map((d, idx) => (
+                            <span
+                              key={`${d}-${idx}`}
+                              className="inline-flex items-center rounded-sm border border-midnight/10 bg-ivory/80 px-2 py-0.5 font-data text-xs font-semibold text-midnight"
+                            >
+                              {formatShortDate(d)}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="mt-1 font-data text-xs font-semibold text-midnight">
+                          —
+                        </p>
+                      )}
+                    </div>
+                    <div className="rounded-sm border border-midnight/10 bg-white p-3">
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-mutedslate">
+                        Current Hearing
+                      </p>
+                      <p className="mt-1 font-data text-xs font-semibold text-midnight">
+                        {previewTarget.current_hearing_date
+                          ? formatShortDate(previewTarget.current_hearing_date)
+                          : "—"}
+                      </p>
+                    </div>
+                    <div className="rounded-sm border border-champagne/40 bg-ivory p-3">
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-mutedslate">
+                        Next Hearing
+                      </p>
+                      <p className="mt-1 font-data text-xs font-semibold text-midnight">
+                        {previewTarget.next_hearing_date
+                          ? formatShortDate(previewTarget.next_hearing_date)
+                          : "—"}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {previewTarget.summary && (
                 <div>
@@ -1068,35 +1251,88 @@ export function RlaCasesManager({
                 </div>
               </div>
 
-              {/* Case Title (Two Input Boxes with V/s in the Center) */}
+              {/* Case Title (Two Input Boxes with V/s in the Center + Bold Checkboxes) */}
               <div>
-                <label htmlFor="rla-petitioner" className="form-label">
-                  Case Title
-                </label>
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                  <label htmlFor="rla-petitioner" className="form-label mb-0">
+                    Case Title
+                  </label>
+                  <span className="text-[11px] text-mutedslate">
+                    Tick checkbox to bold party name
+                  </span>
+                </div>
                 <div className="grid items-center gap-2.5 sm:grid-cols-[1fr_auto_1fr]">
-                  <input
-                    id="rla-petitioner"
-                    maxLength={140}
-                    value={petitionerName}
-                    onChange={(e) => setPetitionerName(e.target.value)}
-                    placeholder="Petitioner / Appellant / Plaintiff"
-                    aria-label="Petitioner / Appellant / Plaintiff"
-                    className="form-input"
-                  />
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="rla-petitioner"
+                      maxLength={140}
+                      value={petitionerName}
+                      onChange={(e) => setPetitionerName(e.target.value)}
+                      placeholder="Petitioner / Appellant / Plaintiff"
+                      aria-label="Petitioner / Appellant / Plaintiff"
+                      className={cn(
+                        "form-input flex-1 placeholder:font-normal",
+                        petitionerBold ? "font-bold text-midnight" : "font-normal"
+                      )}
+                    />
+                    <label
+                      htmlFor="rla-petitioner-bold"
+                      title="Tick to bold Petitioner name"
+                      className={cn(
+                        "inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-sm border transition-colors",
+                        petitionerBold
+                          ? "border-champagne bg-champagne/15"
+                          : "border-midnight/20 bg-ivory/70 hover:border-champagne"
+                      )}
+                    >
+                      <input
+                        id="rla-petitioner-bold"
+                        type="checkbox"
+                        checked={petitionerBold}
+                        onChange={(e) => setPetitionerBold(e.target.checked)}
+                        aria-label="Bold Petitioner name"
+                        className="h-3.5 w-3.5 cursor-pointer rounded-sm border-midnight/30 accent-midnight"
+                      />
+                    </label>
+                  </div>
                   <div className="flex items-center justify-center">
                     <span className="inline-flex items-center justify-center rounded-sm border border-champagne/50 bg-ivory px-3 py-1.5 font-serif text-sm font-semibold tracking-wide text-midnight">
                       V/s
                     </span>
                   </div>
-                  <input
-                    id="rla-respondent"
-                    maxLength={140}
-                    value={respondentName}
-                    onChange={(e) => setRespondentName(e.target.value)}
-                    placeholder="Respondent / Defendant"
-                    aria-label="Respondent / Defendant"
-                    className="form-input"
-                  />
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="rla-respondent"
+                      maxLength={140}
+                      value={respondentName}
+                      onChange={(e) => setRespondentName(e.target.value)}
+                      placeholder="Respondent / Defendant"
+                      aria-label="Respondent / Defendant"
+                      className={cn(
+                        "form-input flex-1 placeholder:font-normal",
+                        respondentBold ? "font-bold text-midnight" : "font-normal"
+                      )}
+                    />
+                    <label
+                      htmlFor="rla-respondent-bold"
+                      title="Tick to bold Respondent name"
+                      className={cn(
+                        "inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-sm border transition-colors",
+                        respondentBold
+                          ? "border-champagne bg-champagne/15"
+                          : "border-midnight/20 bg-ivory/70 hover:border-champagne"
+                      )}
+                    >
+                      <input
+                        id="rla-respondent-bold"
+                        type="checkbox"
+                        checked={respondentBold}
+                        onChange={(e) => setRespondentBold(e.target.checked)}
+                        aria-label="Bold Respondent name"
+                        className="h-3.5 w-3.5 cursor-pointer rounded-sm border-midnight/30 accent-midnight"
+                      />
+                    </label>
+                  </div>
                 </div>
               </div>
 
@@ -1136,21 +1372,78 @@ export function RlaCasesManager({
                 </div>
               </div>
 
-              {/* Hearing Dates: Previous | Current | Next */}
-              <div className="grid gap-4 sm:grid-cols-3">
-                <div>
-                  <label htmlFor="rla-prev-hearing" className="form-label">
-                    Previous Hearing Date
+              {/* Previous Dates of Hearing (Dynamic Multi-Date with + Button) */}
+              <div>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <label htmlFor="rla-prev-hearing-0" className="form-label mb-0">
+                    Previous Dates of Hearing
                   </label>
-                  <input
-                    id="rla-prev-hearing"
-                    type="date"
-                    value={previousHearingDate}
-                    onChange={(e) => setPreviousHearingDate(e.target.value)}
-                    className="form-input font-data"
-                  />
+                  <button
+                    type="button"
+                    onClick={addPreviousHearingDateField}
+                    title="Add another previous date of hearing"
+                    className="inline-flex items-center gap-1 rounded-sm border border-champagne/60 bg-ivory px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-midnight transition-colors hover:border-champagne hover:bg-champagne/20"
+                  >
+                    <Plus className="h-3.5 w-3.5 text-champagne" />
+                    Add Date
+                  </button>
                 </div>
+                <div className="grid gap-2.5 sm:grid-cols-2 md:grid-cols-3">
+                  {previousHearingDates.map((dateVal, index) => {
+                    const isLast = index === previousHearingDates.length - 1;
+                    return (
+                      <div key={index} className="flex items-center gap-1.5">
+                        <input
+                          id={`rla-prev-hearing-${index}`}
+                          ref={(el) => {
+                            prevDateInputRefs.current[index] = el;
+                          }}
+                          type="date"
+                          value={dateVal}
+                          onChange={(e) =>
+                            updatePreviousHearingDateField(index, e.target.value)
+                          }
+                          aria-label={`Previous Date of Hearing ${index + 1}`}
+                          className="form-input flex-1 px-3 py-2.5 font-data"
+                        />
+                        {(previousHearingDates.length > 1 || dateVal) && (
+                          <button
+                            type="button"
+                            onClick={() => removePreviousHearingDateField(index)}
+                            title={
+                              previousHearingDates.length > 1
+                                ? "Remove this previous date"
+                                : "Clear date"
+                            }
+                            aria-label={
+                              previousHearingDates.length > 1
+                                ? `Remove previous date ${index + 1}`
+                                : "Clear previous date"
+                            }
+                            className="inline-flex h-11 w-9 shrink-0 items-center justify-center rounded-sm border border-midnight/15 bg-ivory/70 text-mutedslate transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-700"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        {isLast && (
+                          <button
+                            type="button"
+                            onClick={addPreviousHearingDateField}
+                            title="Add another previous date of hearing"
+                            aria-label="Add another previous date of hearing"
+                            className="inline-flex h-11 w-10 shrink-0 items-center justify-center rounded-sm border border-champagne/70 bg-midnight text-champagne transition-colors hover:bg-navy"
+                          >
+                            <Plus className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
 
+              {/* Hearing Dates: Current | Next */}
+              <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <label htmlFor="rla-current-hearing" className="form-label">
                     Current Date of Hearing
@@ -1175,6 +1468,49 @@ export function RlaCasesManager({
                     onChange={(e) => setNextHearingDate(e.target.value)}
                     className="form-input font-data"
                   />
+                </div>
+              </div>
+
+              {/* Referred By (Name & Phone Number) */}
+              <div className="rounded-sm border border-midnight/10 bg-ivory/45 p-4">
+                <p className="form-label mb-3">Referred By</p>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="rla-referred-by-name"
+                      className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.1em] text-mutedslate"
+                    >
+                      Name
+                    </label>
+                    <input
+                      id="rla-referred-by-name"
+                      type="text"
+                      maxLength={160}
+                      value={referredByName}
+                      onChange={(e) => setReferredByName(e.target.value)}
+                      placeholder="e.g., Muhammad Usman"
+                      className="form-input bg-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="rla-referred-by-phone"
+                      className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.1em] text-mutedslate"
+                    >
+                      Phone Number
+                    </label>
+                    <input
+                      id="rla-referred-by-phone"
+                      type="tel"
+                      inputMode="tel"
+                      maxLength={40}
+                      value={referredByPhone}
+                      onChange={(e) => setReferredByPhone(e.target.value)}
+                      placeholder="e.g., 0300-1234567"
+                      className="form-input bg-white font-data"
+                    />
+                  </div>
                 </div>
               </div>
 

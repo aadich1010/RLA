@@ -77,8 +77,13 @@ export interface TrackedCaseListItem {
   caseNumber: string | null;
   caseYear: string | null;
   caseTitle: string;
+  petitionerName?: string | null;
+  respondentName?: string | null;
+  petitionerBold?: boolean;
+  respondentBold?: boolean;
   petitionerVsRespondent: string | null;
   previousHearingDate: string | null;
+  previousHearingDates?: string[];
   currentHearingDate: string | null;
   nextHearingDate: string | null;
   caseFor: CaseForOption | null;

@@ -76,8 +76,10 @@ export default async function TrackCasePage() {
                     <span>
                       <strong className="text-ivory">Supported Forums:</strong>{" "}
                       Lahore High Court (Principal Seat &amp; Benches), Supreme
-                      Court of Pakistan, District &amp; Sessions Courts,
-                      Cooperative Courts, and the RLA Cases Docket.
+                      Court of Pakistan, Federal Constitutional Court, District
+                      &amp; Sessions Courts, Board of Revenue (BOR), Cooperative
+                      Courts, Service/Labour/Drugs/Defamation Tribunals, and the
+                      RLA Cases Docket.
                     </span>
                   </li>
                 </ul>
