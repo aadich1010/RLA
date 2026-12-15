@@ -127,7 +127,7 @@ export function MemberLoginForm({
             id="member-email"
             type="text"
             autoComplete="username"
-            placeholder="superadmin or admin@rehmatlaw.pk"
+            placeholder="admin or admin@rehmatlaw.pk"
             className="form-input py-2"
             aria-invalid={Boolean(errors.email)}
             {...register("email")}
