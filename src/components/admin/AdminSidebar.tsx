@@ -614,7 +614,7 @@ export function AdminSidebar({
           role="menu"
           aria-label="RLA navigation menu"
           style={{ top: flyoutPos.top, left: flyoutPos.left }}
-          className="fixed z-[65] w-[244px] rounded-sm border border-champagne/35 bg-midnight/98 p-2 text-ivory shadow-[0_20px_50px_-12px_rgba(4,9,24,0.85)] backdrop-blur-md"
+          className="fixed z-[65] w-[244px] rounded-sm border border-champagne/40 bg-midnight p-2 text-ivory shadow-[0_20px_50px_-12px_rgba(4,9,24,0.85)]"
         >
           <div className="mb-1.5 flex items-center justify-between border-b border-white/10 px-2.5 pb-2 pt-1">
             <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-champagne">
@@ -624,7 +624,7 @@ export function AdminSidebar({
               type="button"
               onClick={() => setOpenFlyout(null)}
               aria-label="Close RLA menu"
-              className="rounded-sm p-0.5 text-ivory/50 hover:bg-white/10 hover:text-ivory"
+              className="rounded-sm p-0.5 text-ivory/65 hover:bg-white/10 hover:text-ivory"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -650,7 +650,7 @@ export function AdminSidebar({
                       "flex items-center justify-between rounded-sm px-3 py-2.5 text-sm font-medium transition-all duration-150",
                       isActive
                         ? "border-l-2 border-champagne bg-navy text-champagne shadow-[inset_0_0_0_1px_rgba(197,160,89,0.25)]"
-                        : "border-l-2 border-transparent text-ivory/80 hover:border-champagne/80 hover:bg-navy/90 hover:text-champagne"
+                        : "border-l-2 border-transparent text-ivory/90 hover:border-champagne/80 hover:bg-navy hover:text-champagne"
                     )}
                   >
                     <span className="flex items-center gap-3">
@@ -677,7 +677,7 @@ export function AdminSidebar({
           role="menu"
           aria-label="Backup export and restore menu"
           style={{ top: flyoutPos.top, left: flyoutPos.left }}
-          className="fixed z-[65] w-[296px] rounded-md border border-champagne/35 bg-[#081226]/98 p-3 text-ivory shadow-[0_22px_55px_-12px_rgba(4,9,24,0.9)] backdrop-blur-md"
+          className="fixed z-[65] w-[296px] rounded-md border border-champagne/40 bg-[#081226] p-3 text-ivory shadow-[0_22px_55px_-12px_rgba(4,9,24,0.9)]"
         >
           {/* Header + Cloud Download / Cloud Upload Legend */}
           <div className="mb-2.5 flex items-center justify-between border-b border-white/10 pb-2.5">
