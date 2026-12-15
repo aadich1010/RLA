@@ -7,7 +7,6 @@ export const dynamic = "force-dynamic";
 
 const VALID_SOURCES: readonly DeletedRecordSourceTable[] = [
   "rla_cases",
-  "past_cases",
   "tracked_cases",
   "inquiries",
   "legal_videos",

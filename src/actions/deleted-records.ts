@@ -109,28 +109,6 @@ export async function restoreDeletedRecordAction(
         updated_by: admin.userId,
       });
       if (error) restoreError = "Failed to restore RLA case.";
-    } else if (archived.source_table === "past_cases") {
-      const { error } = await supabase.from("past_cases").insert({
-        case_title: typeof d.case_title === "string" ? d.case_title : "",
-        petitioner_name: asStr("petitioner_name"),
-        respondent_name: asStr("respondent_name"),
-        case_number: asStr("case_number"),
-        year: asStr("year"),
-        court_name: asStr("court_name"),
-        case_for: (asStr("case_for") as CaseForOption | null) ?? null,
-        previous_hearing_date: asStr("previous_hearing_date"),
-        current_hearing_date: asStr("current_hearing_date"),
-        next_hearing_date: asStr("next_hearing_date"),
-        location: asStr("location"),
-        category: asStr("category"),
-        summary: asStr("summary"),
-        outcome: asStr("outcome"),
-        pdf_url: asStr("pdf_url"),
-        pdf_storage_path: asStr("pdf_storage_path"),
-        is_published: asBool("is_published", true),
-        created_by: admin.userId,
-      });
-      if (error) restoreError = "Failed to restore previous case.";
     } else if (archived.source_table === "tracked_cases") {
       const { error } = await supabase.from("tracked_cases").upsert(
         {
@@ -185,12 +163,10 @@ export async function restoreDeletedRecordAction(
     await supabase.from("deleted_records").delete().eq("id", deletedId);
 
     revalidatePath("/");
-    revalidatePath("/cases");
     revalidatePath("/videos");
     revalidatePath("/track-case");
     revalidatePath("/admin");
     revalidatePath("/admin/rla-cases");
-    revalidatePath("/admin/cases");
     revalidatePath("/admin/tracker");
     revalidatePath("/admin/inquiries");
     revalidatePath("/admin/videos");

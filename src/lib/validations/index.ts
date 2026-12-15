@@ -186,9 +186,9 @@ export const trackedCaseAdminSchema = z.object({
 export type TrackedCaseAdminInput = z.input<typeof trackedCaseAdminSchema>;
 
 // ----------------------------------------------------------------------------
-// 4. ADMIN PAST CASES CMS SCHEMA
+// 4. ADMIN RLA CASES CMS SCHEMA
 // ----------------------------------------------------------------------------
-export const pastCaseSchema = z.object({
+export const rlaCaseSchema = z.object({
   id: z.string().uuid().optional(),
   caseNumber: optionalTrimmedString(120),
   petitionerName: optionalTrimmedString(140),
@@ -239,7 +239,7 @@ export const pastCaseSchema = z.object({
   isPublished: z.boolean().default(true),
 });
 
-export type PastCaseInput = z.input<typeof pastCaseSchema>;
+export type RlaCaseInput = z.input<typeof rlaCaseSchema>;
 
 // ----------------------------------------------------------------------------
 // 5. ADMIN LEGAL VIDEOS CMS SCHEMA

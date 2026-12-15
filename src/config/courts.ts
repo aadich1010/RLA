@@ -167,7 +167,7 @@ export function isRlaCasesForum(
 }
 
 /**
- * Resolves a human-readable court name (from RLA Cases / Previous Cases dropdowns)
+ * Resolves a human-readable court name (from RLA Cases dropdown)
  * to its canonical CourtCode, or null for external tribunals not in COURT_CODES.
  */
 export function getCourtCodeByName(

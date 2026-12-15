@@ -19,7 +19,6 @@ import {
   FileDown,
   ArrowLeft,
   Eye,
-  Scale,
   X,
 } from "lucide-react";
 import { RLA_CASES_FORUM_CODE, TRACKER_FORUM_OPTIONS } from "@/config/courts";
@@ -556,34 +555,18 @@ export function CaseTrackerForm() {
               </div>
             )}
 
-            {/* Attachments / Brief Link */}
-            {(activeSingleItem.pdfUrl ||
-              (activeSingleItem.recordKind === "rla_case" &&
-                activeSingleItem.isPublished !== false)) && (
+            {/* Attachments */}
+            {activeSingleItem.pdfUrl && (
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-midnight/10 bg-white px-6 py-4 sm:px-8">
-                <div className="flex flex-wrap items-center gap-3">
-                  {activeSingleItem.pdfUrl && (
-                    <a
-                      href={activeSingleItem.pdfUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn-gold px-4 py-2 text-[11px]"
-                    >
-                      <FileDown className="h-3.5 w-3.5" />
-                      Open Attached PDF
-                    </a>
-                  )}
-                  {activeSingleItem.recordKind === "rla_case" &&
-                    activeSingleItem.isPublished !== false && (
-                      <Link
-                        href={`/cases/${activeSingleItem.id}`}
-                        className="btn-outline-navy px-4 py-2 text-[11px]"
-                      >
-                        <Scale className="h-3.5 w-3.5 text-champagne" />
-                        View Full Case Brief
-                      </Link>
-                    )}
-                </div>
+                <a
+                  href={activeSingleItem.pdfUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn-gold px-4 py-2 text-[11px]"
+                >
+                  <FileDown className="h-3.5 w-3.5" />
+                  Open Attached PDF
+                </a>
               </div>
             )}
 

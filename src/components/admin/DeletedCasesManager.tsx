@@ -32,7 +32,6 @@ import { cn } from "@/lib/utils/cn";
 
 const SOURCE_LABELS: Record<DeletedRecordSourceTable, string> = {
   rla_cases: "RLA Case",
-  past_cases: "Previous Case",
   tracked_cases: "Tracked Case",
   inquiries: "Inquiry",
   legal_videos: "Legal Video",
@@ -277,7 +276,6 @@ export function DeletedCasesManager({
   const tabs: Array<{ value: DeletedRecordSourceTable | "all"; label: string }> = [
     { value: "all", label: "All Deleted" },
     { value: "rla_cases", label: "RLA Cases" },
-    { value: "past_cases", label: "Previous Cases" },
     { value: "tracked_cases", label: "Tracked Cases" },
     { value: "inquiries", label: "Inquiries" },
     { value: "legal_videos", label: "Videos" },

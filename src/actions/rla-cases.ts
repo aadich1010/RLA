@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { requireAdminApi } from "@/lib/auth/admin";
 import { verifyAdminPassword } from "@/lib/auth/verify-password";
-import { pastCaseSchema } from "@/lib/validations";
+import { rlaCaseSchema } from "@/lib/validations";
 import { getCourtCodeByName } from "@/config/courts";
 import {
   buildSafePdfStoragePath,
@@ -32,7 +32,7 @@ export async function saveRlaCaseAction(
     const idValue = formData.get("id")?.toString().trim() || undefined;
     const removePdf = formData.get("removePdf") === "true";
 
-    const parsed = pastCaseSchema.safeParse({
+    const parsed = rlaCaseSchema.safeParse({
       id: idValue,
       caseNumber: formData.get("caseNumber")?.toString() ?? "",
       petitionerName: formData.get("petitionerName")?.toString() ?? "",
@@ -198,7 +198,6 @@ export async function saveRlaCaseAction(
     }
 
     revalidatePath("/");
-    revalidatePath("/cases");
     revalidatePath("/track-case");
     revalidatePath("/sitemap.xml");
     revalidatePath("/admin/rla-cases");
@@ -232,7 +231,6 @@ export async function toggleRlaCasePublishAction(
     }
 
     revalidatePath("/");
-    revalidatePath("/cases");
     revalidatePath("/track-case");
     revalidatePath("/sitemap.xml");
     revalidatePath("/admin/rla-cases");
@@ -303,7 +301,6 @@ export async function deleteRlaCaseAction(
     if (error) return { success: false, error: "Failed to delete RLA case." };
 
     revalidatePath("/");
-    revalidatePath("/cases");
     revalidatePath("/track-case");
     revalidatePath("/sitemap.xml");
     revalidatePath("/admin/rla-cases");
