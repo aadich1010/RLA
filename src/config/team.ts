@@ -193,15 +193,6 @@ export const TEAM_MEMBERS: TeamMember[] = [
     bio: "Provides dedicated trial representation, statutory research, and procedural management across district courts and appellate proceedings in Lahore.",
   },
   {
-    id: "zahid-iqbal-qureshi",
-    name: "M. Zahid Iqbal Qureshi",
-    designation: "Advocate",
-    tier: "counsel",
-    initials: "ZQ",
-    focusAreas: ["Civil Litigation", "Property Disputes", "Legal Counsel"],
-    bio: "Senior counsel at Rehmat Law Associates supporting courtroom advocacy, case strategy, and comprehensive legal representation in civil and commercial matters.",
-  },
-  {
     id: "hassan-ali",
     name: "Hassan Ali",
     designation: "Senior Court Clerk",
