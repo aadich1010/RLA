@@ -208,13 +208,13 @@ export function CasesManager({
   function printSingleCase(row: PastCaseRow) {
     const title =
       row.case_title ||
-      (row.case_number ? `Case ${row.case_number}` : `Case ${row.serial_number}`);
+      (row.case_number ? `Case ${row.case_number}` : "Case 1");
     printDetailSheet({
-      documentTitle: `Previous Case - Sr. No. ${row.serial_number}`,
-      heading: `Previous Case Brief — Sr. No. ${row.serial_number}`,
+      documentTitle: `Previous Case - ${title}`,
+      heading: "Previous Case Brief — Sr. No. 1",
       docketLabel: "Previous Cases Archive",
       rows: [
-        { label: "Sr. No.", value: row.serial_number },
+        { label: "Sr. No.", value: 1 },
         { label: "Case Number", value: row.case_number },
         { label: "Case Title", value: title },
         { label: "Court / Tribunal", value: row.court_name },
@@ -236,7 +236,6 @@ export function CasesManager({
           value: row.next_hearing_date ? formatShortDate(row.next_hearing_date) : "—",
         },
         { label: "For", value: row.case_for },
-        { label: "Practice Category", value: row.category },
         { label: "Year", value: row.year },
         {
           label: "Visibility",

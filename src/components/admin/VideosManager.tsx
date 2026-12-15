@@ -106,7 +106,6 @@ export function VideosManager({ data, initialSearch }: VideosManagerProps) {
       docketLabel: "Legal Media Library",
       rows: [
         { label: "Video Title", value: row.title },
-        { label: "Category", value: row.category || "—" },
         { label: "YouTube URL", value: row.youtube_url },
         { label: "YouTube Video ID", value: row.youtube_video_id },
         { label: "Visibility", value: row.is_published ? "Published" : "Draft" },

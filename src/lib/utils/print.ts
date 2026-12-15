@@ -159,6 +159,9 @@ export function openPrintDocument(
       letter-spacing: 0.08em;
       color: #334155;
       font-weight: 700;
+      white-space: nowrap;
+      word-break: normal;
+      overflow-wrap: normal;
     }
     .detail-label {
       width: 30%;
@@ -178,6 +181,7 @@ export function openPrintDocument(
       font-size: 10px;
       font-weight: 600;
       text-transform: uppercase;
+      white-space: nowrap;
     }
     .muted { color: #64748B; font-size: 11px; }
     @media print {
@@ -238,6 +242,7 @@ export function printDetailSheet(params: {
   rows: Array<{ label: string; value: string | number | null | undefined; preWrap?: boolean }>;
 }) {
   const rowsHtml = params.rows
+    .filter((r) => !/\bcategory\b/i.test(r.label))
     .map(
       (r) =>
         `<tr><td class="detail-label">${escapeHtml(r.label)}</td><td${

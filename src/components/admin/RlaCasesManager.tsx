@@ -203,10 +203,10 @@ export function RlaCasesManager({
     const displayTitle = getRowDisplayTitle(row);
     const displayYear = row.year || row.case_year || "—";
     const bodyHtml = `
-      <h2>RLA Case Brief — Sr. No. ${escapeHtml(row.serial_number)}</h2>
+      <h2>RLA Case Brief — Sr. No. 1</h2>
       <table>
         <tbody>
-          <tr><td class="detail-label">Sr. No.</td><td>${escapeHtml(row.serial_number)}</td></tr>
+          <tr><td class="detail-label">Sr. No.</td><td>1</td></tr>
           <tr><td class="detail-label">Case Number</td><td>${escapeHtml(row.case_number)}</td></tr>
           <tr><td class="detail-label">Case Title</td><td><strong>${escapeHtml(displayTitle)}</strong></td></tr>
           <tr><td class="detail-label">Court / Tribunal</td><td>${escapeHtml(row.court_name)}</td></tr>
@@ -215,7 +215,6 @@ export function RlaCasesManager({
           <tr><td class="detail-label">Current Date of Hearing</td><td>${row.current_hearing_date ? escapeHtml(formatShortDate(row.current_hearing_date)) : "—"}</td></tr>
           <tr><td class="detail-label">Next Date of Hearing</td><td><strong>${row.next_hearing_date ? escapeHtml(formatShortDate(row.next_hearing_date)) : "—"}</strong></td></tr>
           <tr><td class="detail-label">For</td><td>${row.case_for ? `<span class="badge">${escapeHtml(row.case_for)}</span>` : "—"}</td></tr>
-          <tr><td class="detail-label">Practice Category</td><td>${escapeHtml(row.category)}</td></tr>
           <tr><td class="detail-label">Year</td><td>${escapeHtml(displayYear)}</td></tr>
           <tr><td class="detail-label">Visibility</td><td>${row.is_published ? "Published (Public)" : "Draft (Admin Only)"}</td></tr>
           <tr><td class="detail-label">Legal Summary</td><td style="white-space:pre-line;">${escapeHtml(row.summary)}</td></tr>
@@ -223,7 +222,7 @@ export function RlaCasesManager({
         </tbody>
       </table>
     `;
-    openPrintDocument(`RLA Case - Sr. No. ${row.serial_number}`, bodyHtml, {
+    openPrintDocument(`RLA Case - ${displayTitle}`, bodyHtml, {
       landscape: false,
       docketLabel: "RLA Cases Docket",
     });
@@ -245,7 +244,8 @@ export function RlaCasesManager({
         : `Complete RLA Cases List — ${data.items.length} case(s)`;
 
     const rowsHtml = data.items
-      .map((row) => {
+      .map((row, index) => {
+        const printSerialNumber = index + 1;
         const displayTitle = getRowDisplayTitle(row);
         const displayYear = row.year || row.case_year;
         const hearings = [
@@ -263,13 +263,12 @@ export function RlaCasesManager({
           .join("<br />");
 
         return `<tr>
-          <td style="width:52px;font-weight:600;">${escapeHtml(row.serial_number)}</td>
+          <td style="width:56px;font-weight:600;white-space:nowrap;">${printSerialNumber}</td>
           <td>${escapeHtml([row.case_number, displayYear].filter(Boolean).join(" / "))}</td>
           <td><strong>${escapeHtml(displayTitle)}</strong></td>
           <td>${escapeHtml(row.court_name)}${row.location ? `<br /><span class="muted">${escapeHtml(row.location)}</span>` : ""}</td>
-          <td>${row.case_for ? `<span class="badge">${escapeHtml(row.case_for)}</span>` : "—"}</td>
+          <td style="white-space:nowrap;">${row.case_for ? `<span class="badge">${escapeHtml(row.case_for)}</span>` : "—"}</td>
           <td>${hearings || "—"}</td>
-          <td>${escapeHtml(row.category)}</td>
           <td>${escapeHtml(row.outcome)}</td>
         </tr>`;
       })
@@ -286,7 +285,6 @@ export function RlaCasesManager({
             <th>Court &amp; Location</th>
             <th>For</th>
             <th>Hearing Dates</th>
-            <th>Category</th>
             <th>Outcome</th>
           </tr>
         </thead>

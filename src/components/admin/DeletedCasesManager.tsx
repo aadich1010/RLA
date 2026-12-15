@@ -125,8 +125,7 @@ export function DeletedCasesManager({
       heading: `Deleted ${SOURCE_LABELS[row.source_table]} — Archived Record`,
       docketLabel: "Deleted Cases Folder",
       rows: [
-        { label: "Category", value: SOURCE_LABELS[row.source_table] },
-        { label: "Original Sr. No.", value: row.serial_number ?? "—" },
+        { label: "Sr. No.", value: 1 },
         { label: "Case / Reference No.", value: row.case_number ?? "—" },
         { label: "Title / Name", value: row.title || "—" },
         { label: "Court / Area", value: row.court_name ?? "—" },
