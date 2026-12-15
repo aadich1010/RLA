@@ -1,14 +1,84 @@
 import Image from "next/image";
-import { Scale } from "lucide-react";
+import { Briefcase, GraduationCap, Mail, Phone, Scale } from "lucide-react";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { TEAM_MEMBERS, type TeamMember } from "@/config/team";
+import { buildTelUrl } from "@/lib/utils/format";
+
+function MemberCredentialsStrip({ member }: { member: TeamMember }) {
+  if (!member.education && !member.experience) return null;
+
+  return (
+    <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-midnight/85">
+      {member.education && (
+        <span className="inline-flex items-center gap-1.5 font-medium">
+          <GraduationCap
+            className="h-3.5 w-3.5 shrink-0 text-champagne"
+            aria-hidden="true"
+          />
+          <span>{member.education}</span>
+        </span>
+      )}
+      {member.experience && (
+        <span className="inline-flex items-center gap-1.5 font-medium">
+          <Briefcase
+            className="h-3.5 w-3.5 shrink-0 text-champagne"
+            aria-hidden="true"
+          />
+          <span>{member.experience}</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
+function MemberContactStrip({ member }: { member: TeamMember }) {
+  if (!member.phone && !member.email) return null;
+  const telHref = member.phone ? buildTelUrl(member.phone) : null;
+
+  return (
+    <div className="mt-3.5 space-y-1.5 border-t border-midnight/10 pt-3 text-xs text-mutedslate">
+      {member.phone && (
+        <div className="flex items-center gap-2">
+          <Phone
+            className="h-3.5 w-3.5 shrink-0 text-champagne"
+            aria-hidden="true"
+          />
+          {telHref ? (
+            <a
+              href={telHref}
+              className="font-data text-midnight/85 transition-colors hover:text-champagne"
+            >
+              {member.phone}
+            </a>
+          ) : (
+            <span className="font-data text-midnight/85">{member.phone}</span>
+          )}
+        </div>
+      )}
+      {member.email && (
+        <div className="flex items-center gap-2 min-w-0">
+          <Mail
+            className="h-3.5 w-3.5 shrink-0 text-champagne"
+            aria-hidden="true"
+          />
+          <a
+            href={`mailto:${member.email}`}
+            className="truncate text-midnight/85 transition-colors hover:text-champagne"
+          >
+            {member.email}
+          </a>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function LeadershipCard({ member }: { member: TeamMember }) {
   return (
     <article className="group surface-card overflow-hidden border-t-2 border-t-champagne transition-all duration-300 hover:border-champagne/70 hover:shadow-editorial-lg">
       <div className="grid h-full sm:grid-cols-12">
         {/* Studio Portrait Frame */}
-        <div className="relative aspect-[4/5] w-full overflow-hidden border-b border-midnight/10 bg-[#F5F4F0] sm:col-span-5 sm:aspect-auto sm:min-h-[300px] sm:border-b-0 sm:border-r">
+        <div className="relative aspect-[4/5] w-full overflow-hidden border-b border-midnight/10 bg-[#F5F4F0] sm:col-span-5 sm:aspect-auto sm:min-h-[320px] sm:border-b-0 sm:border-r">
           {member.photo ? (
             <Image
               src={member.photo}
@@ -42,11 +112,13 @@ function LeadershipCard({ member }: { member: TeamMember }) {
             </h3>
             <span
               aria-hidden="true"
-              className="mt-3.5 block h-px w-10 bg-champagne/65"
+              className="mt-3 block h-px w-10 bg-champagne/65"
             />
-            <p className="mt-3.5 text-sm leading-relaxed text-mutedslate">
+            <MemberCredentialsStrip member={member} />
+            <p className="mt-3 text-sm leading-relaxed text-mutedslate">
               {member.bio}
             </p>
+            <MemberContactStrip member={member} />
           </div>
 
           <div className="mt-5 flex flex-wrap gap-1.5 border-t border-midnight/10 pt-4">
@@ -70,20 +142,37 @@ function PortraitCounselCard({ member }: { member: TeamMember }) {
     <article className="group surface-card flex h-full flex-col overflow-hidden border-t-2 border-t-champagne/60 transition-all duration-300 hover:-translate-y-0.5 hover:border-champagne/60 hover:border-t-champagne hover:shadow-editorial-lg">
       <div className="flex items-center justify-center border-b border-midnight/10 bg-ivory/70 px-5 py-5">
         <div className="relative aspect-[4/5] w-full max-w-[230px] overflow-hidden rounded-sm border border-midnight/10 bg-white shadow-[0_6px_18px_-10px_rgba(10,17,40,0.22)]">
-          {member.photo && (
-            <Image
-              src={member.photo}
-              alt={`${member.name} — ${member.designation}`}
-              fill
-              sizes="(max-width: 640px) 70vw, 240px"
-              style={{ objectPosition: member.photoPosition || "50% 15%" }}
-              className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-            />
+          {member.photo ? (
+            <>
+              <Image
+                src={member.photo}
+                alt={`${member.name} — ${member.designation}`}
+                fill
+                sizes="(max-width: 640px) 70vw, 240px"
+                style={{ objectPosition: member.photoPosition || "50% 15%" }}
+                className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-midnight/20 to-transparent"
+              />
+            </>
+          ) : (
+            <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-b from-midnight via-navy to-midnight px-4 text-center text-champagne">
+              <div className="flex h-20 w-20 items-center justify-center rounded-full border border-champagne/55 bg-midnight/75 shadow-inner">
+                <span className="font-serif text-2xl font-semibold tracking-wider text-champagne">
+                  {member.initials}
+                </span>
+              </div>
+              <Scale
+                className="mt-4 h-4 w-4 text-champagne/75"
+                aria-hidden="true"
+              />
+              <p className="mt-2 text-[9.5px] font-semibold uppercase tracking-[0.2em] text-ivory/65">
+                Rehmat Law Associates
+              </p>
+            </div>
           )}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-midnight/20 to-transparent"
-          />
         </div>
       </div>
 
@@ -95,9 +184,11 @@ function PortraitCounselCard({ member }: { member: TeamMember }) {
           <h3 className="mt-1.5 font-serif text-lg font-semibold leading-snug text-midnight">
             {member.name}
           </h3>
+          <MemberCredentialsStrip member={member} />
           <p className="mt-2.5 text-xs leading-relaxed text-mutedslate sm:text-[13px]">
             {member.bio}
           </p>
+          <MemberContactStrip member={member} />
         </div>
 
         <div className="mt-4 flex flex-wrap gap-1.5 border-t border-midnight/10 pt-3.5">
@@ -115,53 +206,9 @@ function PortraitCounselCard({ member }: { member: TeamMember }) {
   );
 }
 
-function CrestCounselCard({ member }: { member: TeamMember }) {
-  return (
-    <article className="group surface-card flex h-full items-start gap-5 border-t-2 border-t-champagne/60 bg-ivory/45 p-6 transition-all duration-300 hover:-translate-y-0.5 hover:border-champagne/60 hover:border-t-champagne hover:bg-white hover:shadow-editorial-lg">
-      {/* Executive Monogram Emblem */}
-      <div className="relative flex h-16 w-16 shrink-0 flex-col items-center justify-center rounded-sm border border-champagne/60 bg-midnight text-champagne shadow-[0_4px_14px_-4px_rgba(10,17,40,0.45)]">
-        <span className="font-serif text-lg font-semibold tracking-wider">
-          {member.initials}
-        </span>
-        <Scale
-          className="mt-0.5 h-3 w-3 text-champagne/75"
-          aria-hidden="true"
-        />
-      </div>
-
-      <div className="min-w-0 flex-1">
-        <p className="text-[10.5px] font-semibold uppercase tracking-[0.2em] text-champagne">
-          {member.designation}
-        </p>
-        <h3 className="mt-1 font-serif text-lg font-semibold leading-snug text-midnight">
-          {member.name}
-        </h3>
-        <p className="mt-2 text-xs leading-relaxed text-mutedslate sm:text-[13px]">
-          {member.bio}
-        </p>
-        <div className="mt-3.5 flex flex-wrap gap-1.5">
-          {member.focusAreas.map((area) => (
-            <span
-              key={area}
-              className="rounded-sm border border-midnight/10 bg-white px-2.5 py-0.5 text-[10px] font-medium text-midnight/80"
-            >
-              {area}
-            </span>
-          ))}
-        </div>
-      </div>
-    </article>
-  );
-}
-
 export function TeamSection() {
   const leadership = TEAM_MEMBERS.filter((m) => m.tier === "leadership");
-  const portraitCounsel = TEAM_MEMBERS.filter(
-    (m) => m.tier === "counsel" && Boolean(m.photo)
-  );
-  const crestCounsel = TEAM_MEMBERS.filter(
-    (m) => m.tier === "counsel" && !m.photo
-  );
+  const counselMembers = TEAM_MEMBERS.filter((m) => m.tier === "counsel");
 
   return (
     <section
@@ -188,8 +235,8 @@ export function TeamSection() {
           ))}
         </div>
 
-        {/* Tier 2: Advocates & Associates */}
-        {(portraitCounsel.length > 0 || crestCounsel.length > 0) && (
+        {/* Tier 2: Advocates, Associate Counsel & Chambers Team */}
+        {counselMembers.length > 0 && (
           <div className="mt-12">
             <div className="mb-6 flex items-center gap-4">
               <h3 className="text-[11px] font-semibold uppercase tracking-[0.22em] text-midnight/80">
@@ -201,21 +248,11 @@ export function TeamSection() {
               />
             </div>
 
-            {portraitCounsel.length > 0 && (
-              <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                {portraitCounsel.map((member) => (
-                  <PortraitCounselCard key={member.id} member={member} />
-                ))}
-              </div>
-            )}
-
-            {crestCounsel.length > 0 && (
-              <div className="mt-6 grid gap-6 md:grid-cols-2">
-                {crestCounsel.map((member) => (
-                  <CrestCounselCard key={member.id} member={member} />
-                ))}
-              </div>
-            )}
+            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+              {counselMembers.map((member) => (
+                <PortraitCounselCard key={member.id} member={member} />
+              ))}
+            </div>
           </div>
         )}
       </div>
