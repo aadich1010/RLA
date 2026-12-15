@@ -58,11 +58,6 @@ export function buildWebSiteJsonLd(config: ResolvedFirmConfig) {
     "@type": "WebSite",
     name: config.firmName,
     url: config.siteUrl,
-    potentialAction: {
-      "@type": "SearchAction",
-      target: `${config.siteUrl}/cases?search={search_term_string}`,
-      "query-input": "required name=search_term_string",
-    },
   };
 }
 

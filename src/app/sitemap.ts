@@ -1,6 +1,5 @@
 import type { MetadataRoute } from "next";
 import { DEFAULT_FIRM_CONFIG } from "@/config/site";
-import { getAllPublishedCaseIds } from "@/lib/data/public";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = DEFAULT_FIRM_CONFIG.siteUrl;
@@ -26,12 +25,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.9,
     },
     {
-      url: `${baseUrl}/cases`,
-      lastModified: now,
-      changeFrequency: "weekly",
-      priority: 0.85,
-    },
-    {
       url: `${baseUrl}/videos`,
       lastModified: now,
       changeFrequency: "weekly",
@@ -51,13 +44,5 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     },
   ];
 
-  const publishedCases = await getAllPublishedCaseIds();
-  const caseRoutes: MetadataRoute.Sitemap = publishedCases.map((item) => ({
-    url: `${baseUrl}/cases/${item.id}`,
-    lastModified: new Date(item.updated_at),
-    changeFrequency: "monthly",
-    priority: 0.7,
-  }));
-
-  return [...staticRoutes, ...caseRoutes];
+  return staticRoutes;
 }

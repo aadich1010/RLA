@@ -3,7 +3,6 @@ import {
   Inbox,
   Clock,
   Briefcase,
-  Scale,
   SearchCheck,
   Video,
   ArrowRight,
@@ -33,8 +32,8 @@ export default async function AdminOverviewPage() {
         </p>
       </div>
 
-      {/* 6 Summary KPI Cards */}
-      <div className="grid gap-3.5 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
+      {/* 5 Summary KPI Cards */}
+      <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
         <DashboardStatCard
           label="Total Inquiries"
           value={metrics.totalInquiries}
@@ -56,13 +55,6 @@ export default async function AdminOverviewPage() {
           helper="Manually added RLA docket"
           icon={<Briefcase className="h-4 w-4" />}
           href="/admin/rla-cases"
-        />
-        <DashboardStatCard
-          label="Published Cases"
-          value={metrics.publishedCases}
-          helper="Public case-law archive"
-          icon={<Scale className="h-4 w-4" />}
-          href="/admin/cases"
         />
         <DashboardStatCard
           label="Active Tracked Cases"

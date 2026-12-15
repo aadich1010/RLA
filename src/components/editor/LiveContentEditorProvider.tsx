@@ -75,7 +75,6 @@ const QUICK_NAV_PAGES = [
   { label: "Home", href: "/" },
   { label: "About Us", href: "/about" },
   { label: "Practice Areas", href: "/services" },
-  { label: "Previous Cases", href: "/cases" },
   { label: "Legal Insights", href: "/videos" },
   { label: "Case Tracking", href: "/track-case" },
   { label: "Contact", href: "/contact" },

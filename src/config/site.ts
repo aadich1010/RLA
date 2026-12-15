@@ -99,7 +99,6 @@ export const PUBLIC_NAV_ITEMS: readonly NavLinkItem[] = [
   { label: "Home", href: "/" },
   { label: "About", href: "/about" },
   { label: "Practice Areas", href: "/services" },
-  { label: "Previous Cases", href: "/cases" },
   { label: "Legal Insights", href: "/videos" },
   { label: "Videos", href: "/#videos-section" },
   { label: "Case Tracking", href: "/track-case" },
@@ -113,7 +112,6 @@ export const PUBLIC_HEADER_NAV_ITEMS: readonly HeaderNavItem[] = [
     children: [
       { label: "About Us", href: "/about" },
       { label: "Practice Areas", href: "/services" },
-      { label: "Previous Cases", href: "/cases" },
       { label: "Legal Insights", href: "/videos" },
       { label: "Videos", href: "/#videos-section" },
     ],

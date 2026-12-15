@@ -22,7 +22,6 @@ import { adminLogoutAction } from "@/actions/auth";
 export const ADMIN_NAV_ITEMS = [
   { label: "Overview", href: "/admin", icon: LayoutDashboard, exact: true },
   { label: "RLA Cases", href: "/admin/rla-cases", icon: Briefcase, exact: false },
-  { label: "Previous Cases", href: "/admin/cases", icon: Scale, exact: false },
   { label: "Case Tracker", href: "/admin/tracker", icon: SearchCheck, exact: false },
   { label: "Inquiries", href: "/admin/inquiries", icon: Inbox, exact: false },
   { label: "Legal Videos", href: "/admin/videos", icon: Video, exact: false },
