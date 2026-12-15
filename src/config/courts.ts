@@ -1,4 +1,4 @@
-import type { CourtCode, CourtDefinition } from "@/types";
+import type { CourtCode, CourtDefinition, TrackerForumCode } from "@/types";
 
 export const COURT_CODES = [
   "LHC",
@@ -16,6 +16,13 @@ export const COURT_CODES = [
   "DISTRICT_COURT",
   "MODEL_TOWN_COURT",
   "JUDICIAL_COMPLEX",
+] as const;
+
+export const RLA_CASES_FORUM_CODE = "RLA_CASES" as const;
+
+export const TRACKER_FORUM_CODES = [
+  ...COURT_CODES,
+  RLA_CASES_FORUM_CODE,
 ] as const;
 
 export const COURTS: CourtDefinition[] = [
@@ -152,6 +159,20 @@ export function getCourtByCode(code: CourtCode): CourtDefinition {
 export function isValidCourtCode(value: string): value is CourtCode {
   return (COURT_CODES as readonly string[]).includes(value);
 }
+
+export function isRlaCasesForum(
+  value: string
+): value is typeof RLA_CASES_FORUM_CODE {
+  return value === RLA_CASES_FORUM_CODE;
+}
+
+export const TRACKER_FORUM_OPTIONS: ReadonlyArray<{
+  code: TrackerForumCode;
+  name: string;
+}> = [
+  ...COURTS.map((court) => ({ code: court.code, name: court.name })),
+  { code: RLA_CASES_FORUM_CODE, name: "RLA Cases" },
+];
 
 export const COURT_NAME_LIST = [
   "Lahore High Court",

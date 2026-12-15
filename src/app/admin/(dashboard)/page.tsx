@@ -2,6 +2,7 @@ import Link from "next/link";
 import {
   Inbox,
   Clock,
+  Briefcase,
   Scale,
   SearchCheck,
   Video,
@@ -32,8 +33,8 @@ export default async function AdminOverviewPage() {
         </p>
       </div>
 
-      {/* 5 Summary KPI Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      {/* 6 Summary KPI Cards */}
+      <div className="grid gap-3.5 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
         <DashboardStatCard
           label="Total Inquiries"
           value={metrics.totalInquiries}
@@ -48,6 +49,13 @@ export default async function AdminOverviewPage() {
           icon={<Clock className="h-4 w-4" />}
           href="/admin/inquiries?status=pending"
           accent="gold"
+        />
+        <DashboardStatCard
+          label="RLA Cases"
+          value={metrics.totalRlaCases}
+          helper="Manually added RLA docket"
+          icon={<Briefcase className="h-4 w-4" />}
+          href="/admin/rla-cases"
         />
         <DashboardStatCard
           label="Published Cases"

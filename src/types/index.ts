@@ -1,4 +1,5 @@
 import type {
+  CaseForOption,
   CourtCode,
   InquiryRow,
   LegalVideoRow,
@@ -57,6 +58,8 @@ export interface CourtDefinition {
   lookupEndpointEnvKey: string;
 }
 
+export type TrackerForumCode = CourtCode | "RLA_CASES";
+
 export interface AdditionalTrackedMatch {
   caseTitle: string;
   petitionerVsRespondent: string;
@@ -66,21 +69,63 @@ export interface AdditionalTrackedMatch {
   location: string;
 }
 
+export interface TrackedCaseListItem {
+  id: string;
+  recordKind: "rla_case" | "tracked_case";
+  serialNumber: number | null;
+  courtCode: CourtCode | null;
+  courtName: string;
+  caseNumber: string | null;
+  caseYear: string | null;
+  caseTitle: string;
+  petitionerVsRespondent: string | null;
+  previousHearingDate: string | null;
+  currentHearingDate: string | null;
+  nextHearingDate: string | null;
+  caseFor: CaseForOption | null;
+  location: string | null;
+  benchJudge: string | null;
+  caseStatus: string | null;
+  category: string | null;
+  summary: string | null;
+  outcome: string | null;
+  clerkNotes: string | null;
+  pdfUrl: string | null;
+  isPublished?: boolean;
+  sourceType: "rla_docket" | "court_portal" | "manual";
+  sourcePortalUrl: string | null;
+  lastSyncedAt: string | null;
+  updatedAt: string;
+}
+
 export interface CaseTrackApiResponse {
   found: boolean;
-  source: "cache_fresh" | "live_court_portal" | "manual_fallback" | "stale_cache_fallback" | "not_found";
+  mode: "single" | "list";
+  forumLabel: string;
+  source:
+    | "cache_fresh"
+    | "live_court_portal"
+    | "manual_fallback"
+    | "stale_cache_fallback"
+    | "rla_docket"
+    | "court_list"
+    | "not_found";
   liveVerificationAvailable: boolean;
   isManualRecord: boolean;
   cacheValidUntil: string | null;
   officialPortalUrl: string | null;
   notice: string;
   record: TrackedCaseRow | null;
+  detailItem?: TrackedCaseListItem | null;
+  records?: TrackedCaseListItem[];
+  totalCount?: number;
   additionalMatches?: AdditionalTrackedMatch[];
 }
 
 export interface DashboardMetrics {
   totalInquiries: number;
   pendingInquiries: number;
+  totalRlaCases: number;
   publishedCases: number;
   activeTrackedCases: number;
   publishedVideos: number;

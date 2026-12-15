@@ -75,8 +75,9 @@ export default async function TrackCasePage() {
                     <Landmark className="mt-0.5 h-4 w-4 shrink-0 text-champagne" />
                     <span>
                       <strong className="text-ivory">Supported Forums:</strong>{" "}
-                      Lahore High Court, Supreme Court of Pakistan, and District
-                      &amp; Sessions Courts Lahore.
+                      Lahore High Court (Principal Seat &amp; Benches), Supreme
+                      Court of Pakistan, District &amp; Sessions Courts,
+                      Cooperative Courts, and the RLA Cases Docket.
                     </span>
                   </li>
                 </ul>

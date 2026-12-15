@@ -22,16 +22,16 @@ export function DashboardStatCard({
   const card = (
     <div
       className={cn(
-        "group surface-card flex h-full flex-col justify-between p-5 transition-all duration-200 hover:-translate-y-1",
+        "group surface-card flex h-full flex-col justify-between p-4 transition-all duration-200 hover:-translate-y-1 2xl:p-5",
         accent === "gold"
           ? "border-champagne/50 bg-midnight text-ivory hover:border-imperial hover:bg-navy hover:shadow-[0_0_0_1.5px_rgba(212,175,55,0.7),0_16px_32px_-12px_rgba(197,160,89,0.4)]"
           : "hover:border-champagne hover:bg-[#FCF8EE] hover:shadow-[0_0_0_1.5px_rgba(197,160,89,0.55),0_14px_28px_-12px_rgba(197,160,89,0.32)]"
       )}
     >
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex items-start justify-between gap-2 2xl:gap-3">
         <p
           className={cn(
-            "text-[11px] font-semibold uppercase tracking-[0.14em] transition-colors",
+            "text-[10.5px] font-semibold uppercase tracking-[0.11em] transition-colors 2xl:text-[11px] 2xl:tracking-[0.14em]",
             accent === "gold"
               ? "text-champagne group-hover:text-imperial"
               : "text-mutedslate group-hover:text-midnight"
@@ -41,7 +41,7 @@ export function DashboardStatCard({
         </p>
         <div
           className={cn(
-            "flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border transition-all duration-200",
+            "flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border transition-all duration-200 2xl:h-9 2xl:w-9",
             accent === "gold"
               ? "border-champagne/40 bg-navy text-champagne group-hover:border-imperial group-hover:bg-champagne group-hover:text-midnight"
               : "border-midnight/10 bg-ivory text-midnight group-hover:border-champagne group-hover:bg-midnight group-hover:text-champagne"

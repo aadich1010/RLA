@@ -29,6 +29,7 @@ export async function getAdminDashboardMetrics(): Promise<DashboardMetrics> {
   const [
     totalInqRes,
     pendingInqRes,
+    totalRlaCasesRes,
     publishedCasesRes,
     trackedCasesRes,
     publishedVideosRes,
@@ -41,6 +42,7 @@ export async function getAdminDashboardMetrics(): Promise<DashboardMetrics> {
       .from("inquiries")
       .select("id", { count: "exact", head: true })
       .eq("status", "pending"),
+    supabase.from("rla_cases").select("id", { count: "exact", head: true }),
     supabase
       .from("past_cases")
       .select("id", { count: "exact", head: true })
@@ -89,6 +91,7 @@ export async function getAdminDashboardMetrics(): Promise<DashboardMetrics> {
   return {
     totalInquiries: totalInqRes.count ?? 0,
     pendingInquiries: pendingInqRes.count ?? 0,
+    totalRlaCases: totalRlaCasesRes.count ?? 0,
     publishedCases: publishedCasesRes.count ?? 0,
     activeTrackedCases: trackedCasesRes.count ?? 0,
     publishedVideos: publishedVideosRes.count ?? 0,

@@ -195,6 +195,7 @@ export async function saveRlaCaseAction(
 
     revalidatePath("/");
     revalidatePath("/cases");
+    revalidatePath("/track-case");
     revalidatePath("/sitemap.xml");
     revalidatePath("/admin/rla-cases");
     revalidatePath("/admin");
@@ -228,6 +229,7 @@ export async function toggleRlaCasePublishAction(
 
     revalidatePath("/");
     revalidatePath("/cases");
+    revalidatePath("/track-case");
     revalidatePath("/sitemap.xml");
     revalidatePath("/admin/rla-cases");
     revalidatePath("/admin");
@@ -298,6 +300,7 @@ export async function deleteRlaCaseAction(
 
     revalidatePath("/");
     revalidatePath("/cases");
+    revalidatePath("/track-case");
     revalidatePath("/sitemap.xml");
     revalidatePath("/admin/rla-cases");
     revalidatePath("/admin/deleted-cases");

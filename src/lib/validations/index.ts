@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { extractYouTubeId } from "@/lib/youtube";
-import { CASE_FOR_OPTIONS, COURT_CODES, COURT_NAME_LIST } from "@/config/courts";
+import {
+  CASE_FOR_OPTIONS,
+  COURT_CODES,
+  COURT_NAME_LIST,
+  TRACKER_FORUM_CODES,
+} from "@/config/courts";
 
 const isValidIsoDate = (val: string) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) return false;
@@ -136,29 +141,19 @@ export type AdminCreateInquiryInput = z.input<typeof adminCreateInquirySchema>;
 // ----------------------------------------------------------------------------
 // 2. COURT CASE TRACKER LOOKUP SCHEMA (POST /api/track-case)
 // ----------------------------------------------------------------------------
-const currentMaxYear = new Date().getFullYear() + 1;
-
 export const trackCaseLookupSchema = z.object({
-  court: z.enum(COURT_CODES, {
-    error: "Please select a supported court forum.",
+  court: z.enum(TRACKER_FORUM_CODES, {
+    error: "Please select a supported court forum or RLA Cases.",
   }),
   caseNumber: z
     .string()
     .trim()
-    .min(1, "Please enter a valid case number.")
-    .max(60, "Case number must not exceed 60 characters.")
-    .regex(
-      /^[A-Za-z0-9\s/.-]+$/,
-      "Case number may only contain letters, digits, hyphens, slashes, and dots."
-    ),
-  year: z
-    .string()
-    .trim()
-    .regex(/^\d{4}$/, "Case year must be a 4-digit year (e.g., 2026).")
-    .refine((val) => {
-      const num = Number(val);
-      return num >= 1947 && num <= currentMaxYear;
-    }, `Case year must be between 1947 and ${currentMaxYear}.`),
+    .max(80, "Case number must not exceed 80 characters.")
+    .refine(
+      (val) => val.length === 0 || /^[A-Za-z0-9\s/.,#():-]+$/.test(val),
+      "Case number may only contain letters, digits, spaces, hyphens, slashes, and dots."
+    )
+    .optional(),
 });
 
 export type TrackCaseLookupInput = z.infer<typeof trackCaseLookupSchema>;
