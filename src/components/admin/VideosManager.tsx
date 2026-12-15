@@ -77,6 +77,7 @@ export function VideosManager({ data, initialSearch }: VideosManagerProps) {
   const [localVideoPreviewUrl, setLocalVideoPreviewUrl] = useState<string | null>(
     null
   );
+  const localPreviewUrlRef = useRef<string | null>(null);
   const [existingVideoUrl, setExistingVideoUrl] = useState<string | null>(null);
   const [existingVideoStoragePath, setExistingVideoStoragePath] = useState<
     string | null
@@ -94,19 +95,30 @@ export function VideosManager({ data, initialSearch }: VideosManagerProps) {
       ? existingVideoUrl
       : null);
 
-  useEffect(() => {
-    if (!selectedFile) {
-      setLocalVideoPreviewUrl(null);
-      return;
+  function updateSelectedFile(file: File | null) {
+    if (localPreviewUrlRef.current) {
+      URL.revokeObjectURL(localPreviewUrlRef.current);
+      localPreviewUrlRef.current = null;
     }
 
-    const objectUrl = URL.createObjectURL(selectedFile);
-    setLocalVideoPreviewUrl(objectUrl);
+    setSelectedFile(file);
+    if (file) {
+      const nextUrl = URL.createObjectURL(file);
+      localPreviewUrlRef.current = nextUrl;
+      setLocalVideoPreviewUrl(nextUrl);
+    } else {
+      setLocalVideoPreviewUrl(null);
+    }
+  }
 
+  useEffect(() => {
     return () => {
-      URL.revokeObjectURL(objectUrl);
+      if (localPreviewUrlRef.current) {
+        URL.revokeObjectURL(localPreviewUrlRef.current);
+        localPreviewUrlRef.current = null;
+      }
     };
-  }, [selectedFile]);
+  }, []);
 
   function resetFileInput() {
     if (fileInputRef.current) {
@@ -118,7 +130,7 @@ export function VideosManager({ data, initialSearch }: VideosManagerProps) {
     setEditing(null);
     setTitle("");
     setYoutubeUrl("");
-    setSelectedFile(null);
+    updateSelectedFile(null);
     setExistingVideoUrl(null);
     setExistingVideoStoragePath(null);
     setRemoveUploadedVideo(false);
@@ -134,7 +146,7 @@ export function VideosManager({ data, initialSearch }: VideosManagerProps) {
     setEditing(row);
     setTitle(row.title ?? "");
     setYoutubeUrl(row.youtube_url ?? "");
-    setSelectedFile(null);
+    updateSelectedFile(null);
     setExistingVideoUrl(row.video_url ?? null);
     setExistingVideoStoragePath(row.video_storage_path ?? null);
     setRemoveUploadedVideo(false);
@@ -144,6 +156,12 @@ export function VideosManager({ data, initialSearch }: VideosManagerProps) {
     setShowLiveEmbed(false);
     resetFileInput();
     setModalOpen(true);
+  }
+
+  function closeModal() {
+    updateSelectedFile(null);
+    resetFileInput();
+    setModalOpen(false);
   }
 
   function openPreview(row: LegalVideoRow) {
@@ -166,13 +184,13 @@ export function VideosManager({ data, initialSearch }: VideosManagerProps) {
       return;
     }
 
-    setSelectedFile(file);
+    updateSelectedFile(file);
     setRemoveUploadedVideo(false);
   }
 
   function handleClearVideoFile() {
     if (selectedFile) {
-      setSelectedFile(null);
+      updateSelectedFile(null);
       resetFileInput();
       return;
     }
@@ -276,9 +294,7 @@ export function VideosManager({ data, initialSearch }: VideosManagerProps) {
     }
 
     toast.success(editing ? "Video updated." : "Legal video published.");
-    setSelectedFile(null);
-    resetFileInput();
-    setModalOpen(false);
+    closeModal();
     router.refresh();
   }
 
@@ -536,7 +552,7 @@ export function VideosManager({ data, initialSearch }: VideosManagerProps) {
               <button
                 type="button"
                 disabled={isSubmitting}
-                onClick={() => setModalOpen(false)}
+                onClick={closeModal}
                 aria-label="Close modal"
                 className="rounded-sm p-1 text-ivory/75 hover:bg-white/10 disabled:opacity-50"
               >
@@ -805,7 +821,7 @@ export function VideosManager({ data, initialSearch }: VideosManagerProps) {
                 <button
                   type="button"
                   disabled={isSubmitting}
-                  onClick={() => setModalOpen(false)}
+                  onClick={closeModal}
                   className="btn-outline-navy px-4 py-2.5 disabled:opacity-50"
                 >
                   Cancel
