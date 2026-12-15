@@ -3,8 +3,9 @@
  *
  * Easy Data Management:
  * - Add, edit, or reorder items in `FEATURED_GALLERY_VIDEOS` below.
- * - `youtubeVideoId`: The 11-character ID from a YouTube URL
+ * - `youtubeVideoId`: Optional 11-character ID from a YouTube URL
  *   (e.g., for `https://www.youtube.com/watch?v=M7lc1UVf-VE`, use `"M7lc1UVf-VE"`).
+ * - `videoUrl`: Optional direct uploaded video URL (Supabase Storage MP4/WebM/MOV/OGG).
  * - `thumbnailUrl`: Optional. Provide a local `/images/...` path or external image URL,
  *   or leave empty (`""`) / omit it to automatically load the YouTube video thumbnail.
  *
@@ -16,7 +17,8 @@ export interface GalleryVideoItem {
   id: string;
   title: string;
   speaker: string;
-  youtubeVideoId: string;
+  youtubeVideoId?: string | null;
+  videoUrl?: string | null;
   thumbnailUrl?: string;
 }
 

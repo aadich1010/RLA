@@ -1,5 +1,10 @@
 import type { LegalVideoRow, ResolvedFirmConfig } from "@/types";
-import { getYouTubeEmbedUrl, getYouTubeThumbnailUrl } from "@/lib/youtube";
+import {
+  getYouTubeEmbedUrl,
+  getYouTubeThumbnailUrl,
+  isValidYouTubeId,
+} from "@/lib/youtube";
+import { isSafeHttpUrl } from "@/lib/utils/sanitize";
 import { PRACTICE_AREA_NAMES } from "@/config/practice-areas";
 
 /**

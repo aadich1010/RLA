@@ -14,6 +14,7 @@ import type {
 } from "@/types";
 
 const CASE_DOCUMENTS_BUCKET = "case-documents";
+const LEGAL_VIDEOS_BUCKET = "legal-videos";
 
 /**
  * Verifies the logged-in administrator's password for sensitive actions

@@ -408,9 +408,11 @@ export type Database = {
         Row: LegalVideoRow;
         Insert: {
           id?: string;
-          title: string;
-          youtube_url: string;
-          youtube_video_id: string;
+          title?: string;
+          youtube_url?: string | null;
+          youtube_video_id?: string | null;
+          video_url?: string | null;
+          video_storage_path?: string | null;
           category?: string | null;
           description?: string | null;
           is_published?: boolean;
@@ -418,8 +420,10 @@ export type Database = {
         };
         Update: {
           title?: string;
-          youtube_url?: string;
-          youtube_video_id?: string;
+          youtube_url?: string | null;
+          youtube_video_id?: string | null;
+          video_url?: string | null;
+          video_storage_path?: string | null;
           category?: string | null;
           description?: string | null;
           is_published?: boolean;
