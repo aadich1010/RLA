@@ -31,7 +31,7 @@ import {
   getLatestLegalVideos,
   getPublicFirmConfig,
 } from "@/lib/data/public";
-import { getYouTubeThumbnailUrl } from "@/lib/youtube";
+import { getYouTubeThumbnailUrl, isValidYouTubeId } from "@/lib/youtube";
 import { buildPageMetadata } from "@/lib/seo/metadata";
 
 export const revalidate = 60;
@@ -68,16 +68,21 @@ export default async function HomePage() {
 
   const galleryVideos: GalleryVideoItem[] =
     latestVideos.length > 0
-      ? latestVideos.map((video) => ({
-          id: video.id,
-          title: video.title,
-          speaker: video.category?.trim() || "REHMAT LAW ASSOCIATES",
-          youtubeVideoId: video.youtube_video_id,
-          thumbnailUrl: getYouTubeThumbnailUrl(
-            video.youtube_video_id,
-            "hqdefault"
-          ),
-        }))
+      ? latestVideos.map((video) => {
+          const validYtId = isValidYouTubeId(video.youtube_video_id)
+            ? video.youtube_video_id
+            : null;
+          return {
+            id: video.id,
+            title: video.title?.trim() || "Legal Insight Video",
+            speaker: video.category?.trim() || "REHMAT LAW ASSOCIATES",
+            youtubeVideoId: validYtId,
+            videoUrl: video.video_url ?? null,
+            thumbnailUrl: validYtId
+              ? getYouTubeThumbnailUrl(validYtId, "hqdefault")
+              : undefined,
+          };
+        })
       : FEATURED_GALLERY_VIDEOS;
 
   return (
