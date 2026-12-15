@@ -2,7 +2,12 @@ import "server-only";
 import { format, subDays } from "date-fns";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { requireAdminApi } from "@/lib/auth/admin";
-import { getLinkedCourtCodes, isValidCourtCode } from "@/config/courts";
+import {
+  getCourtCodeByName,
+  getLinkedCourtCodes,
+  getLinkedCourtNames,
+  isValidCourtCode,
+} from "@/config/courts";
 import type {
   DashboardMetrics,
   DeletedRecordRow,
@@ -285,7 +290,12 @@ export async function getAdminRlaCases(params: {
 
   const courtFilter = params.court?.trim().replace(/[%_]/g, "");
   if (courtFilter) {
-    query = query.ilike("court_name", courtFilter);
+    const matchedCode = getCourtCodeByName(courtFilter);
+    if (matchedCode === "DSC_LHR") {
+      query = query.in("court_name", getLinkedCourtNames("DSC_LHR"));
+    } else {
+      query = query.ilike("court_name", courtFilter);
+    }
   }
 
   const from = (page - 1) * pageSize;

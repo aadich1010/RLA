@@ -238,6 +238,7 @@ export function RlaCasesManager({
     const filterParts: string[] = [];
     if (initialSearch) filterParts.push(`Search: "${initialSearch}"`);
     if (initialDate) filterParts.push(`Date: ${formatShortDate(initialDate)}`);
+    if (initialCourt) filterParts.push(`Court: ${initialCourt}`);
     const subtitle =
       filterParts.length > 0
         ? `Filtered List (${filterParts.join(" • ")}) — ${data.items.length} case(s)`
@@ -575,7 +576,7 @@ export function RlaCasesManager({
     ? String(editing.serial_number)
     : String(nextSerialNumber);
 
-  const hasActiveFilter = Boolean(initialSearch || initialDate);
+  const hasActiveFilter = Boolean(initialSearch || initialDate || initialCourt);
 
   return (
     <div className="space-y-6">
@@ -625,7 +626,7 @@ export function RlaCasesManager({
                 onChange={(e) => {
                   const nextDate = e.target.value;
                   setDateFilter(nextDate);
-                  applyFilters(search, nextDate);
+                  applyFilters(search, nextDate, courtFilter);
                 }}
                 tabIndex={-1}
                 className="pointer-events-none absolute left-0 top-full h-0 w-full opacity-0"
@@ -635,7 +636,7 @@ export function RlaCasesManager({
                   type="button"
                   onClick={() => {
                     setDateFilter("");
-                    applyFilters(search, "");
+                    applyFilters(search, "", courtFilter);
                   }}
                   aria-label="Clear selected date"
                   title="Clear date"
@@ -643,6 +644,107 @@ export function RlaCasesManager({
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
+              )}
+            </div>
+
+            {/* Select Court Dropdown Button (Filters local RLA Cases only — no online fetch) */}
+            <div ref={courtDropdownRef} className="relative inline-flex items-center">
+              <button
+                type="button"
+                onClick={() => setCourtDropdownOpen((prev) => !prev)}
+                aria-haspopup="listbox"
+                aria-expanded={courtDropdownOpen}
+                title="Select court to filter RLA cases"
+                className={cn(
+                  "inline-flex items-center gap-2 rounded-sm border px-3.5 py-2 text-xs font-semibold uppercase tracking-[0.12em] transition-all duration-200",
+                  courtFilter
+                    ? "border-champagne bg-champagne/15 text-midnight"
+                    : "border-midnight/20 bg-white text-midnight hover:border-champagne hover:bg-ivory"
+                )}
+              >
+                <Landmark className="h-3.5 w-3.5 shrink-0 text-champagne" />
+                <span className="max-w-[180px] truncate">
+                  {courtFilter || "Select Court"}
+                </span>
+                <ChevronDown
+                  className={cn(
+                    "h-3.5 w-3.5 shrink-0 text-mutedslate transition-transform duration-200",
+                    courtDropdownOpen && "rotate-180"
+                  )}
+                />
+              </button>
+              {courtFilter && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCourtFilter("");
+                    setCourtDropdownOpen(false);
+                    applyFilters(search, dateFilter, "");
+                  }}
+                  aria-label="Clear selected court"
+                  title="Clear court"
+                  className="ml-1 inline-flex h-8 w-8 items-center justify-center rounded-sm border border-midnight/15 bg-ivory text-mutedslate hover:border-champagne hover:text-midnight"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+
+              {courtDropdownOpen && (
+                <div
+                  role="listbox"
+                  aria-label="Filter RLA cases by court"
+                  className="absolute left-0 top-full z-40 mt-1.5 max-h-72 w-72 overflow-y-auto rounded-sm border border-champagne/40 bg-white py-1 shadow-editorial-lg"
+                >
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={!courtFilter}
+                    onClick={() => {
+                      setCourtFilter("");
+                      setCourtDropdownOpen(false);
+                      applyFilters(search, dateFilter, "");
+                    }}
+                    className={cn(
+                      "flex w-full items-center justify-between px-3.5 py-2 text-left text-xs font-medium transition-colors hover:!shadow-none",
+                      !courtFilter
+                        ? "bg-champagne/15 font-semibold text-midnight"
+                        : "text-midnight/85 hover:bg-ivory hover:text-midnight"
+                    )}
+                  >
+                    <span>All Courts</span>
+                    {!courtFilter && (
+                      <Check className="h-3.5 w-3.5 shrink-0 text-champagne" />
+                    )}
+                  </button>
+                  <div className="my-1 border-t border-midnight/10" />
+                  {COURT_NAME_LIST.map((court) => {
+                    const isSelected = courtFilter === court;
+                    return (
+                      <button
+                        key={court}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        onClick={() => {
+                          setCourtFilter(court);
+                          setCourtDropdownOpen(false);
+                          applyFilters(search, dateFilter, court);
+                        }}
+                        className={cn(
+                          "flex w-full items-center justify-between px-3.5 py-2 text-left text-xs transition-colors hover:!shadow-none",
+                          isSelected
+                            ? "bg-champagne/15 font-semibold text-midnight"
+                            : "text-midnight/85 hover:bg-ivory hover:text-midnight"
+                        )}
+                      >
+                        <span className="truncate">{court}</span>
+                        {isSelected && (
+                          <Check className="h-3.5 w-3.5 shrink-0 text-champagne" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               )}
             </div>
           </form>
@@ -680,7 +782,8 @@ export function RlaCasesManager({
             <span className="ml-2 font-medium text-midnight/80">
               (Filtered
               {initialSearch ? ` • "${initialSearch}"` : ""}
-              {initialDate ? ` • ${formatShortDate(initialDate)}` : ""})
+              {initialDate ? ` • ${formatShortDate(initialDate)}` : ""}
+              {initialCourt ? ` • ${initialCourt}` : ""})
             </span>
           )}
         </p>
@@ -700,7 +803,7 @@ export function RlaCasesManager({
             }
             description={
               hasActiveFilter
-                ? "Try clearing your case number, title, or hearing date filter to view all added RLA cases."
+                ? "Try clearing your case number, title, hearing date, or court filter to view all added RLA cases."
                 : "Add cases handled by Rehmat Law Associates here. All RLA cases you add will appear in this list."
             }
             action={
@@ -710,7 +813,9 @@ export function RlaCasesManager({
                   onClick={() => {
                     setSearch("");
                     setDateFilter("");
-                    applyFilters("", "");
+                    setCourtFilter("");
+                    setCourtDropdownOpen(false);
+                    applyFilters("", "", "");
                   }}
                   className="btn-outline-navy"
                 >
