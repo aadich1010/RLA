@@ -100,29 +100,20 @@ export async function memberLoginAction(input: {
     };
   }
 
-  // Strictly verify user is an active authorized editor (member_users or admin_users)
-  const [adminCheck, memberCheck] = await Promise.all([
-    supabase
-      .from("admin_users")
-      .select("id")
-      .eq("user_id", authData.user.id)
-      .eq("is_active", true)
-      .maybeSingle(),
-    supabase
-      .from("member_users")
-      .select("id")
-      .eq("user_id", authData.user.id)
-      .eq("is_active", true)
-      .maybeSingle(),
-  ]);
+  // Strictly verify user is an active authorized Admin Login live editor (member_users only)
+  const { data: memberCheck } = await supabase
+    .from("member_users")
+    .select("id")
+    .eq("user_id", authData.user.id)
+    .eq("is_active", true)
+    .maybeSingle();
 
-  if (!adminCheck.data && !memberCheck.data) {
+  if (!memberCheck) {
     await supabase.auth.signOut();
     checkRateLimit(accountBucketKey, MAX_ACCOUNT_FAILURES, LOGIN_WINDOW_MS);
     return {
       success: false,
-      error:
-        "Access denied. This account is not authorized for Member Live Editing.",
+      error: "Invalid Admin Login username or password.",
     };
   }
 

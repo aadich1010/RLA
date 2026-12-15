@@ -16,7 +16,7 @@ export interface AuthenticatedSiteEditor {
 
 /**
  * Verifies both Supabase Auth JWT validity (`auth.getUser()`) AND active
- * authorization in either `public.admin_users` or `public.member_users`.
+ * authorization in `public.member_users`.
  * Every live-content write mutation MUST call this helper server-side.
  */
 export async function getAuthenticatedSiteEditor(): Promise<AuthenticatedSiteEditor | null> {
@@ -34,35 +34,18 @@ export async function getAuthenticatedSiteEditor(): Promise<AuthenticatedSiteEdi
     return null;
   }
 
-  const [adminRes, memberRes] = await Promise.all([
-    supabase
-      .from("admin_users")
-      .select("email, full_name, role, is_active")
-      .eq("user_id", user.id)
-      .eq("is_active", true)
-      .maybeSingle(),
-    supabase
-      .from("member_users")
-      .select("email, full_name, is_active")
-      .eq("user_id", user.id)
-      .eq("is_active", true)
-      .maybeSingle(),
-  ]);
+  const { data: memberData } = await supabase
+    .from("member_users")
+    .select("email, full_name, is_active")
+    .eq("user_id", user.id)
+    .eq("is_active", true)
+    .maybeSingle();
 
-  if (adminRes.data) {
+  if (memberData) {
     return {
       userId: user.id,
-      email: user.email ?? adminRes.data.email,
-      fullName: adminRes.data.full_name,
-      role: adminRes.data.role,
-    };
-  }
-
-  if (memberRes.data) {
-    return {
-      userId: user.id,
-      email: user.email ?? memberRes.data.email,
-      fullName: memberRes.data.full_name,
+      email: user.email ?? memberData.email,
+      fullName: memberData.full_name,
       role: "member",
     };
   }

@@ -77,9 +77,8 @@ export default async function MemberLoginPage({
             <div className="flex items-start gap-2">
               <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-champagne" />
               <p>
-                Authorized members (<code className="font-data">member_users</code>)
-                and firm administrators (<code className="font-data">admin_users</code>)
-                can sign in here.
+                Strictly restricted to authorized Live Website Editor accounts (
+                <code className="font-data">member_users</code>).
               </p>
             </div>
           </div>
