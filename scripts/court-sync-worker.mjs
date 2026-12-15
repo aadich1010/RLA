@@ -457,10 +457,18 @@ async function lookupLhc(caseNumber, caseYear, specificBench = null) {
     return { found: false, reason: lahore.errorReason, officialPortalUrl: PORTAL_URLS.LHC };
   }
 
-  const regional = await Promise.all(["R", "M", "B"].map((b) => queryLhcBench(b, token)));
-  const hit = regional.find((r) => r.parsed !== null);
-  if (hit?.parsed) {
-    return { found: true, data: hit.parsed, officialPortalUrl: PORTAL_URLS.LHC };
+  const regional = await Promise.all(
+    ["R", "M", "B"].map(async (b) => ({ bench: b, res: await queryLhcBench(b, token) }))
+  );
+  const hit = regional.find((r) => r.res.parsed !== null);
+  if (hit?.res.parsed) {
+    const resolvedCourtCode =
+      hit.bench === "R" ? "LHC_RAWALPINDI" : hit.bench === "M" ? "LHC_MULTAN" : "LHC";
+    return {
+      found: true,
+      data: { ...hit.res.parsed, resolvedCourtCode },
+      officialPortalUrl: PORTAL_URLS.LHC,
+    };
   }
   return { found: false, reason: "case_not_found_in_html", officialPortalUrl: PORTAL_URLS.LHC };
 }
@@ -723,10 +731,11 @@ async function main() {
           const nowIso = new Date().toISOString();
 
           if (job.auto_save) {
+            const targetCourtCode = result.data.resolvedCourtCode || job.court_code;
             await supabase.from("tracked_cases").upsert(
               {
-                court_code: job.court_code,
-                court_name: COURT_NAMES[job.court_code] || job.court_code,
+                court_code: targetCourtCode,
+                court_name: COURT_NAMES[targetCourtCode] || targetCourtCode,
                 case_number: job.case_number,
                 case_year: job.case_year,
                 case_title: result.data.caseTitle ?? null,
