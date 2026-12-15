@@ -111,19 +111,26 @@ export function PhotoGalleryGrid({ photos }: PhotoGalleryGridProps) {
               aria-label={`View photograph: ${photo.title}`}
               className="group surface-card flex h-full w-full flex-col overflow-hidden text-left transition-all duration-300 hover:-translate-y-1 hover:border-champagne/65 hover:shadow-editorial-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne focus-visible:ring-offset-2"
             >
-              <div className="relative aspect-[4/3] w-full overflow-hidden bg-midnight">
+              <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#07162E]">
                 <Image
                   src={photo.src}
                   alt={`${photo.title} — ${photo.subtitle}`}
                   fill
                   sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
                   style={{ objectPosition: photo.objectPosition || "50% 25%" }}
-                  className="object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+                  className={cn(
+                    "transition-transform duration-500 group-hover:scale-[1.03]",
+                    photo.objectFit === "contain"
+                      ? "object-contain"
+                      : "object-cover"
+                  )}
                 />
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-0 bg-gradient-to-t from-midnight/55 via-midnight/10 to-transparent opacity-80 transition-opacity duration-300 group-hover:opacity-95"
-                />
+                {photo.objectFit !== "contain" && (
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 bg-gradient-to-t from-midnight/55 via-midnight/10 to-transparent opacity-80 transition-opacity duration-300 group-hover:opacity-95"
+                  />
+                )}
 
                 <span className="absolute left-3.5 top-3.5 rounded-sm border border-champagne/45 bg-midnight/85 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-champagne backdrop-blur-sm">
                   {photo.category}

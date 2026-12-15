@@ -1,4 +1,4 @@
-export type GalleryCategory = "Chambers" | "Leadership" | "Counsel";
+export type GalleryCategory = "Tribute" | "Chambers" | "Leadership" | "Counsel";
 
 export interface GalleryPhotoItem {
   id: string;
@@ -7,17 +7,29 @@ export interface GalleryPhotoItem {
   category: GalleryCategory;
   src: string;
   objectPosition?: string;
+  objectFit?: "cover" | "contain";
   aspect?: "landscape" | "portrait";
 }
 
 export const GALLERY_CATEGORIES: readonly ("All" | GalleryCategory)[] = [
   "All",
+  "Tribute",
   "Chambers",
   "Leadership",
   "Counsel",
 ] as const;
 
 export const GALLERY_PHOTOS: GalleryPhotoItem[] = [
+  {
+    id: "in-loving-memory-mother",
+    title: "In Loving Memory of Our Beloved Mother",
+    subtitle: "May ALLAH Pak grant her the highest rank in Jannat-ul-Firdous. Ameen.",
+    category: "Tribute",
+    src: "/images/gallery/mother.jpeg",
+    objectPosition: "50% 50%",
+    objectFit: "contain",
+    aspect: "landscape",
+  },
   {
     id: "chambers-partners-portrait",
     title: "Principal Partners — Rehmat Law Associates",
