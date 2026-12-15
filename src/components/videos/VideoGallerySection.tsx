@@ -6,6 +6,7 @@ import Link from "next/link";
 import { ArrowRight, Play, X } from "lucide-react";
 import type { GalleryVideoItem } from "@/config/videos";
 import { getYouTubeThumbnailUrl, isValidYouTubeId } from "@/lib/youtube";
+import { isSafeHttpUrl } from "@/lib/utils/sanitize";
 
 interface VideoGallerySectionProps {
   videos: GalleryVideoItem[];
@@ -39,7 +40,9 @@ export function VideoGallerySection({
   }, []);
 
   const openModal = useCallback((video: GalleryVideoItem) => {
-    if (!isValidYouTubeId(video.youtubeVideoId)) return;
+    const hasYoutube = isValidYouTubeId(video.youtubeVideoId);
+    const hasUploaded = isSafeHttpUrl(video.videoUrl);
+    if (!hasYoutube && !hasUploaded) return;
     lastFocusedRef.current = document.activeElement as HTMLElement | null;
     setActiveVideo(video);
   }, []);
@@ -65,6 +68,15 @@ export function VideoGallerySection({
       lastFocusedRef.current?.focus?.();
     };
   }, [activeVideo, closeModal]);
+
+  const activeYoutubeId =
+    activeVideo && isValidYouTubeId(activeVideo.youtubeVideoId)
+      ? activeVideo.youtubeVideoId
+      : null;
+  const activeUploadedUrl =
+    activeVideo && isSafeHttpUrl(activeVideo.videoUrl)
+      ? activeVideo.videoUrl
+      : null;
 
   return (
     <>
@@ -104,6 +116,10 @@ export function VideoGallerySection({
               const validId = isValidYouTubeId(video.youtubeVideoId)
                 ? video.youtubeVideoId
                 : null;
+              const uploadedUrl = isSafeHttpUrl(video.videoUrl)
+                ? video.videoUrl
+                : null;
+              const isPlayable = Boolean(validId || uploadedUrl);
               const resolvedThumb =
                 video.thumbnailUrl?.trim() ||
                 (validId ? getYouTubeThumbnailUrl(validId, "hqdefault") : "");
@@ -113,7 +129,7 @@ export function VideoGallerySection({
                   <button
                     type="button"
                     onClick={() => openModal(video)}
-                    disabled={!validId}
+                    disabled={!isPlayable}
                     aria-label={`Play video: ${video.title} by ${video.speaker}`}
                     className="group surface-card flex h-full w-full flex-col overflow-hidden text-center transition-all duration-300 hover:-translate-y-1 hover:border-champagne/60 hover:shadow-editorial-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
                   >
@@ -137,6 +153,14 @@ export function VideoGallerySection({
                             className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
                           />
                         )
+                      ) : uploadedUrl ? (
+                        <video
+                          src={`${uploadedUrl}#t=0.1`}
+                          muted
+                          playsInline
+                          preload="metadata"
+                          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+                        />
                       ) : (
                         <div className="flex h-full w-full items-center justify-center bg-navy text-xs uppercase tracking-widest text-ivory/50">
                           Video Briefing
@@ -181,8 +205,8 @@ export function VideoGallerySection({
         </div>
       </section>
 
-      {/* Centered YouTube Lightbox / Modal Popup */}
-      {activeVideo && isValidYouTubeId(activeVideo.youtubeVideoId) && (
+      {/* Centered Video Lightbox / Modal Popup (Uploaded Video or YouTube) */}
+      {activeVideo && (activeUploadedUrl || activeYoutubeId) && (
         <div
           role="dialog"
           aria-modal="true"
@@ -219,17 +243,28 @@ export function VideoGallerySection({
               </button>
             </div>
 
-            {/* Responsive 16:9 Autoplaying YouTube Iframe (Unmounts completely on close) */}
+            {/* Responsive 16:9 Autoplaying Video Player (Unmounts completely on close) */}
             <div className="relative aspect-video w-full overflow-hidden rounded-sm border border-champagne/35 bg-black shadow-2xl">
-              <iframe
-                key={activeVideo.youtubeVideoId}
-                src={`https://www.youtube.com/embed/${activeVideo.youtubeVideoId}?autoplay=1&rel=0`}
-                title={activeVideo.title}
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                allowFullScreen
-                referrerPolicy="strict-origin-when-cross-origin"
-                className="h-full w-full border-0"
-              />
+              {activeUploadedUrl ? (
+                <video
+                  key={activeUploadedUrl}
+                  src={activeUploadedUrl}
+                  controls
+                  autoPlay
+                  playsInline
+                  className="h-full w-full bg-black object-contain"
+                />
+              ) : activeYoutubeId ? (
+                <iframe
+                  key={activeYoutubeId}
+                  src={`https://www.youtube.com/embed/${activeYoutubeId}?autoplay=1&rel=0`}
+                  title={activeVideo.title}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  allowFullScreen
+                  referrerPolicy="strict-origin-when-cross-origin"
+                  className="h-full w-full border-0"
+                />
+              ) : null}
             </div>
           </div>
         </div>

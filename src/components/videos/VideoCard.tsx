@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Image from "next/image";
-import { Play, ExternalLink, Calendar } from "lucide-react";
+import { Play, ExternalLink, Calendar, Film } from "lucide-react";
 import type { LegalVideoRow } from "@/types";
 import {
   getYouTubeEmbedUrl,
@@ -10,6 +10,7 @@ import {
   getYouTubeWatchUrl,
   isValidYouTubeId,
 } from "@/lib/youtube";
+import { isSafeHttpUrl } from "@/lib/utils/sanitize";
 import { formatShortDate } from "@/lib/utils/format";
 
 interface VideoCardProps {
@@ -18,23 +19,46 @@ interface VideoCardProps {
 
 export function VideoCard({ video }: VideoCardProps) {
   const [isPlaying, setIsPlaying] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const validId = isValidYouTubeId(video.youtube_video_id)
     ? video.youtube_video_id
     : null;
+  const uploadedUrl = isSafeHttpUrl(video.video_url) ? video.video_url : null;
+  const displayTitle = video.title?.trim() || "Legal Insight Video";
 
   const thumbnailUrl = validId ? getYouTubeThumbnailUrl(validId, "hqdefault") : "";
   const embedUrl = validId ? `${getYouTubeEmbedUrl(validId)}&autoplay=1` : null;
-  const watchUrl = validId ? getYouTubeWatchUrl(validId) : video.youtube_url;
+  const watchUrl = validId
+    ? getYouTubeWatchUrl(validId)
+    : isSafeHttpUrl(video.youtube_url)
+      ? video.youtube_url
+      : null;
+
+  // Prefer direct uploaded video when available; otherwise use lazy-loaded YouTube embed.
+  const useDirectPlayer = Boolean(uploadedUrl);
 
   return (
     <article className="surface-card flex flex-col overflow-hidden hover:-translate-y-0.5 hover:border-champagne hover:shadow-editorial-lg">
-      {/* Lazy-Loaded Privacy-Enhanced Video Frame */}
+      {/* Direct HTML5 Video or Lazy-Loaded Privacy-Enhanced YouTube Frame */}
       <div className="relative aspect-video w-full overflow-hidden bg-midnight">
-        {isPlaying && embedUrl ? (
+        {useDirectPlayer && uploadedUrl ? (
+          <video
+            ref={videoRef}
+            src={uploadedUrl}
+            poster={thumbnailUrl || undefined}
+            controls
+            preload="metadata"
+            playsInline
+            onPlay={() => setIsPlaying(true)}
+            onPause={() => setIsPlaying(false)}
+            aria-label={displayTitle}
+            className="h-full w-full bg-black object-contain"
+          />
+        ) : isPlaying && embedUrl ? (
           <iframe
             src={embedUrl}
-            title={video.title}
+            title={displayTitle}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
             allowFullScreen
             loading="lazy"
@@ -45,28 +69,34 @@ export function VideoCard({ video }: VideoCardProps) {
           <button
             type="button"
             onClick={() => validId && setIsPlaying(true)}
-            aria-label={`Play legal insight video: ${video.title}`}
-            className="group relative block h-full w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-champagne"
+            disabled={!validId}
+            aria-label={`Play legal insight video: ${displayTitle}`}
+            className="group relative block h-full w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-champagne disabled:cursor-default"
           >
             {thumbnailUrl ? (
               <Image
                 src={thumbnailUrl}
-                alt={video.title}
+                alt={displayTitle}
                 fill
                 sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
                 className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
               />
             ) : (
-              <div className="flex h-full w-full items-center justify-center bg-navy text-ivory/40">
-                Video Preview
+              <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-navy text-ivory/50">
+                <Film className="h-7 w-7 text-champagne/70" aria-hidden="true" />
+                <span className="text-xs uppercase tracking-widest">
+                  Video Preview
+                </span>
               </div>
             )}
             <div className="absolute inset-0 bg-midnight/35 transition-colors group-hover:bg-midnight/20" />
-            <div className="absolute inset-0 flex items-center justify-center">
-              <span className="flex h-14 w-14 items-center justify-center rounded-full border border-champagne/70 bg-midnight/85 text-champagne shadow-lg transition-transform duration-200 group-hover:scale-105 group-hover:bg-champagne group-hover:text-midnight">
-                <Play className="ml-0.5 h-5 w-5 fill-current" aria-hidden="true" />
-              </span>
-            </div>
+            {validId && (
+              <div className="absolute inset-0 flex items-center justify-center">
+                <span className="flex h-14 w-14 items-center justify-center rounded-full border border-champagne/70 bg-midnight/85 text-champagne shadow-lg transition-transform duration-200 group-hover:scale-105 group-hover:bg-champagne group-hover:text-midnight">
+                  <Play className="ml-0.5 h-5 w-5 fill-current" aria-hidden="true" />
+                </span>
+              </div>
+            )}
           </button>
         )}
       </div>
@@ -87,7 +117,7 @@ export function VideoCard({ video }: VideoCardProps) {
           </div>
 
           <h3 className="font-serif text-lg font-medium leading-snug text-midnight">
-            {video.title}
+            {displayTitle}
           </h3>
 
           {video.description && (
@@ -98,7 +128,21 @@ export function VideoCard({ video }: VideoCardProps) {
         </div>
 
         <div className="mt-5 flex items-center justify-between border-t border-midnight/10 pt-4">
-          {!isPlaying && validId ? (
+          {useDirectPlayer && uploadedUrl ? (
+            !isPlaying ? (
+              <button
+                type="button"
+                onClick={() => void videoRef.current?.play()}
+                className="text-xs font-semibold uppercase tracking-[0.14em] text-midnight transition-colors hover:text-champagne"
+              >
+                Watch Briefing
+              </button>
+            ) : (
+              <span className="text-xs font-semibold uppercase tracking-[0.14em] text-champagne">
+                Now Playing
+              </span>
+            )
+          ) : !isPlaying && validId ? (
             <button
               type="button"
               onClick={() => setIsPlaying(true)}
@@ -106,21 +150,37 @@ export function VideoCard({ video }: VideoCardProps) {
             >
               Watch Briefing
             </button>
-          ) : (
+          ) : isPlaying ? (
             <span className="text-xs font-semibold uppercase tracking-[0.14em] text-champagne">
               Now Playing
             </span>
+          ) : (
+            <span className="text-xs font-medium text-mutedslate">
+              Briefing Notes
+            </span>
           )}
 
-          <a
-            href={watchUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-xs font-medium text-mutedslate transition-colors hover:text-midnight"
-          >
-            YouTube
-            <ExternalLink className="h-3 w-3" />
-          </a>
+          {watchUrl ? (
+            <a
+              href={watchUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-xs font-medium text-mutedslate transition-colors hover:text-midnight"
+            >
+              YouTube
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          ) : uploadedUrl ? (
+            <a
+              href={uploadedUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-xs font-medium text-mutedslate transition-colors hover:text-midnight"
+            >
+              Open Video
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          ) : null}
         </div>
       </div>
     </article>

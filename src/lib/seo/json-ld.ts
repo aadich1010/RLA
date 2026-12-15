@@ -86,23 +86,36 @@ export function buildVideoObjectsJsonLd(videos: LegalVideoRow[], config: Resolve
   return {
     "@context": "https://schema.org",
     "@type": "ItemList",
-    itemListElement: videos.map((video, index) => ({
-      "@type": "ListItem",
-      position: index + 1,
-      item: {
-        "@type": "VideoObject",
-        name: video.title,
-        description:
-          video.description ||
-          `${video.title} — Legal insight published by ${config.firmName}.`,
-        thumbnailUrl: [getYouTubeThumbnailUrl(video.youtube_video_id, "hqdefault")],
-        uploadDate: video.created_at,
-        embedUrl: getYouTubeEmbedUrl(video.youtube_video_id),
-        publisher: {
-          "@type": "Organization",
-          name: config.firmName,
+    itemListElement: videos.map((video, index) => {
+      const validYtId = isValidYouTubeId(video.youtube_video_id)
+        ? video.youtube_video_id
+        : null;
+      const uploadedUrl = isSafeHttpUrl(video.video_url) ? video.video_url : null;
+      const displayTitle = video.title?.trim() || "Legal Insight Video";
+
+      return {
+        "@type": "ListItem",
+        position: index + 1,
+        item: {
+          "@type": "VideoObject",
+          name: displayTitle,
+          description:
+            video.description ||
+            `${displayTitle} — Legal insight published by ${config.firmName}.`,
+          ...(validYtId
+            ? {
+                thumbnailUrl: [getYouTubeThumbnailUrl(validYtId, "hqdefault")],
+                embedUrl: getYouTubeEmbedUrl(validYtId),
+              }
+            : {}),
+          ...(uploadedUrl ? { contentUrl: uploadedUrl } : {}),
+          uploadDate: video.created_at,
+          publisher: {
+            "@type": "Organization",
+            name: config.firmName,
+          },
         },
-      },
-    })),
+      };
+    }),
   };
 }

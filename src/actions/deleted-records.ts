@@ -146,9 +146,11 @@ export async function restoreDeletedRecordAction(
       if (error) restoreError = "Failed to restore inquiry.";
     } else if (archived.source_table === "legal_videos") {
       const { error } = await supabase.from("legal_videos").insert({
-        title: asStr("title") ?? "Restored Video",
-        youtube_url: asStr("youtube_url") ?? "",
-        youtube_video_id: asStr("youtube_video_id") ?? "",
+        title: typeof d.title === "string" ? d.title : "",
+        youtube_url: asStr("youtube_url"),
+        youtube_video_id: asStr("youtube_video_id"),
+        video_url: asStr("video_url"),
+        video_storage_path: asStr("video_storage_path"),
         category: asStr("category"),
         description: asStr("description"),
         is_published: asBool("is_published", true),
@@ -226,6 +228,16 @@ export async function permanentlyDeleteRecordAction(
 
     if (pdfPath) {
       await supabase.storage.from(CASE_DOCUMENTS_BUCKET).remove([pdfPath]);
+    }
+
+    const videoPath =
+      existing?.record_data &&
+      typeof existing.record_data.video_storage_path === "string"
+        ? existing.record_data.video_storage_path
+        : null;
+
+    if (videoPath) {
+      await supabase.storage.from(LEGAL_VIDEOS_BUCKET).remove([videoPath]);
     }
 
     revalidatePath("/admin/deleted-cases");
