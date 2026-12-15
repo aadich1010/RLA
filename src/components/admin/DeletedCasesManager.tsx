@@ -284,6 +284,9 @@ export function DeletedCasesManager({
   const previewPdfUrl = previewTarget
     ? getStringField(previewTarget.record_data ?? {}, "pdf_url")
     : null;
+  const previewVideoUrl = previewTarget
+    ? getStringField(previewTarget.record_data ?? {}, "video_url")
+    : null;
 
   return (
     <div className="space-y-6">
@@ -441,6 +444,18 @@ export function DeletedCasesManager({
                     <FileDown className="h-4 w-4 text-champagne" />
                     Open Attached PDF File
                   </a>
+                </div>
+              )}
+
+              {previewVideoUrl && (
+                <div className="aspect-video w-full overflow-hidden rounded-sm border border-midnight/15 bg-black">
+                  <video
+                    src={previewVideoUrl}
+                    controls
+                    preload="metadata"
+                    playsInline
+                    className="h-full w-full bg-black object-contain"
+                  />
                 </div>
               )}
 
