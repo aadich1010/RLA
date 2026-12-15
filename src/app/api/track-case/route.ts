@@ -1,4 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { revalidatePath } from "next/cache";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
   createSupabasePublicClient,
   createSupabaseServerClient,
@@ -8,14 +10,22 @@ import { trackCaseLookupSchema } from "@/lib/validations";
 import { checkRateLimit, extractClientIp } from "@/lib/utils/rate-limit";
 import { readBoundedJsonBody } from "@/lib/utils/http";
 import { formatShortDate, parseCaseNumberAndYear } from "@/lib/utils/format";
-import { isSafeHttpUrl } from "@/lib/utils/sanitize";
-import { getCourtByCode, isRlaCasesForum } from "@/config/courts";
+import { isSafeHttpUrl, sanitizePlainText } from "@/lib/utils/sanitize";
+import {
+  getCourtByCode,
+  getCourtCodeByName,
+  getLinkedCourtCodes,
+  getLinkedCourtNames,
+  isRlaCasesForum,
+} from "@/config/courts";
 import { fetchLiveCourtCase, getCourtAdapter } from "@/lib/court-providers";
 import { dispatchCourtSyncJob } from "@/lib/court-providers/sync-queue";
 import type {
   AdditionalTrackedMatch,
   CaseTrackApiResponse,
   CourtCode,
+  Database,
+  PastCaseRow,
   RlaCaseRow,
   TrackedCaseListItem,
   TrackedCaseRow,
@@ -83,12 +93,14 @@ function normalizeRlaRowToItem(row: RlaCaseRow): TrackedCaseListItem {
     row.outcome?.trim() ||
     (row.case_for ? `Fixed for ${row.case_for}` : null);
 
+  const resolvedCourtName = row.court_name?.trim() || "RLA Cases";
+
   return {
     id: row.id,
     recordKind: "rla_case",
     serialNumber: row.serial_number,
-    courtCode: row.court_code ?? null,
-    courtName: row.court_name?.trim() || "RLA Cases",
+    courtCode: getCourtCodeByName(resolvedCourtName) ?? row.court_code ?? null,
+    courtName: resolvedCourtName,
     caseNumber: row.case_number?.trim() || null,
     caseYear: resolvedYear,
     caseTitle: resolvedTitle,
@@ -111,6 +123,57 @@ function normalizeRlaRowToItem(row: RlaCaseRow): TrackedCaseListItem {
       ? row.source_portal_url
       : null,
     lastSyncedAt: row.last_synced_at ?? row.updated_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function normalizePastRowToItem(row: PastCaseRow): TrackedCaseListItem {
+  const combinedParties = [row.petitioner_name, row.respondent_name]
+    .map((part) => part?.trim())
+    .filter(Boolean)
+    .join(" V/s ");
+
+  const resolvedParties =
+    combinedParties || row.case_title?.trim() || null;
+
+  const resolvedTitle =
+    row.case_title?.trim() ||
+    resolvedParties ||
+    (row.case_number?.trim()
+      ? `Case No. ${row.case_number.trim()}`
+      : `Case #${row.serial_number}`);
+
+  const resolvedCourtName = row.court_name?.trim() || "Court Record";
+  const resolvedStatus =
+    row.outcome?.trim() ||
+    (row.case_for ? `Fixed for ${row.case_for}` : "Published Case Record");
+
+  return {
+    id: row.id,
+    recordKind: "rla_case",
+    serialNumber: row.serial_number,
+    courtCode: getCourtCodeByName(resolvedCourtName),
+    courtName: resolvedCourtName,
+    caseNumber: row.case_number?.trim() || null,
+    caseYear: row.year?.trim() || null,
+    caseTitle: resolvedTitle,
+    petitionerVsRespondent: resolvedParties,
+    previousHearingDate: row.previous_hearing_date ?? null,
+    currentHearingDate: row.current_hearing_date ?? null,
+    nextHearingDate: row.next_hearing_date ?? null,
+    caseFor: row.case_for ?? null,
+    location: row.location?.trim() || null,
+    benchJudge: null,
+    caseStatus: resolvedStatus,
+    category: row.category?.trim() || null,
+    summary: row.summary?.trim() || null,
+    outcome: row.outcome?.trim() || null,
+    clerkNotes: null,
+    pdfUrl: isSafeHttpUrl(row.pdf_url) ? row.pdf_url : null,
+    isPublished: row.is_published,
+    sourceType: "rla_docket",
+    sourcePortalUrl: null,
+    lastSyncedAt: row.updated_at,
     updatedAt: row.updated_at,
   };
 }
@@ -160,7 +223,8 @@ function itemToLegacyTrackedRow(
     id: item.id,
     court_code: item.courtCode ?? fallbackCourtCode,
     court_name: item.courtName,
-    case_number: item.caseNumber ?? (item.serialNumber ? `Sr. ${item.serialNumber}` : "—"),
+    case_number:
+      item.caseNumber ?? (item.serialNumber ? `Sr. ${item.serialNumber}` : "—"),
     case_year: item.caseYear ?? "",
     case_title: item.caseTitle,
     petitioner_vs_respondent: item.petitionerVsRespondent,
@@ -186,7 +250,8 @@ function buildDedupKey(
   const base = compactToken(parsed.caseNumber);
   if (!base) return null;
   const resolvedYear =
-    hasExplicitYearSuffix(caseNumber) || (caseYear && /^\d{4}$/.test(caseYear.trim()))
+    hasExplicitYearSuffix(caseNumber) ||
+    (caseYear && /^\d{4}$/.test(caseYear.trim()))
       ? parsed.caseYear
       : "";
   return `${base}::${resolvedYear}`;
@@ -229,26 +294,33 @@ function mergeRlaAndTrackedItem(
 
 function mergeCourtListItems(
   rlaRows: RlaCaseRow[],
+  pastRows: PastCaseRow[],
   trackedRows: TrackedCaseRow[]
 ): TrackedCaseListItem[] {
   const rlaItems = rlaRows.map(normalizeRlaRowToItem);
+  const pastItems = pastRows.map(normalizePastRowToItem);
   const trackedItems = trackedRows.map(normalizeTrackedRowToItem);
 
-  const rlaByKey = new Map<string, number>();
+  const indexByKey = new Map<string, number>();
+  const seenIds = new Set<string>();
   const combined: TrackedCaseListItem[] = [];
 
-  for (const rlaItem of rlaItems) {
-    const key = buildDedupKey(rlaItem.caseNumber, rlaItem.caseYear);
-    if (key && !rlaByKey.has(key)) {
-      rlaByKey.set(key, combined.length);
+  for (const item of [...rlaItems, ...pastItems]) {
+    if (seenIds.has(item.id)) continue;
+    const key = buildDedupKey(item.caseNumber, item.caseYear);
+    if (key && indexByKey.has(key)) continue;
+
+    seenIds.add(item.id);
+    if (key) {
+      indexByKey.set(key, combined.length);
     }
-    combined.push(rlaItem);
+    combined.push(item);
   }
 
   for (const trackedItem of trackedItems) {
     const key = buildDedupKey(trackedItem.caseNumber, trackedItem.caseYear);
-    if (key && rlaByKey.has(key)) {
-      const existingIdx = rlaByKey.get(key)!;
+    if (key && indexByKey.has(key)) {
+      const existingIdx = indexByKey.get(key)!;
       combined[existingIdx] = mergeRlaAndTrackedItem(
         combined[existingIdx]!,
         trackedItem
@@ -364,7 +436,10 @@ function scoreCaseNumberMatch(
 function pickTopMatches<T>(
   rows: T[],
   queryRaw: string,
-  extract: (row: T) => { caseNumber: string | null | undefined; year: string | null | undefined }
+  extract: (row: T) => {
+    caseNumber: string | null | undefined;
+    year: string | null | undefined;
+  }
 ): { bestScore: number; matches: T[] } {
   let bestScore = 0;
   const scored: Array<{ row: T; score: number }> = [];
@@ -386,11 +461,15 @@ function pickTopMatches<T>(
 
   return {
     bestScore,
-    matches: scored.filter((entry) => entry.score === bestScore).map((entry) => entry.row),
+    matches: scored
+      .filter((entry) => entry.score === bestScore)
+      .map((entry) => entry.row),
   };
 }
 
-function itemToAdditionalMatch(item: TrackedCaseListItem): AdditionalTrackedMatch {
+function itemToAdditionalMatch(
+  item: TrackedCaseListItem
+): AdditionalTrackedMatch {
   const hearingDisplay = item.nextHearingDate
     ? /^\d{4}-\d{2}-\d{2}$/.test(item.nextHearingDate)
       ? formatShortDate(item.nextHearingDate)
@@ -406,9 +485,86 @@ function itemToAdditionalMatch(item: TrackedCaseListItem): AdditionalTrackedMatc
     petitionerVsRespondent: item.petitionerVsRespondent || item.caseTitle,
     benchJudge: item.benchJudge || item.location || item.courtName,
     hearingDate: hearingDisplay,
-    caseStatus: item.caseStatus || (item.caseFor ? `For: ${item.caseFor}` : "—"),
+    caseStatus:
+      item.caseStatus || (item.caseFor ? `For: ${item.caseFor}` : "—"),
     location: item.location || item.courtName,
   };
+}
+
+/**
+ * Persists a verified live-fetched court case into public.tracked_cases under
+ * its exact court category so subsequent court-category listings and lookups
+ * immediately find it. Strictly server-side:
+ *   1. Prefers SUPABASE_SERVICE_ROLE_KEY admin client (production / Vercel)
+ *   2. Falls back to the caller's authenticated admin session if signed in
+ *   3. Falls back to server-only COURT_SYNC_ADMIN_* credentials on local dev
+ */
+async function persistLiveTrackedCase(params: {
+  adminClient: SupabaseClient<Database> | null;
+  sessionClient: SupabaseClient<Database> | null;
+  payload: Database["public"]["Tables"]["tracked_cases"]["Insert"];
+}): Promise<TrackedCaseRow | null> {
+  const { adminClient, sessionClient, payload } = params;
+
+  const tryUpsert = async (
+    client: SupabaseClient<Database>
+  ): Promise<TrackedCaseRow | null> => {
+    const { data, error } = await client
+      .from("tracked_cases")
+      .upsert(payload, { onConflict: "court_code,case_number,case_year" })
+      .select("*")
+      .single();
+
+    if (error || !data) {
+      return null;
+    }
+    return data;
+  };
+
+  // Tier 1: Server-only service role client
+  if (adminClient) {
+    const saved = await tryUpsert(adminClient);
+    if (saved) return saved;
+  }
+
+  // Tier 2: Authenticated admin session client (respects RLS private.is_admin())
+  if (sessionClient) {
+    const saved = await tryUpsert(sessionClient);
+    if (saved) return saved;
+  }
+
+  // Tier 3: Ephemeral server-only sync-worker admin credentials (local dev fallback)
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  const syncEmail = process.env.COURT_SYNC_ADMIN_EMAIL?.trim();
+  const syncPassword = process.env.COURT_SYNC_ADMIN_PASSWORD?.trim();
+
+  if (supabaseUrl && supabaseAnonKey && syncEmail && syncPassword) {
+    try {
+      const ephemeral = createClient<Database>(supabaseUrl, supabaseAnonKey, {
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false,
+          detectSessionInUrl: false,
+        },
+      });
+      const { data: authData, error: authErr } =
+        await ephemeral.auth.signInWithPassword({
+          email: syncEmail,
+          password: syncPassword,
+        });
+
+      if (!authErr && authData.user) {
+        const saved = await tryUpsert(ephemeral);
+        await ephemeral.auth.signOut().catch(() => undefined);
+        if (saved) return saved;
+      }
+    } catch {
+      // Non-fatal: still return live parsed result to the user
+    }
+  }
+
+  return null;
 }
 
 export async function POST(request: NextRequest) {
@@ -444,7 +600,8 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) {
       return NextResponse.json(
         {
-          error: "Please select a valid court forum or RLA Cases and check the case number.",
+          error:
+            "Please select a valid court forum or RLA Cases and check the case number.",
           fieldErrors: parsed.error.flatten().fieldErrors,
         },
         { status: 400 }
@@ -503,7 +660,10 @@ export async function POST(request: NextRequest) {
             records: [],
             totalCount: 0,
           };
-          return NextResponse.json(emptyBody, { status: 200, headers: responseHeaders });
+          return NextResponse.json(emptyBody, {
+            status: 200,
+            headers: responseHeaders,
+          });
         }
 
         const listBody: CaseTrackApiResponse = {
@@ -520,7 +680,10 @@ export async function POST(request: NextRequest) {
           records: items,
           totalCount: items.length,
         };
-        return NextResponse.json(listBody, { status: 200, headers: responseHeaders });
+        return NextResponse.json(listBody, {
+          status: 200,
+          headers: responseHeaders,
+        });
       }
 
       // A2 — Specific case number entered under "RLA Cases" -> Show ONLY matching case details
@@ -543,7 +706,10 @@ export async function POST(request: NextRequest) {
           record: null,
           detailItem: null,
         };
-        return NextResponse.json(notFoundBody, { status: 200, headers: responseHeaders });
+        return NextResponse.json(notFoundBody, {
+          status: 200,
+          headers: responseHeaders,
+        });
       }
 
       const matchedItems = matches.map(normalizeRlaRowToItem);
@@ -568,35 +734,74 @@ export async function POST(request: NextRequest) {
         detailItem: primaryItem,
         additionalMatches: extraMatches,
       };
-      return NextResponse.json(singleBody, { status: 200, headers: responseHeaders });
+      return NextResponse.json(singleBody, {
+        status: 200,
+        headers: responseHeaders,
+      });
     }
 
     // =========================================================================
     // PATH B: A specific Court Forum is selected
+    //   - Each forum strictly links to its exact court category.
+    //   - "District & Sessions Courts Lahore" (DSC_LHR) also links its
+    //     subordinate Lahore forums (Session, Civil, District, Model Town,
+    //     Judicial Complex).
     // =========================================================================
     const courtCode: CourtCode = selectedForum;
     const courtDef = getCourtByCode(courtCode);
     const adapter = getCourtAdapter(courtCode);
     const officialPortalUrl = adapter.getOfficialPortalUrl();
 
-    // Fetch existing database records for this court (both tracked_cases and rla_cases)
+    const linkedCourtCodes = getLinkedCourtCodes(courtCode);
+    const linkedCourtNames = getLinkedCourtNames(courtCode);
+
+    // Fetch existing database records linked to this court category
+    // (tracked_cases + rla_cases + past_cases)
     let courtTrackedRows: TrackedCaseRow[] = [];
     let courtRlaRows: RlaCaseRow[] = [];
+    let courtPastRows: PastCaseRow[] = [];
 
     if (supabase) {
-      const [trackedRes, rlaRes] = await Promise.all([
-        supabase
-          .from("tracked_cases")
-          .select("*")
-          .eq("court_code", courtCode)
-          .order("updated_at", { ascending: false })
-          .limit(500),
-        supabase
-          .from("rla_cases")
-          .select("*")
-          .ilike("court_name", courtDef.name)
-          .order("serial_number", { ascending: true })
-          .limit(1000),
+      const [trackedRes, rlaRes, pastRes] = await Promise.all([
+        linkedCourtCodes.length > 1
+          ? supabase
+              .from("tracked_cases")
+              .select("*")
+              .in("court_code", linkedCourtCodes)
+              .order("updated_at", { ascending: false })
+              .limit(500)
+          : supabase
+              .from("tracked_cases")
+              .select("*")
+              .eq("court_code", courtCode)
+              .order("updated_at", { ascending: false })
+              .limit(500),
+        linkedCourtNames.length > 1
+          ? supabase
+              .from("rla_cases")
+              .select("*")
+              .in("court_name", linkedCourtNames)
+              .order("serial_number", { ascending: true })
+              .limit(1000)
+          : supabase
+              .from("rla_cases")
+              .select("*")
+              .ilike("court_name", courtDef.name)
+              .order("serial_number", { ascending: true })
+              .limit(1000),
+        linkedCourtNames.length > 1
+          ? supabase
+              .from("past_cases")
+              .select("*")
+              .in("court_name", linkedCourtNames)
+              .order("serial_number", { ascending: true })
+              .limit(500)
+          : supabase
+              .from("past_cases")
+              .select("*")
+              .ilike("court_name", courtDef.name)
+              .order("serial_number", { ascending: true })
+              .limit(500),
       ]);
 
       if (trackedRes.error) {
@@ -616,11 +821,24 @@ export async function POST(request: NextRequest) {
       } else {
         courtRlaRows = rlaRes.data ?? [];
       }
+
+      if (pastRes.error) {
+        console.error(
+          "[API /track-case] Court past cases lookup error:",
+          pastRes.error.code
+        );
+      } else {
+        courtPastRows = pastRes.data ?? [];
+      }
     }
 
     // B1 — No case number entered -> Return FULL list of all relevant cases for this court
     if (!rawCaseNumber) {
-      const mergedItems = mergeCourtListItems(courtRlaRows, courtTrackedRows);
+      const mergedItems = mergeCourtListItems(
+        courtRlaRows,
+        courtPastRows,
+        courtTrackedRows
+      );
 
       if (mergedItems.length === 0) {
         const emptyCourtBody: CaseTrackApiResponse = {
@@ -632,7 +850,7 @@ export async function POST(request: NextRequest) {
           isManualRecord: false,
           cacheValidUntil: null,
           officialPortalUrl,
-          notice: `No cases are currently registered under ${courtDef.name} in our chambers docket or case tracker. Enter a specific case number above to query live portals (where supported) or contact our chambers clerk.`,
+          notice: `No cases are currently registered under ${courtDef.name} in our chambers docket or case tracker. Enter a specific case number above to search live portals (where supported) or contact our chambers clerk.`,
           record: null,
           records: [],
           totalCount: 0,
@@ -656,7 +874,10 @@ export async function POST(request: NextRequest) {
         isManualRecord: !hasPortalSynced,
         cacheValidUntil: null,
         officialPortalUrl,
-        notice: `Displaying all ${mergedItems.length} case${mergedItems.length === 1 ? "" : "s"} registered under ${courtDef.name}. Click any case to view full details, or enter a case number above to inspect a single matter.`,
+        notice:
+          courtCode === "DSC_LHR"
+            ? `Displaying all ${mergedItems.length} case${mergedItems.length === 1 ? "" : "s"} linked to District & Sessions Courts Lahore (including District, Session, Civil, Model Town, and Judicial Complex forums).`
+            : `Displaying all ${mergedItems.length} case${mergedItems.length === 1 ? "" : "s"} registered under ${courtDef.name}. Click any case to view full details, or enter a case number above to inspect a single matter.`,
         record: null,
         records: mergedItems,
         totalCount: mergedItems.length,
@@ -677,9 +898,23 @@ export async function POST(request: NextRequest) {
       caseNumber: row.case_number,
       year: row.year ?? row.case_year,
     }));
+    const pastMatchResult = pickTopMatches(courtPastRows, rawCaseNumber, (row) => ({
+      caseNumber: row.case_number,
+      year: row.year,
+    }));
 
     const existingTracked = trackedMatchResult.matches[0] ?? null;
     const existingRla = rlaMatchResult.matches[0] ?? null;
+    const existingPast = pastMatchResult.matches[0] ?? null;
+    const bestDocketItem: TrackedCaseListItem | null = existingRla
+      ? normalizeRlaRowToItem(existingRla)
+      : existingPast
+        ? normalizePastRowToItem(existingPast)
+        : null;
+    const bestDocketScore = Math.max(
+      rlaMatchResult.bestScore,
+      pastMatchResult.bestScore
+    );
 
     // Resolve lookup case number & year for external court portal queries
     const explicitYear = hasExplicitYearSuffix(rawCaseNumber);
@@ -691,10 +926,10 @@ export async function POST(request: NextRequest) {
         caseNumber: existingTracked.case_number,
         caseYear: existingTracked.case_year,
       };
-    } else if (existingRla) {
+    } else if (bestDocketItem) {
       resolvedLookup = parseCaseNumberAndYear(
-        existingRla.case_number || rawCaseNumber,
-        existingRla.year || existingRla.case_year || undefined
+        bestDocketItem.caseNumber || rawCaseNumber,
+        bestDocketItem.caseYear || undefined
       );
     } else {
       resolvedLookup = parseCaseNumberAndYear(rawCaseNumber);
@@ -709,14 +944,14 @@ export async function POST(request: NextRequest) {
       isWithinCacheWindow(existingTracked.last_synced_at)
     ) {
       const trackedItem = normalizeTrackedRowToItem(existingTracked);
-      const detailItem = existingRla
-        ? mergeRlaAndTrackedItem(normalizeRlaRowToItem(existingRla), trackedItem)
+      const detailItem = bestDocketItem
+        ? mergeRlaAndTrackedItem(bestDocketItem, trackedItem)
         : trackedItem;
 
       const responseBody: CaseTrackApiResponse = {
         found: true,
         mode: "single",
-        forumLabel: courtDef.name,
+        forumLabel: existingTracked.court_name,
         source: "cache_fresh",
         liveVerificationAvailable: true,
         isManualRecord: false,
@@ -762,60 +997,64 @@ export async function POST(request: NextRequest) {
 
     if (liveResult?.success && liveResult.data) {
       const nowIso = new Date().toISOString();
+      const targetCourtCode = liveResult.data.resolvedCourtCode ?? courtCode;
+      const targetCourtDef = getCourtByCode(targetCourtCode);
 
-      let savedRecord: TrackedCaseRow | null = null;
+      const upsertPayload: Database["public"]["Tables"]["tracked_cases"]["Insert"] =
+        {
+          court_code: targetCourtCode,
+          court_name: targetCourtDef.name,
+          case_number: caseNumber,
+          case_year: caseYear,
+          case_title: liveResult.data.caseTitle
+            ? sanitizePlainText(liveResult.data.caseTitle)
+            : (existingTracked?.case_title ?? null),
+          petitioner_vs_respondent: liveResult.data.petitionerVsRespondent
+            ? sanitizePlainText(liveResult.data.petitionerVsRespondent)
+            : (existingTracked?.petitioner_vs_respondent ?? null),
+          next_hearing_date: liveResult.data.nextHearingDate
+            ? sanitizePlainText(liveResult.data.nextHearingDate)
+            : (existingTracked?.next_hearing_date ?? null),
+          bench_judge: liveResult.data.benchJudge
+            ? sanitizePlainText(liveResult.data.benchJudge)
+            : (existingTracked?.bench_judge ?? null),
+          case_status: liveResult.data.caseStatus
+            ? sanitizePlainText(liveResult.data.caseStatus)
+            : (existingTracked?.case_status ?? null),
+          source_type: "court_portal",
+          source_portal_url:
+            liveResult.officialPortalUrl ??
+            existingTracked?.source_portal_url ??
+            officialPortalUrl,
+          last_synced_at: nowIso,
+        };
 
-      if (adminClient) {
-        const { data: upserted } = await adminClient
-          .from("tracked_cases")
-          .upsert(
-            {
-              court_code: courtCode,
-              court_name: courtDef.name,
-              case_number: caseNumber,
-              case_year: caseYear,
-              case_title:
-                liveResult.data.caseTitle ?? existingTracked?.case_title ?? null,
-              petitioner_vs_respondent:
-                liveResult.data.petitionerVsRespondent ??
-                existingTracked?.petitioner_vs_respondent ??
-                null,
-              next_hearing_date:
-                liveResult.data.nextHearingDate ??
-                existingTracked?.next_hearing_date ??
-                null,
-              bench_judge:
-                liveResult.data.benchJudge ?? existingTracked?.bench_judge ?? null,
-              case_status:
-                liveResult.data.caseStatus ?? existingTracked?.case_status ?? null,
-              source_type: "court_portal",
-              source_portal_url:
-                liveResult.officialPortalUrl ??
-                existingTracked?.source_portal_url ??
-                null,
-              last_synced_at: nowIso,
-            },
-            { onConflict: "court_code,case_number,case_year" }
-          )
-          .select("*")
-          .single();
+      const savedRecord = await persistLiveTrackedCase({
+        adminClient,
+        sessionClient: supabase,
+        payload: upsertPayload,
+      });
 
-        savedRecord = upserted ?? null;
+      if (savedRecord) {
+        revalidatePath("/track-case");
+        revalidatePath("/admin");
+        revalidatePath("/admin/tracker");
       }
 
       const finalRecord: TrackedCaseRow = savedRecord ?? {
         id: existingTracked?.id ?? "live-ephemeral",
-        court_code: courtCode,
-        court_name: courtDef.name,
+        court_code: targetCourtCode,
+        court_name: targetCourtDef.name,
         case_number: caseNumber,
         case_year: caseYear,
-        case_title: liveResult.data.caseTitle,
-        petitioner_vs_respondent: liveResult.data.petitionerVsRespondent,
-        next_hearing_date: liveResult.data.nextHearingDate,
-        bench_judge: liveResult.data.benchJudge,
-        case_status: liveResult.data.caseStatus,
+        case_title: upsertPayload.case_title ?? null,
+        petitioner_vs_respondent:
+          upsertPayload.petitioner_vs_respondent ?? null,
+        next_hearing_date: upsertPayload.next_hearing_date ?? null,
+        bench_judge: upsertPayload.bench_judge ?? null,
+        case_status: upsertPayload.case_status ?? null,
         source_type: "court_portal",
-        source_portal_url: liveResult.officialPortalUrl,
+        source_portal_url: upsertPayload.source_portal_url ?? null,
         clerk_notes: existingTracked?.clerk_notes ?? null,
         last_synced_at: nowIso,
         updated_by: null,
@@ -824,20 +1063,22 @@ export async function POST(request: NextRequest) {
       };
 
       const trackedItem = normalizeTrackedRowToItem(finalRecord);
-      const detailItem = existingRla
-        ? mergeRlaAndTrackedItem(normalizeRlaRowToItem(existingRla), trackedItem)
+      const detailItem = bestDocketItem
+        ? mergeRlaAndTrackedItem(bestDocketItem, trackedItem)
         : trackedItem;
 
       const responseBody: CaseTrackApiResponse = {
         found: true,
         mode: "single",
-        forumLabel: courtDef.name,
+        forumLabel: targetCourtDef.name,
         source: "live_court_portal",
         liveVerificationAvailable: true,
         isManualRecord: false,
         cacheValidUntil: computeCacheValidUntil(nowIso),
         officialPortalUrl: finalRecord.source_portal_url || officialPortalUrl,
-        notice: `Live record retrieved directly from the official ${courtDef.name} public case management portal.`,
+        notice: savedRecord
+          ? `Live record retrieved from the official ${targetCourtDef.name} portal and saved automatically under ${targetCourtDef.name}.`
+          : `Live record retrieved directly from the official ${targetCourtDef.name} public case management portal.`,
         record: finalRecord,
         detailItem,
         additionalMatches: liveResult.data.additionalMatches,
@@ -849,38 +1090,42 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // STEP 4 — Fallback to RLA Docket or Clerk-Maintained / Cached Tracked Record
+    // STEP 4 — Fallback to RLA Docket, Published Archive, or Tracked Record
     if (
-      existingRla &&
+      bestDocketItem &&
       (!existingTracked ||
         existingTracked.source_type === "manual" ||
-        rlaMatchResult.bestScore > trackedMatchResult.bestScore)
+        bestDocketScore > trackedMatchResult.bestScore)
     ) {
-      const rlaItem = normalizeRlaRowToItem(existingRla);
       const mergedDetail = existingTracked
-        ? mergeRlaAndTrackedItem(rlaItem, normalizeTrackedRowToItem(existingTracked))
-        : rlaItem;
+        ? mergeRlaAndTrackedItem(
+            bestDocketItem,
+            normalizeTrackedRowToItem(existingTracked)
+          )
+        : bestDocketItem;
 
-      const extraRlaMatches =
-        rlaMatchResult.matches.length > 1
-          ? rlaMatchResult.matches
-              .slice(1)
-              .map((row) => itemToAdditionalMatch(normalizeRlaRowToItem(row)))
+      const extraDocketRows = existingRla
+        ? rlaMatchResult.matches.slice(1).map(normalizeRlaRowToItem)
+        : pastMatchResult.matches.slice(1).map(normalizePastRowToItem);
+
+      const extraMatches =
+        extraDocketRows.length > 0
+          ? extraDocketRows.map(itemToAdditionalMatch)
           : undefined;
 
       const responseBody: CaseTrackApiResponse = {
         found: true,
         mode: "single",
-        forumLabel: courtDef.name,
+        forumLabel: mergedDetail.courtName,
         source: "rla_docket",
         liveVerificationAvailable: false,
         isManualRecord: true,
         cacheValidUntil: null,
         officialPortalUrl: mergedDetail.sourcePortalUrl || officialPortalUrl,
-        notice: `Displaying verified chambers docket details from Rehmat Law Associates (${courtDef.name}).`,
+        notice: `Displaying verified chambers docket details from Rehmat Law Associates (${mergedDetail.courtName}).`,
         record: itemToLegacyTrackedRow(mergedDetail, courtCode),
         detailItem: mergedDetail,
-        additionalMatches: extraRlaMatches,
+        additionalMatches: extraMatches,
       };
 
       return NextResponse.json(responseBody, {
@@ -892,8 +1137,8 @@ export async function POST(request: NextRequest) {
     if (existingTracked) {
       const isManual = existingTracked.source_type === "manual";
       const trackedItem = normalizeTrackedRowToItem(existingTracked);
-      const detailItem = existingRla
-        ? mergeRlaAndTrackedItem(normalizeRlaRowToItem(existingRla), trackedItem)
+      const detailItem = bestDocketItem
+        ? mergeRlaAndTrackedItem(bestDocketItem, trackedItem)
         : trackedItem;
 
       const extraTrackedMatches =
@@ -906,7 +1151,7 @@ export async function POST(request: NextRequest) {
       const responseBody: CaseTrackApiResponse = {
         found: true,
         mode: "single",
-        forumLabel: courtDef.name,
+        forumLabel: existingTracked.court_name,
         source: isManual ? "manual_fallback" : "stale_cache_fallback",
         liveVerificationAvailable: false,
         isManualRecord: isManual,
