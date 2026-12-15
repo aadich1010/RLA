@@ -40,6 +40,7 @@ export interface ParsedCourtCaseData {
   nextHearingDate: string | null;
   benchJudge: string | null;
   caseStatus: string | null;
+  resolvedCourtCode?: CourtCode;
   additionalMatches?: AdditionalTrackedMatch[];
 }
 
@@ -1031,19 +1032,30 @@ export async function fetchLiveCourtCase(
     // Check remaining regional benches (R, M, B) in parallel
     const regionalBenches = ["R", "M", "B"] as const;
     const regionalResults = await Promise.all(
-      regionalBenches.map((bench) =>
-        queryLhcBench(endpoint, bench, searchToken, true)
-      )
+      regionalBenches.map(async (bench) => ({
+        bench,
+        result: await queryLhcBench(endpoint, bench, searchToken, true),
+      }))
     );
 
-    const matchedRegional = regionalResults.find((r) => r.parsed !== null);
-    if (matchedRegional?.parsed) {
+    const matchedRegional = regionalResults.find((r) => r.result.parsed !== null);
+    if (matchedRegional?.result.parsed) {
+      const resolvedCourtCode: CourtCode =
+        matchedRegional.bench === "R"
+          ? "LHC_RAWALPINDI"
+          : matchedRegional.bench === "M"
+            ? "LHC_MULTAN"
+            : "LHC";
+
       return {
         attempted: true,
         success: true,
         reason: "live_parsed",
         officialPortalUrl,
-        data: matchedRegional.parsed,
+        data: {
+          ...matchedRegional.result.parsed,
+          resolvedCourtCode,
+        },
       };
     }
 

@@ -99,14 +99,16 @@ export async function lookupAndTrackCourtCaseAction(input: {
     if (live.success && live.data) {
       const nowIso = new Date().toISOString();
       const portalUrl = live.officialPortalUrl ?? defaultPortalUrl;
+      const targetCourtCode = live.data.resolvedCourtCode ?? input.courtCode;
+      const targetCourtDef = getCourtByCode(targetCourtCode);
 
       if (autoSave) {
         const { data: upserted, error: upsertError } = await supabase
           .from("tracked_cases")
           .upsert(
             {
-              court_code: input.courtCode,
-              court_name: courtDef.name,
+              court_code: targetCourtCode,
+              court_name: targetCourtDef.name,
               case_number: caseNumber,
               case_year: caseYear,
               case_title: live.data.caseTitle
@@ -146,7 +148,7 @@ export async function lookupAndTrackCourtCaseAction(input: {
               saved: true,
               source: "live_court_portal",
               reason: live.reason,
-              message: `Live record fetched from ${courtDef.name} and saved to tracked registry.`,
+              message: `Live record fetched from ${targetCourtDef.name} and saved to tracked registry.`,
               officialPortalUrl: portalUrl,
               parsedCaseNumber: caseNumber,
               parsedYear: caseYear,
@@ -160,8 +162,8 @@ export async function lookupAndTrackCourtCaseAction(input: {
       // Preview-only (e.g. inside Add/Edit modal) or fallback ephemeral record
       const previewRecord: TrackedCaseRow = {
         id: "live-preview",
-        court_code: input.courtCode,
-        court_name: courtDef.name,
+        court_code: targetCourtCode,
+        court_name: targetCourtDef.name,
         case_number: caseNumber,
         case_year: caseYear,
         case_title: live.data.caseTitle,
@@ -185,7 +187,7 @@ export async function lookupAndTrackCourtCaseAction(input: {
           saved: false,
           source: "live_court_portal",
           reason: live.reason,
-          message: `Live details retrieved from ${courtDef.name}.`,
+          message: `Live details retrieved from ${targetCourtDef.name}.`,
           officialPortalUrl: portalUrl,
           parsedCaseNumber: caseNumber,
           parsedYear: caseYear,
