@@ -256,6 +256,7 @@ export async function getAdminTrackedCases(params: {
 export async function getAdminRlaCases(params: {
   search?: string;
   date?: string;
+  court?: string;
   page?: number;
   pageSize?: number;
 }): Promise<PaginatedResult<RlaCaseRow>> {
@@ -280,6 +281,11 @@ export async function getAdminRlaCases(params: {
     query = query.or(
       `previous_hearing_date.eq.${dateFilter},current_hearing_date.eq.${dateFilter},next_hearing_date.eq.${dateFilter}`
     );
+  }
+
+  const courtFilter = params.court?.trim().replace(/[%_]/g, "");
+  if (courtFilter) {
+    query = query.ilike("court_name", courtFilter);
   }
 
   const from = (page - 1) * pageSize;

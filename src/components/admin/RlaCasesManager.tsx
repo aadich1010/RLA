@@ -18,6 +18,8 @@ import {
   Search,
   Landmark,
   FileDown,
+  ChevronDown,
+  Check,
 } from "lucide-react";
 import type { CaseForOption, PaginatedResult, RlaCaseRow } from "@/types";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
@@ -42,6 +44,7 @@ interface RlaCasesManagerProps {
   nextSerialNumber: number;
   initialSearch: string;
   initialDate: string;
+  initialCourt: string;
 }
 
 function getRowDisplayTitle(row: RlaCaseRow): string {
@@ -85,14 +88,18 @@ export function RlaCasesManager({
   nextSerialNumber,
   initialSearch,
   initialDate,
+  initialCourt,
 }: RlaCasesManagerProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [, startTransition] = useTransition();
   const dateInputRef = useRef<HTMLInputElement | null>(null);
+  const courtDropdownRef = useRef<HTMLDivElement | null>(null);
 
   const [search, setSearch] = useState(initialSearch);
   const [dateFilter, setDateFilter] = useState(initialDate);
+  const [courtFilter, setCourtFilter] = useState(initialCourt);
+  const [courtDropdownOpen, setCourtDropdownOpen] = useState(false);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<RlaCaseRow | null>(null);
@@ -119,16 +126,45 @@ export function RlaCasesManager({
   const [selectedPdf, setSelectedPdf] = useState<File | null>(null);
   const [removePdf, setRemovePdf] = useState(false);
 
-  function applyFilters(nextSearch: string, nextDate: string) {
+  function applyFilters(nextSearch: string, nextDate: string, nextCourt: string) {
     const qs = new URLSearchParams();
     if (nextSearch.trim()) qs.set("search", nextSearch.trim());
     if (nextDate.trim()) qs.set("date", nextDate.trim());
+    if (nextCourt.trim()) qs.set("court", nextCourt.trim());
     startTransition(() => {
       router.push(
         qs.toString() ? `/admin/rla-cases?${qs.toString()}` : "/admin/rla-cases"
       );
     });
   }
+
+  // Close Select Court dropdown on outside click or Escape key
+  useEffect(() => {
+    if (!courtDropdownOpen) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setCourtDropdownOpen(false);
+      }
+    };
+
+    const handlePointerDown = (event: PointerEvent) => {
+      if (
+        courtDropdownRef.current &&
+        event.target instanceof Node &&
+        !courtDropdownRef.current.contains(event.target)
+      ) {
+        setCourtDropdownOpen(false);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("pointerdown", handlePointerDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("pointerdown", handlePointerDown);
+    };
+  }, [courtDropdownOpen]);
 
   // Live debounced filtering for Case No. / Case Title (since SEARCH button is removed)
   useEffect(() => {
@@ -137,6 +173,7 @@ export function RlaCasesManager({
       const qs = new URLSearchParams();
       if (search.trim()) qs.set("search", search.trim());
       if (dateFilter.trim()) qs.set("date", dateFilter.trim());
+      if (courtFilter.trim()) qs.set("court", courtFilter.trim());
       startTransition(() => {
         router.push(
           qs.toString() ? `/admin/rla-cases?${qs.toString()}` : "/admin/rla-cases"
@@ -144,11 +181,11 @@ export function RlaCasesManager({
       });
     }, 280);
     return () => clearTimeout(timer);
-  }, [search, dateFilter, initialSearch, router]);
+  }, [search, dateFilter, courtFilter, initialSearch, router]);
 
   function handleSearchSubmit(e: React.FormEvent) {
     e.preventDefault();
-    applyFilters(search, dateFilter);
+    applyFilters(search, dateFilter, courtFilter);
   }
 
   function handleOpenDatePicker() {
