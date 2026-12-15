@@ -3,7 +3,6 @@ import type {
   CourtCode,
   InquiryRow,
   LegalVideoRow,
-  PastCaseRow,
   SiteSettingsRow,
   TrackedCaseRow,
 } from "./database";
@@ -126,7 +125,6 @@ export interface DashboardMetrics {
   totalInquiries: number;
   pendingInquiries: number;
   totalRlaCases: number;
-  publishedCases: number;
   activeTrackedCases: number;
   publishedVideos: number;
   inquiryTrend: Array<{
@@ -158,7 +156,6 @@ export interface ResolvedFirmConfig {
 }
 
 export type PublicHomeData = {
-  featuredCases: PastCaseRow[];
   latestVideos: LegalVideoRow[];
   settings: SiteSettingsRow | null;
 };

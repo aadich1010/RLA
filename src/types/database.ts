@@ -3,7 +3,6 @@ export type AdminRole = "super_admin" | "admin" | "clerk";
 export type CaseForOption = "Reply" | "Notice" | "Argument";
 export type DeletedRecordSourceTable =
   | "rla_cases"
-  | "past_cases"
   | "tracked_cases"
   | "inquiries"
   | "legal_videos";
@@ -98,31 +97,6 @@ export type InquiryRow = {
   status: InquiryStatus;
   internal_notes: string | null;
   reviewed_by: string | null;
-  created_at: string;
-  updated_at: string;
-};
-
-export type PastCaseRow = {
-  id: string;
-  serial_number: number;
-  case_title: string;
-  petitioner_name: string | null;
-  respondent_name: string | null;
-  case_number: string | null;
-  year: string | null;
-  court_name: string | null;
-  case_for: CaseForOption | null;
-  previous_hearing_date: string | null;
-  current_hearing_date: string | null;
-  next_hearing_date: string | null;
-  location: string | null;
-  category: string | null;
-  summary: string | null;
-  outcome: string | null;
-  pdf_url: string | null;
-  pdf_storage_path: string | null;
-  is_published: boolean;
-  created_by: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -321,51 +295,6 @@ export type Database = {
           status?: InquiryStatus;
           internal_notes?: string | null;
           reviewed_by?: string | null;
-          updated_at?: string;
-        };
-        Relationships: [];
-      };
-      past_cases: {
-        Row: PastCaseRow;
-        Insert: {
-          id?: string;
-          case_title: string;
-          petitioner_name?: string | null;
-          respondent_name?: string | null;
-          case_number?: string | null;
-          year?: string | null;
-          court_name?: string | null;
-          case_for?: CaseForOption | null;
-          previous_hearing_date?: string | null;
-          current_hearing_date?: string | null;
-          next_hearing_date?: string | null;
-          location?: string | null;
-          category?: string | null;
-          summary?: string | null;
-          outcome?: string | null;
-          pdf_url?: string | null;
-          pdf_storage_path?: string | null;
-          is_published?: boolean;
-          created_by?: string | null;
-        };
-        Update: {
-          case_title?: string;
-          petitioner_name?: string | null;
-          respondent_name?: string | null;
-          case_number?: string | null;
-          year?: string | null;
-          court_name?: string | null;
-          case_for?: CaseForOption | null;
-          previous_hearing_date?: string | null;
-          current_hearing_date?: string | null;
-          next_hearing_date?: string | null;
-          location?: string | null;
-          category?: string | null;
-          summary?: string | null;
-          outcome?: string | null;
-          pdf_url?: string | null;
-          pdf_storage_path?: string | null;
-          is_published?: boolean;
           updated_at?: string;
         };
         Relationships: [];

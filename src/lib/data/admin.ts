@@ -16,7 +16,6 @@ import type {
   InquiryStatus,
   LegalVideoRow,
   PaginatedResult,
-  PastCaseRow,
   RlaCaseRow,
   SiteSettingsRow,
   TrackedCaseRow,
@@ -35,7 +34,6 @@ export async function getAdminDashboardMetrics(): Promise<DashboardMetrics> {
     totalInqRes,
     pendingInqRes,
     totalRlaCasesRes,
-    publishedCasesRes,
     trackedCasesRes,
     publishedVideosRes,
     recentInqRes,
@@ -48,10 +46,6 @@ export async function getAdminDashboardMetrics(): Promise<DashboardMetrics> {
       .select("id", { count: "exact", head: true })
       .eq("status", "pending"),
     supabase.from("rla_cases").select("id", { count: "exact", head: true }),
-    supabase
-      .from("past_cases")
-      .select("id", { count: "exact", head: true })
-      .eq("is_published", true),
     supabase.from("tracked_cases").select("id", { count: "exact", head: true }),
     supabase
       .from("legal_videos")
@@ -97,7 +91,6 @@ export async function getAdminDashboardMetrics(): Promise<DashboardMetrics> {
     totalInquiries: totalInqRes.count ?? 0,
     pendingInquiries: pendingInqRes.count ?? 0,
     totalRlaCases: totalRlaCasesRes.count ?? 0,
-    publishedCases: publishedCasesRes.count ?? 0,
     activeTrackedCases: trackedCasesRes.count ?? 0,
     publishedVideos: publishedVideosRes.count ?? 0,
     inquiryTrend,
@@ -147,59 +140,6 @@ export async function getAdminInquiries(params: {
     pageSize,
     totalPages: Math.ceil(total / pageSize),
   };
-}
-
-export async function getAdminCases(params: {
-  search?: string;
-  page?: number;
-  pageSize?: number;
-}): Promise<PaginatedResult<PastCaseRow>> {
-  await requireAdminApi();
-  const supabase = await createSupabaseServerClient();
-  if (!supabase) throw new Error("Supabase unavailable.");
-
-  const page = Math.max(1, params.page || 1);
-  const pageSize = Math.min(50, Math.max(1, params.pageSize || 10));
-
-  let query = supabase.from("past_cases").select("*", { count: "exact" });
-
-  const search = params.search?.trim().replace(/[%_,]/g, "");
-  if (search) {
-    query = query.or(
-      `case_title.ilike.%${search}%,case_number.ilike.%${search}%,court_name.ilike.%${search}%,category.ilike.%${search}%,case_for.ilike.%${search}%,location.ilike.%${search}%`
-    );
-  }
-
-  const from = (page - 1) * pageSize;
-  const to = from + pageSize - 1;
-
-  const { data, count } = await query
-    .order("serial_number", { ascending: true })
-    .range(from, to);
-
-  const total = count ?? 0;
-  return {
-    items: data ?? [],
-    total,
-    page,
-    pageSize,
-    totalPages: Math.ceil(total / pageSize),
-  };
-}
-
-export async function getNextPastCaseSerialNumber(): Promise<number> {
-  await requireAdminApi();
-  const supabase = await createSupabaseServerClient();
-  if (!supabase) return 1;
-
-  const { data } = await supabase
-    .from("past_cases")
-    .select("serial_number")
-    .order("serial_number", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  return (data?.serial_number ?? 0) + 1;
 }
 
 export async function getAdminTrackedCases(params: {
