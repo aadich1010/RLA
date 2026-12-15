@@ -4,8 +4,8 @@ import autoTable from "jspdf-autotable";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
   CASE_FOR_OPTIONS,
+  getCourtByCode,
   getCourtCodeByName,
-  getCourtMeta,
   isValidCourtCode,
 } from "@/config/courts";
 import { extractYouTubeId, isValidYouTubeId } from "@/lib/youtube";
@@ -961,7 +961,7 @@ export async function restoreChambersBackupData(
         court_code: resolvedCourtCode,
         court_name:
           courtName ??
-          (resolvedCourtCode ? getCourtMeta(resolvedCourtCode).name : null),
+          (resolvedCourtCode ? getCourtByCode(resolvedCourtCode).name : null),
         case_number: toOptionalStr(
           pickField(row, ["case_number", "caseNumber", "Case No", "Case No."]),
           120
@@ -1089,7 +1089,7 @@ export async function restoreChambersBackupData(
 
       trackedRows.push({
         court_code: courtCode,
-        court_name: courtNameRaw ?? getCourtMeta(courtCode).name,
+        court_name: courtNameRaw ?? getCourtByCode(courtCode).name,
         case_number: caseNumber,
         case_year: caseYear,
         case_title: toOptionalStr(
@@ -1353,8 +1353,9 @@ export async function restoreChambersBackupData(
   // 6. Restore Site Settings (singleton row id = 'default')
   if (parsed.raw.site_settings.length > 0) {
     const first = parsed.raw.site_settings[0]!;
-    const settingsPayload: Database["public"]["Tables"]["site_settings"]["Update"] =
+    const settingsPayload: Database["public"]["Tables"]["site_settings"]["Insert"] =
       {
+        id: "default",
         firm_name:
           toOptionalStr(pickField(first, ["firm_name", "firmName"]), 140) ??
           undefined,
@@ -1421,7 +1422,7 @@ export async function restoreChambersBackupData(
 
     const { error } = await supabase
       .from("site_settings")
-      .upsert({ id: "default", ...settingsPayload }, { onConflict: "id" });
+      .upsert(settingsPayload, { onConflict: "id" });
 
     if (error) {
       warnings.push(`Site Settings restore error: ${error.message}`);
