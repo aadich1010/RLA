@@ -348,8 +348,8 @@ export const memberLoginSchema = z.object({
   email: z
     .string()
     .trim()
-    .min(3, "Please enter your member username or email address.")
-    .max(254, "Member identifier is too long.")
+    .min(3, "Please enter your Admin username or email address.")
+    .max(254, "Username or email is too long.")
     .refine(
       (val) => {
         const lower = val.toLowerCase();
@@ -359,8 +359,7 @@ export const memberLoginSchema = z.object({
         return /^[a-z0-9._-]{3,64}$/.test(lower);
       },
       {
-        message:
-          "Enter a valid member username (e.g., member or superadmin) or email address.",
+        message: "Enter a valid username (e.g., Admin) or email address.",
       }
     ),
   password: z.string().min(6, "Password must be at least 6 characters."),
