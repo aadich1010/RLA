@@ -841,12 +841,7 @@ export function AdminSidebar({
                     <CloudDownload className="h-4 w-4" aria-hidden="true" />
                   )}
                 </button>
-                <span
-                  aria-hidden="true"
-                  className="inline-flex h-8 w-12 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-[9px] font-semibold uppercase tracking-wider text-ivory/35"
-                >
-                  PDF
-                </span>
+                <span aria-hidden="true" className="inline-block h-8 w-12" />
               </div>
             </div>
           </div>
