@@ -132,9 +132,11 @@ export function PhotoGalleryGrid({ photos }: PhotoGalleryGridProps) {
                   />
                 )}
 
-                <span className="absolute left-3.5 top-3.5 rounded-sm border border-champagne/45 bg-midnight/85 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-champagne backdrop-blur-sm">
-                  {photo.category}
-                </span>
+                {photo.objectFit !== "contain" && (
+                  <span className="absolute left-3.5 top-3.5 rounded-sm border border-champagne/45 bg-midnight/85 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-champagne backdrop-blur-sm">
+                    {photo.category}
+                  </span>
+                )}
 
                 <span className="absolute bottom-3.5 right-3.5 flex h-9 w-9 items-center justify-center rounded-sm border border-champagne/60 bg-midnight/85 text-champagne opacity-90 transition-all duration-200 group-hover:scale-105 group-hover:bg-champagne group-hover:text-midnight">
                   <Expand className="h-4 w-4" aria-hidden="true" />
