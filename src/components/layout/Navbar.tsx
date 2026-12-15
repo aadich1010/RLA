@@ -353,7 +353,7 @@ export function Navbar({ firmName }: NavbarProps) {
                   className="h-3 w-3 shrink-0 text-champagne/90"
                   aria-hidden="true"
                 />
-                Admin Login
+                DevOps
                 <span
                   aria-hidden="true"
                   className="absolute inset-x-0 -bottom-1 h-[1.5px] origin-left scale-x-0 bg-champagne transition-transform duration-200 group-hover:scale-x-100"

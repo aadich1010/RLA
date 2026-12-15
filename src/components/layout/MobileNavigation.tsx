@@ -242,7 +242,7 @@ export function MobileNavigation({
                 >
                   <span className="inline-flex items-center gap-2">
                     <UserPen className="h-3.5 w-3.5 text-champagne" aria-hidden="true" />
-                    Admin Login
+                    DevOps
                   </span>
                 </Link>
               )}
