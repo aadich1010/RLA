@@ -25,7 +25,6 @@ import type {
   CaseTrackApiResponse,
   CourtCode,
   Database,
-  PastCaseRow,
   RlaCaseRow,
   TrackedCaseListItem,
   TrackedCaseRow,
@@ -123,57 +122,6 @@ function normalizeRlaRowToItem(row: RlaCaseRow): TrackedCaseListItem {
       ? row.source_portal_url
       : null,
     lastSyncedAt: row.last_synced_at ?? row.updated_at,
-    updatedAt: row.updated_at,
-  };
-}
-
-function normalizePastRowToItem(row: PastCaseRow): TrackedCaseListItem {
-  const combinedParties = [row.petitioner_name, row.respondent_name]
-    .map((part) => part?.trim())
-    .filter(Boolean)
-    .join(" V/s ");
-
-  const resolvedParties =
-    combinedParties || row.case_title?.trim() || null;
-
-  const resolvedTitle =
-    row.case_title?.trim() ||
-    resolvedParties ||
-    (row.case_number?.trim()
-      ? `Case No. ${row.case_number.trim()}`
-      : `Case #${row.serial_number}`);
-
-  const resolvedCourtName = row.court_name?.trim() || "Court Record";
-  const resolvedStatus =
-    row.outcome?.trim() ||
-    (row.case_for ? `Fixed for ${row.case_for}` : "Published Case Record");
-
-  return {
-    id: row.id,
-    recordKind: "rla_case",
-    serialNumber: row.serial_number,
-    courtCode: getCourtCodeByName(resolvedCourtName),
-    courtName: resolvedCourtName,
-    caseNumber: row.case_number?.trim() || null,
-    caseYear: row.year?.trim() || null,
-    caseTitle: resolvedTitle,
-    petitionerVsRespondent: resolvedParties,
-    previousHearingDate: row.previous_hearing_date ?? null,
-    currentHearingDate: row.current_hearing_date ?? null,
-    nextHearingDate: row.next_hearing_date ?? null,
-    caseFor: row.case_for ?? null,
-    location: row.location?.trim() || null,
-    benchJudge: null,
-    caseStatus: resolvedStatus,
-    category: row.category?.trim() || null,
-    summary: row.summary?.trim() || null,
-    outcome: row.outcome?.trim() || null,
-    clerkNotes: null,
-    pdfUrl: isSafeHttpUrl(row.pdf_url) ? row.pdf_url : null,
-    isPublished: row.is_published,
-    sourceType: "rla_docket",
-    sourcePortalUrl: null,
-    lastSyncedAt: row.updated_at,
     updatedAt: row.updated_at,
   };
 }
@@ -294,18 +242,16 @@ function mergeRlaAndTrackedItem(
 
 function mergeCourtListItems(
   rlaRows: RlaCaseRow[],
-  pastRows: PastCaseRow[],
   trackedRows: TrackedCaseRow[]
 ): TrackedCaseListItem[] {
   const rlaItems = rlaRows.map(normalizeRlaRowToItem);
-  const pastItems = pastRows.map(normalizePastRowToItem);
   const trackedItems = trackedRows.map(normalizeTrackedRowToItem);
 
   const indexByKey = new Map<string, number>();
   const seenIds = new Set<string>();
   const combined: TrackedCaseListItem[] = [];
 
-  for (const item of [...rlaItems, ...pastItems]) {
+  for (const item of rlaItems) {
     if (seenIds.has(item.id)) continue;
     const key = buildDedupKey(item.caseNumber, item.caseYear);
     if (key && indexByKey.has(key)) continue;
@@ -756,13 +702,12 @@ export async function POST(request: NextRequest) {
     const linkedCourtNames = getLinkedCourtNames(courtCode);
 
     // Fetch existing database records linked to this court category
-    // (tracked_cases + rla_cases + past_cases)
+    // (tracked_cases + rla_cases)
     let courtTrackedRows: TrackedCaseRow[] = [];
     let courtRlaRows: RlaCaseRow[] = [];
-    let courtPastRows: PastCaseRow[] = [];
 
     if (supabase) {
-      const [trackedRes, rlaRes, pastRes] = await Promise.all([
+      const [trackedRes, rlaRes] = await Promise.all([
         linkedCourtCodes.length > 1
           ? supabase
               .from("tracked_cases")
@@ -789,19 +734,6 @@ export async function POST(request: NextRequest) {
               .ilike("court_name", courtDef.name)
               .order("serial_number", { ascending: true })
               .limit(1000),
-        linkedCourtNames.length > 1
-          ? supabase
-              .from("past_cases")
-              .select("*")
-              .in("court_name", linkedCourtNames)
-              .order("serial_number", { ascending: true })
-              .limit(500)
-          : supabase
-              .from("past_cases")
-              .select("*")
-              .ilike("court_name", courtDef.name)
-              .order("serial_number", { ascending: true })
-              .limit(500),
       ]);
 
       if (trackedRes.error) {
@@ -821,24 +753,11 @@ export async function POST(request: NextRequest) {
       } else {
         courtRlaRows = rlaRes.data ?? [];
       }
-
-      if (pastRes.error) {
-        console.error(
-          "[API /track-case] Court past cases lookup error:",
-          pastRes.error.code
-        );
-      } else {
-        courtPastRows = pastRes.data ?? [];
-      }
     }
 
     // B1 — No case number entered -> Return FULL list of all relevant cases for this court
     if (!rawCaseNumber) {
-      const mergedItems = mergeCourtListItems(
-        courtRlaRows,
-        courtPastRows,
-        courtTrackedRows
-      );
+      const mergedItems = mergeCourtListItems(courtRlaRows, courtTrackedRows);
 
       if (mergedItems.length === 0) {
         const emptyCourtBody: CaseTrackApiResponse = {
@@ -898,23 +817,13 @@ export async function POST(request: NextRequest) {
       caseNumber: row.case_number,
       year: row.year ?? row.case_year,
     }));
-    const pastMatchResult = pickTopMatches(courtPastRows, rawCaseNumber, (row) => ({
-      caseNumber: row.case_number,
-      year: row.year,
-    }));
 
     const existingTracked = trackedMatchResult.matches[0] ?? null;
     const existingRla = rlaMatchResult.matches[0] ?? null;
-    const existingPast = pastMatchResult.matches[0] ?? null;
     const bestDocketItem: TrackedCaseListItem | null = existingRla
       ? normalizeRlaRowToItem(existingRla)
-      : existingPast
-        ? normalizePastRowToItem(existingPast)
-        : null;
-    const bestDocketScore = Math.max(
-      rlaMatchResult.bestScore,
-      pastMatchResult.bestScore
-    );
+      : null;
+    const bestDocketScore = rlaMatchResult.bestScore;
 
     // Resolve lookup case number & year for external court portal queries
     const explicitYear = hasExplicitYearSuffix(rawCaseNumber);
@@ -1104,9 +1013,9 @@ export async function POST(request: NextRequest) {
           )
         : bestDocketItem;
 
-      const extraDocketRows = existingRla
-        ? rlaMatchResult.matches.slice(1).map(normalizeRlaRowToItem)
-        : pastMatchResult.matches.slice(1).map(normalizePastRowToItem);
+      const extraDocketRows = rlaMatchResult.matches
+        .slice(1)
+        .map(normalizeRlaRowToItem);
 
       const extraMatches =
         extraDocketRows.length > 0
