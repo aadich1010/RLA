@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { requireAdminApi } from "@/lib/auth/admin";
 import { verifyAdminPassword } from "@/lib/auth/verify-password";
+import { getCourtCodeByName } from "@/config/courts";
 import type {
   ActionResult,
   CaseForOption,
@@ -74,9 +75,13 @@ export async function restoreDeletedRecordAction(
     let restoreError: string | null = null;
 
     if (archived.source_table === "rla_cases") {
+      const restoredCourtName = asStr("court_name");
       const { error } = await supabase.from("rla_cases").insert({
-        court_code: (asStr("court_code") as CourtCode | null) ?? null,
-        court_name: asStr("court_name"),
+        court_code:
+          getCourtCodeByName(restoredCourtName) ??
+          (asStr("court_code") as CourtCode | null) ??
+          null,
+        court_name: restoredCourtName,
         case_number: asStr("case_number"),
         case_year: asStr("case_year") ?? asStr("year"),
         year: asStr("year") ?? asStr("case_year"),

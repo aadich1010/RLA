@@ -2,7 +2,7 @@ import "server-only";
 import { format, subDays } from "date-fns";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { requireAdminApi } from "@/lib/auth/admin";
-import { isValidCourtCode } from "@/config/courts";
+import { getLinkedCourtCodes, isValidCourtCode } from "@/config/courts";
 import type {
   DashboardMetrics,
   DeletedRecordRow,
@@ -213,7 +213,11 @@ export async function getAdminTrackedCases(params: {
   let query = supabase.from("tracked_cases").select("*", { count: "exact" });
 
   if (params.court && params.court !== "all" && isValidCourtCode(params.court)) {
-    query = query.eq("court_code", params.court);
+    const linkedCodes = getLinkedCourtCodes(params.court);
+    query =
+      linkedCodes.length > 1
+        ? query.in("court_code", linkedCodes)
+        : query.eq("court_code", linkedCodes[0]!);
   }
 
   const rawSearch = params.search?.trim().replace(/[%_,]/g, "");

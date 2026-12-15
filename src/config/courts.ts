@@ -166,6 +166,45 @@ export function isRlaCasesForum(
   return value === RLA_CASES_FORUM_CODE;
 }
 
+/**
+ * Resolves a human-readable court name (from RLA Cases / Previous Cases dropdowns)
+ * to its canonical CourtCode, or null for external tribunals not in COURT_CODES.
+ */
+export function getCourtCodeByName(
+  courtName: string | null | undefined
+): CourtCode | null {
+  const normalized = courtName?.trim().toLowerCase();
+  if (!normalized) return null;
+  const match = COURTS.find((court) => court.name.toLowerCase() === normalized);
+  return match?.code ?? null;
+}
+
+/**
+ * District & Sessions Courts Lahore acts as the umbrella category linking all
+ * subordinate Lahore District/Sessions/Civil/Model Town/Judicial Complex forums.
+ * All other forums (including Cooperative Courts like DRCS, RCS, CRCS, ARCS,
+ * PCD Secretary, LHC Principal Seat & Benches, SCP) strictly link to their own exact category.
+ */
+export const DISTRICT_SESSIONS_LINKED_CODES: readonly CourtCode[] = [
+  "DSC_LHR",
+  "SESSION_COURT",
+  "CIVIL_COURT",
+  "DISTRICT_COURT",
+  "MODEL_TOWN_COURT",
+  "JUDICIAL_COMPLEX",
+] as const;
+
+export function getLinkedCourtCodes(courtCode: CourtCode): CourtCode[] {
+  if (courtCode === "DSC_LHR") {
+    return [...DISTRICT_SESSIONS_LINKED_CODES];
+  }
+  return [courtCode];
+}
+
+export function getLinkedCourtNames(courtCode: CourtCode): string[] {
+  return getLinkedCourtCodes(courtCode).map((code) => getCourtByCode(code).name);
+}
+
 export const TRACKER_FORUM_OPTIONS: ReadonlyArray<{
   code: TrackerForumCode;
   name: string;

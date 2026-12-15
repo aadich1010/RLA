@@ -5,6 +5,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { requireAdminApi } from "@/lib/auth/admin";
 import { verifyAdminPassword } from "@/lib/auth/verify-password";
 import { pastCaseSchema } from "@/lib/validations";
+import { getCourtCodeByName } from "@/config/courts";
 import {
   buildSafePdfStoragePath,
   sanitizePlainText,
@@ -132,6 +133,10 @@ export async function saveRlaCaseAction(
         ? `${cleanPetitioner} V/s ${cleanRespondent}`
         : cleanPetitioner || cleanRespondent || "";
 
+    const cleanCourtName = parsed.data.courtName
+      ? sanitizePlainText(parsed.data.courtName)
+      : null;
+
     const payload = {
       case_title: formattedCaseTitle,
       petitioner_name: cleanPetitioner,
@@ -140,9 +145,8 @@ export async function saveRlaCaseAction(
       case_number: cleanCaseNumber,
       case_year: parsed.data.year,
       year: parsed.data.year,
-      court_name: parsed.data.courtName
-        ? sanitizePlainText(parsed.data.courtName)
-        : null,
+      court_code: getCourtCodeByName(cleanCourtName),
+      court_name: cleanCourtName,
       case_for: parsed.data.caseFor,
       previous_hearing_date: parsed.data.previousHearingDate,
       current_hearing_date: parsed.data.currentHearingDate,
