@@ -1,15 +1,13 @@
 import type { ResolvedFirmConfig, SiteSettingsRow } from "@/types";
 
-/**
- * Centralized editable configuration for Rehmat Law Associates.
- * IMPORTANT: No fabricated contact details, credentials, case statistics, or
- * registrations are hardcoded here. Verified firm details are supplied via
- * environment variables or updated live through the protected Admin CMS
- * (/admin/settings -> public.site_settings).
- */
 function normalizeSiteUrl(raw: string | undefined): string {
   const trimmed = raw?.trim();
-  if (!trimmed) return "http://localhost:3000";
+  if (!trimmed) {
+    if (typeof window !== "undefined" && window.location?.origin) {
+      return window.location.origin.replace(/\/+$/, "");
+    }
+    return "https://rehmatlaw.pk";
+  }
   const withProtocol = /^https?:\/\//i.test(trimmed)
     ? trimmed
     : `https://${trimmed}`;
@@ -17,21 +15,21 @@ function normalizeSiteUrl(raw: string | undefined): string {
     const parsed = new URL(withProtocol);
     return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "");
   } catch {
-    return "http://localhost:3000";
+    return "https://rehmatlaw.pk";
   }
 }
 
 export const DEFAULT_FIRM_CONFIG: ResolvedFirmConfig = {
   firmName: "Rehmat Law Associates",
   tagline: "Strategic Legal Counsel. Unwavering Commitment to Justice.",
-  phone: process.env.NEXT_PUBLIC_FIRM_PHONE?.trim() || "",
-  whatsappNumber: process.env.NEXT_PUBLIC_WHATSAPP_NUMBER?.trim() || "",
-  email: process.env.NEXT_PUBLIC_FIRM_EMAIL?.trim() || "",
+  phone: import.meta.env.VITE_FIRM_PHONE?.trim() || "",
+  whatsappNumber: import.meta.env.VITE_WHATSAPP_NUMBER?.trim() || "",
+  email: import.meta.env.VITE_FIRM_EMAIL?.trim() || "",
   officeAddress:
-    process.env.NEXT_PUBLIC_FIRM_ADDRESS?.trim() ||
+    import.meta.env.VITE_FIRM_ADDRESS?.trim() ||
     "Lahore, Punjab, Pakistan (Chamber address configurable via Admin Settings)",
   officeHours: "Monday – Saturday: 9:00 AM – 6:00 PM (PKT)",
-  googleMapsEmbedUrl: process.env.NEXT_PUBLIC_GOOGLE_MAPS_EMBED_URL?.trim() || "",
+  googleMapsEmbedUrl: import.meta.env.VITE_GOOGLE_MAPS_EMBED_URL?.trim() || "",
   linkedinUrl: "",
   facebookUrl: "",
   xUrl: "",
@@ -42,14 +40,15 @@ export const DEFAULT_FIRM_CONFIG: ResolvedFirmConfig = {
     "Rehmat Law Associates provides strategic legal representation, corporate and commercial advisory, constitutional litigation, civil and property disputes, and tax counsel in Lahore, Pakistan.",
   verificationNotice:
     "Office coordinates, court enrollment particulars, and published details are maintained through verified administrative configuration.",
-  siteUrl: normalizeSiteUrl(process.env.NEXT_PUBLIC_SITE_URL),
+  siteUrl: normalizeSiteUrl(import.meta.env.VITE_SITE_URL),
 };
 
 export function mergeFirmConfig(
   dbSettings: SiteSettingsRow | null | undefined
 ): ResolvedFirmConfig {
+  const liveSiteUrl = normalizeSiteUrl(import.meta.env.VITE_SITE_URL);
   if (!dbSettings) {
-    return DEFAULT_FIRM_CONFIG;
+    return { ...DEFAULT_FIRM_CONFIG, siteUrl: liveSiteUrl };
   }
 
   return {
@@ -79,7 +78,7 @@ export function mergeFirmConfig(
     verificationNotice:
       dbSettings.verification_notice?.trim() ||
       DEFAULT_FIRM_CONFIG.verificationNotice,
-    siteUrl: DEFAULT_FIRM_CONFIG.siteUrl,
+    siteUrl: liveSiteUrl,
   };
 }
 
@@ -101,6 +100,7 @@ export const PUBLIC_NAV_ITEMS: readonly NavLinkItem[] = [
   { label: "Practice Areas", href: "/services" },
   { label: "Legal Insights", href: "/videos" },
   { label: "Videos", href: "/#videos-section" },
+  { label: "Cooperative Societies", href: "/cooperative-societies" },
   { label: "Case Tracking", href: "/track-case" },
   { label: "Gallery", href: "/gallery" },
   { label: "Contact", href: "/contact" },
@@ -115,6 +115,7 @@ export const PUBLIC_HEADER_NAV_ITEMS: readonly HeaderNavItem[] = [
       { label: "Practice Areas", href: "/services" },
       { label: "Legal Insights", href: "/videos" },
       { label: "Videos", href: "/#videos-section" },
+      { label: "Cooperative Societies", href: "/cooperative-societies" },
     ],
   },
   { label: "Case Tracking", href: "/track-case" },

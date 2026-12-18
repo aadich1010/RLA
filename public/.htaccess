@@ -1,0 +1,120 @@
+# ==============================================================================
+# REHMAT LAW ASSOCIATES — HOSTINGER SHARED HOSTING APACHE / LITESPEED CONFIG
+# ==============================================================================
+# Deployed automatically from public/.htaccess -> dist/.htaccess -> public_html/.htaccess
+
+Options -Indexes -MultiViews
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteBase /
+
+    # 1. Force HTTPS on Hostinger production domains (skip on localhost)
+    RewriteCond %{HTTPS} !=on
+    RewriteCond %{HTTP:X-Forwarded-Proto} !https [NC]
+    RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1)(:\d+)?$ [NC]
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
+    # 2. Block direct access to dotfiles (.env, .git, .htaccess) and PHP config files
+    RewriteRule (^|/)\.(?!well-known/) - [F,L]
+    RewriteRule ^api/config(\.local)?\.php$ - [F,L]
+
+    # 3. Preserve Authorization header for PHP-FPM / FastCGI / LiteSpeed JWT Bearer auth
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+    # 4. Exclude /api/ PHP REST endpoints and /uploads/ media directly from SPA routing
+    RewriteRule ^(api|uploads)(/|$) - [L]
+
+    # 5. Resolve relative ./assets/, ./images/, and ./favicon.svg when refreshing nested SPA routes
+    #    (e.g., /admin/rla-cases -> ./assets/index-xxxx.js resolves cleanly to /assets/index-xxxx.js)
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule ^.+/(assets/.+|images/.+|favicon\.svg)$ /$1 [L]
+
+    # 6. Serve real static files and directories directly
+    RewriteCond %{REQUEST_FILENAME} -f [OR]
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteRule ^ - [L]
+
+    # 7. Route all remaining frontend SPA routes to /index.html (React Router)
+    RewriteRule ^ /index.html [L]
+</IfModule>
+
+# ==============================================================================
+# GZIP / DEFLATE COMPRESSION
+# ==============================================================================
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/plain
+    AddOutputFilterByType DEFLATE text/html
+    AddOutputFilterByType DEFLATE text/xml
+    AddOutputFilterByType DEFLATE text/css
+    AddOutputFilterByType DEFLATE text/javascript
+    AddOutputFilterByType DEFLATE application/javascript
+    AddOutputFilterByType DEFLATE application/x-javascript
+    AddOutputFilterByType DEFLATE application/json
+    AddOutputFilterByType DEFLATE application/xml
+    AddOutputFilterByType DEFLATE application/xhtml+xml
+    AddOutputFilterByType DEFLATE application/rss+xml
+    AddOutputFilterByType DEFLATE image/svg+xml
+    AddOutputFilterByType DEFLATE font/woff
+    AddOutputFilterByType DEFLATE font/woff2
+</IfModule>
+
+# ==============================================================================
+# BROWSER CACHING & IMMUTABLE HASHED ASSETS
+# ==============================================================================
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresDefault "access plus 1 week"
+
+    # Never cache SPA shell or API responses
+    ExpiresByType text/html "access plus 0 seconds"
+    ExpiresByType application/json "access plus 0 seconds"
+
+    # Long cache for hashed Vite JS/CSS bundles and web fonts
+    ExpiresByType text/css "access plus 1 year"
+    ExpiresByType application/javascript "access plus 1 year"
+    ExpiresByType text/javascript "access plus 1 year"
+    ExpiresByType font/woff2 "access plus 1 year"
+    ExpiresByType font/woff "access plus 1 year"
+
+    # Images & Media
+    ExpiresByType image/jpeg "access plus 30 days"
+    ExpiresByType image/png "access plus 30 days"
+    ExpiresByType image/webp "access plus 30 days"
+    ExpiresByType image/svg+xml "access plus 30 days"
+    ExpiresByType image/x-icon "access plus 30 days"
+    ExpiresByType video/mp4 "access plus 14 days"
+    ExpiresByType application/pdf "access plus 7 days"
+</IfModule>
+
+<IfModule mod_headers.c>
+    # Security Headers
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+
+    # Immutable cache for Vite hashed assets
+    <FilesMatch "\.(js|css|woff2?)$">
+        Header set Cache-Control "public, max-age=31536000, immutable"
+    </FilesMatch>
+
+    # Always revalidate SPA entry HTML so deployments appear immediately
+    <FilesMatch "^index\.html$">
+        Header set Cache-Control "no-cache, no-store, must-revalidate"
+        Header set Pragma "no-cache"
+        Header set Expires "0"
+    </FilesMatch>
+</IfModule>
+
+# Block direct access to SQL, env, or backup files if ever uploaded accidentally
+<FilesMatch "\.(sql|env|log|bak|ini|sh|bat)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>

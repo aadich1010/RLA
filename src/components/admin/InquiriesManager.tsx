@@ -1,7 +1,5 @@
-"use client";
-
 import { useState, useTransition } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Search, X, Mail, Phone, Clock, Plus, Scale, Printer, Pencil } from "lucide-react";
 import type { InquiryRow, InquiryStatus, PaginatedResult } from "@/types";
@@ -11,10 +9,11 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { RowActionMatrix } from "@/components/admin/RowActionMatrix";
 import { ProtectedDeleteDialog } from "@/components/admin/ProtectedDeleteDialog";
 import {
-  createInquiryAction,
-  deleteInquiryAction,
-  updateInquiryStatusAction,
-} from "@/actions/inquiries";
+  createInquiryApi,
+  deleteInquiryApi,
+  updateInquiryStatusApi,
+} from "@/lib/api/client";
+import { useAdminAuth } from "@/contexts/AdminAuthContext";
 import { PRACTICE_AREA_NAMES } from "@/config/practice-areas";
 import { formatDateTime } from "@/lib/utils/format";
 import { printDetailSheet } from "@/lib/utils/print";
@@ -37,8 +36,9 @@ export function InquiriesManager({
   activeStatus,
   initialSearch,
 }: InquiriesManagerProps) {
-  const router = useRouter();
-  const searchParams = useSearchParams();
+  const navigateTo = useNavigate();
+  const [searchParams] = useSearchParams();
+  const { bumpDataRevision } = useAdminAuth();
   const [isPending, startTransition] = useTransition();
 
   const [search, setSearch] = useState(initialSearch);
@@ -75,7 +75,7 @@ export function InquiriesManager({
   async function handleCreateSubmit(e: React.FormEvent) {
     e.preventDefault();
     setCreating(true);
-    const res = await createInquiryAction({
+    const res = await createInquiryApi({
       fullName: newFullName,
       phone: newPhone,
       email: newEmail,
@@ -93,7 +93,7 @@ export function InquiriesManager({
 
     toast.success("Consultation inquiry added successfully.");
     setCreateOpen(false);
-    router.refresh();
+    bumpDataRevision();
   }
 
   function navigate(nextSearch: string, nextStatus: InquiryStatus | "all") {
@@ -102,7 +102,7 @@ export function InquiriesManager({
     if (nextStatus !== "all") qs.set("status", nextStatus);
     const str = qs.toString();
     startTransition(() => {
-      router.push(str ? `/admin/inquiries?${str}` : "/admin/inquiries");
+      navigateTo(str ? `/admin/inquiries?${str}` : "/admin/inquiries");
     });
   }
 
@@ -123,7 +123,7 @@ export function InquiriesManager({
   async function handleSaveStatus() {
     if (!selected) return;
     setSaving(true);
-    const res = await updateInquiryStatusAction({
+    const res = await updateInquiryStatusApi({
       id: selected.id,
       status: editStatus,
       internalNotes: editNotes,
@@ -137,7 +137,7 @@ export function InquiriesManager({
 
     toast.success("Inquiry updated.");
     setSelected(null);
-    router.refresh();
+    bumpDataRevision();
   }
 
   function printInquiry(row: InquiryRow) {
@@ -161,7 +161,7 @@ export function InquiriesManager({
   async function handleConfirmDelete(verifiedPassword: string) {
     if (!deleteTarget) return;
     setDeleting(true);
-    const res = await deleteInquiryAction(deleteTarget.id, verifiedPassword);
+    const res = await deleteInquiryApi(deleteTarget.id, verifiedPassword);
     setDeleting(false);
 
     if (!res.success) {
@@ -173,7 +173,7 @@ export function InquiriesManager({
     setDeleteTarget(null);
     if (selected?.id === deleteTarget.id) setSelected(null);
     if (previewTarget?.id === deleteTarget.id) setPreviewTarget(null);
-    router.refresh();
+    bumpDataRevision();
   }
 
   const columns: DataTableColumn<InquiryRow>[] = [

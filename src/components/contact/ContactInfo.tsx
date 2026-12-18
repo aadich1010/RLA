@@ -146,10 +146,7 @@ export function ContactInfo({ config }: ContactInfoProps) {
               Lahore, Punjab, Pakistan
             </p>
             <p className="mt-1 max-w-xs text-xs leading-relaxed text-mutedslate">
-              Add your verified Google Maps Embed URL in Admin Settings or{" "}
-              <code className="font-data text-midnight">
-                NEXT_PUBLIC_GOOGLE_MAPS_EMBED_URL
-              </code>{" "}
+              Add your verified Google Maps Embed URL in Counsel Portal Settings
               to display an interactive location map here.
             </p>
           </div>

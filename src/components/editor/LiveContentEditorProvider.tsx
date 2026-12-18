@@ -1,5 +1,3 @@
-"use client";
-
 import {
   createContext,
   useCallback,
@@ -11,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
   Check,
@@ -26,11 +24,12 @@ import {
   X,
 } from "lucide-react";
 import {
-  deleteSiteContentOverrideAction,
-  memberLogoutAction,
-  resetPageContentOverridesAction,
-  saveSiteContentOverrideAction,
-} from "@/actions/member";
+  deleteSiteContentOverrideApi,
+  fetchMemberSessionApi,
+  memberLogoutApi,
+  resetPageContentOverridesApi,
+  saveSiteContentOverrideApi,
+} from "@/lib/api/client";
 import type { SiteContentOverrideRow } from "@/types";
 import {
   applyOverridesToDom,
@@ -76,6 +75,7 @@ const QUICK_NAV_PAGES = [
   { label: "About Us", href: "/about" },
   { label: "Practice Areas", href: "/services" },
   { label: "Legal Insights", href: "/videos" },
+  { label: "Cooperative Societies", href: "/cooperative-societies" },
   { label: "Case Tracking", href: "/track-case" },
   { label: "Contact", href: "/contact" },
 ] as const;
@@ -100,14 +100,18 @@ export function LiveContentEditorProvider({
   initialOverrides,
   children,
 }: LiveContentEditorProviderProps) {
-  const pathname = usePathname();
-  const router = useRouter();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
   const normalizedPath = normalizePathname(pathname);
 
   const [overrides, setOverrides] =
     useState<SiteContentOverrideRow[]>(initialOverrides);
   const [editor, setEditor] = useState<EditorProfile | null>(null);
   const [isEditMode, setIsEditMode] = useState(false);
+
+  useEffect(() => {
+    setOverrides(initialOverrides);
+  }, [initialOverrides]);
 
   const [hoverBox, setHoverBox] = useState<HighlightBox | null>(null);
   const [activeTarget, setActiveTarget] = useState<EditableTarget | null>(null);
@@ -133,22 +137,13 @@ export function LiveContentEditorProvider({
     activeTargetRef.current = activeTarget;
   }, [activeTarget]);
 
-  // 1. Check active Member Editor session via no-store endpoint (keeps public ISR fast)
+  // 1. Check active Member Editor session via PHP JWT endpoint
   useEffect(() => {
     let cancelled = false;
 
     async function checkSession() {
       try {
-        const res = await fetch("/api/member/session", {
-          cache: "no-store",
-          credentials: "same-origin",
-        });
-        if (!res.ok || cancelled) return;
-        const data = (await res.json()) as {
-          active?: boolean;
-          editor?: EditorProfile | null;
-          overrides?: SiteContentOverrideRow[] | null;
-        };
+        const data = await fetchMemberSessionApi();
         if (cancelled) return;
         if (data.active && data.editor) {
           setEditor(data.editor);
@@ -404,7 +399,7 @@ export function LiveContentEditorProvider({
 
     setIsSaving(true);
     try {
-      const result = await saveSiteContentOverrideAction({
+      const result = await saveSiteContentOverrideApi({
         pagePath: activeTarget.pagePath,
         blockKey: activeTarget.blockKey,
         tagName: activeTarget.tagName,
@@ -460,7 +455,7 @@ export function LiveContentEditorProvider({
 
     setIsSaving(true);
     try {
-      const result = await deleteSiteContentOverrideAction({
+      const result = await deleteSiteContentOverrideApi({
         pagePath: activeTarget.pagePath,
         blockKey: activeTarget.blockKey,
       });
@@ -492,7 +487,7 @@ export function LiveContentEditorProvider({
   };
 
   const handleDeleteOverrideFromDrawer = async (row: SiteContentOverrideRow) => {
-    const result = await deleteSiteContentOverrideAction({
+    const result = await deleteSiteContentOverrideApi({
       pagePath: row.page_path,
       blockKey: row.block_key,
     });
@@ -516,7 +511,7 @@ export function LiveContentEditorProvider({
     if (isResettingPage) return;
     setIsResettingPage(true);
     try {
-      const result = await resetPageContentOverridesAction(normalizedPath);
+      const result = await resetPageContentOverridesApi(normalizedPath);
       if (!result.success) {
         toast.error(result.error || "Unable to reset page.");
         return;
@@ -536,18 +531,17 @@ export function LiveContentEditorProvider({
     setIsLoggingOut(true);
     try {
       revertAndCloseEditor();
-      await memberLogoutAction();
+      await memberLogoutApi();
       hasInitializedEditorRef.current = false;
       setEditor(null);
       setIsEditMode(false);
       setDrawerOpen(false);
       setHoverBox(null);
       toast.success("Signed out of Live Website Editor.");
-      router.refresh();
     } finally {
       setIsLoggingOut(false);
     }
-  }, [isLoggingOut, revertAndCloseEditor, router]);
+  }, [isLoggingOut, revertAndCloseEditor]);
 
   const handleToggleEditMode = useCallback(
     (next: boolean) => {
@@ -696,7 +690,7 @@ export function LiveContentEditorProvider({
                       if (dest.startsWith("http")) {
                         window.open(dest, "_blank", "noopener,noreferrer");
                       } else {
-                        router.push(dest);
+                        navigate(dest);
                       }
                     }}
                     title={`Open link: ${activeTarget.href}`}
@@ -971,7 +965,7 @@ export function LiveContentEditorProvider({
               const targetHref = event.target.value;
               if (targetHref) {
                 revertAndCloseEditor();
-                router.push(targetHref);
+                navigate(targetHref);
               }
             }}
             className="rounded-sm border border-white/20 bg-navy px-2 py-1.5 text-[10px] font-medium uppercase tracking-[0.08em] text-ivory focus:border-champagne focus:outline-none"

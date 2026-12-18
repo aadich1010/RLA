@@ -1,16 +1,14 @@
-"use client";
-
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import { AlertCircle, ArrowRight, Pencil, Sparkles, UserCheck } from "lucide-react";
 import { memberLoginSchema, type MemberLoginInput } from "@/lib/validations";
 import {
-  activateExistingEditorSessionAction,
-  memberLoginAction,
-} from "@/actions/member";
+  activateMemberSessionApi,
+  memberLoginApi,
+} from "@/lib/api/client";
 
 interface MemberLoginFormProps {
   redirectTo?: string;
@@ -25,7 +23,7 @@ export function MemberLoginForm({
   redirectTo,
   existingEditor,
 }: MemberLoginFormProps) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const [serverError, setServerError] = useState<string | null>(null);
   const [launchingExisting, setLaunchingExisting] = useState(false);
 
@@ -43,7 +41,7 @@ export function MemberLoginForm({
     setLaunchingExisting(true);
     setServerError(null);
     try {
-      const result = await activateExistingEditorSessionAction(redirectTo);
+      const result = await activateMemberSessionApi(redirectTo);
       if (!result.success) {
         const msg = result.error || "Unable to launch live editor.";
         setServerError(msg);
@@ -51,8 +49,7 @@ export function MemberLoginForm({
         return;
       }
       toast.success("Live Website Editor enabled.");
-      router.replace(result.data?.redirectUrl || "/");
-      router.refresh();
+      navigate(result.data?.redirectUrl || "/", { replace: true });
     } finally {
       setLaunchingExisting(false);
     }
@@ -60,7 +57,7 @@ export function MemberLoginForm({
 
   async function onSubmit(values: MemberLoginInput) {
     setServerError(null);
-    const result = await memberLoginAction({
+    const result = await memberLoginApi({
       email: values.email,
       password: values.password,
       redirectTo,
@@ -74,8 +71,7 @@ export function MemberLoginForm({
     }
 
     toast.success("Signed in — Live Website Editor is now active.");
-    router.replace(result.data?.redirectUrl || "/");
-    router.refresh();
+    navigate(result.data?.redirectUrl || "/", { replace: true });
   }
 
   return (
@@ -127,7 +123,7 @@ export function MemberLoginForm({
             id="member-email"
             type="text"
             autoComplete="username"
-            placeholder="Admin or admin@rehmatlaw.pk"
+            placeholder="superadmin or superadmin@rehmatlaw.pk"
             className="form-input py-2"
             aria-invalid={Boolean(errors.email)}
             {...register("email")}

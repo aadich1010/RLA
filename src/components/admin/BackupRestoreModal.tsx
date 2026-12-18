@@ -1,5 +1,3 @@
-"use client";
-
 import { CloudUpload, X, Loader2, ShieldCheck, FileJson, FileSpreadsheet } from "lucide-react";
 import type { BackupPreviewResponse } from "@/lib/backup/types";
 import { formatDateTime } from "@/lib/utils/format";

@@ -1,13 +1,12 @@
-"use client";
-
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import { Lock, AlertCircle, ArrowRight } from "lucide-react";
 import { adminLoginSchema, type AdminLoginInput } from "@/lib/validations";
-import { adminLoginAction } from "@/actions/auth";
+import { adminLoginApi } from "@/lib/api/client";
+import { useAdminAuth } from "@/contexts/AdminAuthContext";
 
 interface AdminLoginFormProps {
   redirectTo?: string;
@@ -17,15 +16,16 @@ interface AdminLoginFormProps {
 const ERROR_MESSAGES: Record<string, string> = {
   unauthorized:
     "Administrator authorization is required to view that page. Please sign in with an authorized account.",
-  supabase_unconfigured:
-    "Supabase environment variables are not configured yet. Copy .env.local.example to .env.local and add your project credentials.",
+  db_unconfigured:
+    "Database credentials are not configured yet. Update api/config.php with your Hostinger MySQL credentials.",
 };
 
 export function AdminLoginForm({
   redirectTo,
   initialError,
 }: AdminLoginFormProps) {
-  const router = useRouter();
+  const navigate = useNavigate();
+  const { refreshAuth } = useAdminAuth();
   const [serverError, setServerError] = useState<string | null>(
     initialError ? ERROR_MESSAGES[initialError] ?? null : null
   );
@@ -41,7 +41,7 @@ export function AdminLoginForm({
 
   async function onSubmit(values: AdminLoginInput) {
     setServerError(null);
-    const result = await adminLoginAction({
+    const result = await adminLoginApi({
       email: values.email,
       password: values.password,
       redirectTo,
@@ -54,9 +54,9 @@ export function AdminLoginForm({
       return;
     }
 
+    await refreshAuth();
     toast.success("Authenticated as authorized administrator.");
-    router.replace(result.data?.redirectUrl || "/admin");
-    router.refresh();
+    navigate(result.data?.redirectUrl || "/admin", { replace: true });
   }
 
   return (

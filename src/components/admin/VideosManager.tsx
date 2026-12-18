@@ -1,8 +1,5 @@
-"use client";
-
 import { useEffect, useRef, useState, useTransition } from "react";
-import Image from "next/image";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
   Plus,
@@ -30,12 +27,14 @@ import {
   getYouTubeThumbnailUrl,
   isValidYouTubeId,
 } from "@/lib/youtube";
-import { deleteLegalVideoAction, saveLegalVideoAction } from "@/actions/videos";
-import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
-  buildSafeVideoStoragePath,
+  deleteLegalVideoApi,
+  saveLegalVideoApi,
+  uploadFileApi,
+} from "@/lib/api/client";
+import { useAdminAuth } from "@/contexts/AdminAuthContext";
+import {
   isSafeHttpUrl,
-  LEGAL_VIDEOS_BUCKET,
   validateVideoFileSelection,
 } from "@/lib/utils/sanitize";
 import { formatShortDate } from "@/lib/utils/format";
@@ -55,8 +54,9 @@ function formatFileSize(bytes: number): string {
 }
 
 export function VideosManager({ data, initialSearch }: VideosManagerProps) {
-  const router = useRouter();
-  const searchParams = useSearchParams();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const { bumpDataRevision } = useAdminAuth();
   const [isPending, startTransition] = useTransition();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -239,28 +239,15 @@ export function VideosManager({ data, initialSearch }: VideosManagerProps) {
 
       setUploading(true);
       try {
-        const supabase = createSupabaseBrowserClient();
-        const storagePath = buildSafeVideoStoragePath(selectedFile.name);
-        const { error: uploadError } = await supabase.storage
-          .from(LEGAL_VIDEOS_BUCKET)
-          .upload(storagePath, selectedFile, {
-            contentType: validation.contentType,
-            cacheControl: "3600",
-            upsert: false,
-          });
-
-        if (uploadError) {
-          toast.error(uploadError.message || "Failed to upload video file.");
+        const uploadRes = await uploadFileApi(selectedFile, "video");
+        if (!uploadRes.success || !uploadRes.data) {
+          toast.error(uploadRes.error || "Failed to upload video file.");
           setUploading(false);
           return;
         }
 
-        const { data: publicUrlData } = supabase.storage
-          .from(LEGAL_VIDEOS_BUCKET)
-          .getPublicUrl(storagePath);
-
-        uploadedVideoUrl = publicUrlData.publicUrl;
-        uploadedVideoStoragePath = storagePath;
+        uploadedVideoUrl = uploadRes.data.url;
+        uploadedVideoStoragePath = uploadRes.data.storagePath;
       } catch (err) {
         toast.error(
           err instanceof Error
@@ -275,7 +262,7 @@ export function VideosManager({ data, initialSearch }: VideosManagerProps) {
     }
 
     setSaving(true);
-    const res = await saveLegalVideoAction({
+    const res = await saveLegalVideoApi({
       id: editing?.id,
       title,
       youtubeUrl,
@@ -295,7 +282,7 @@ export function VideosManager({ data, initialSearch }: VideosManagerProps) {
 
     toast.success(editing ? "Video updated." : "Legal video published.");
     closeModal();
-    router.refresh();
+    bumpDataRevision();
   }
 
   function printVideo(row: LegalVideoRow) {
@@ -333,7 +320,7 @@ export function VideosManager({ data, initialSearch }: VideosManagerProps) {
   async function handleDelete(verifiedPassword: string) {
     if (!deleteTarget) return;
     setDeleting(true);
-    const res = await deleteLegalVideoAction(deleteTarget.id, verifiedPassword);
+    const res = await deleteLegalVideoApi(deleteTarget.id, verifiedPassword);
     setDeleting(false);
 
     if (!res.success) {
@@ -344,7 +331,7 @@ export function VideosManager({ data, initialSearch }: VideosManagerProps) {
     toast.success("Video moved to Deleted Cases folder.");
     setDeleteTarget(null);
     if (previewTarget?.id === deleteTarget.id) setPreviewTarget(null);
-    router.refresh();
+    bumpDataRevision();
   }
 
   function buildPageHref(page: number) {
@@ -369,12 +356,11 @@ export function VideosManager({ data, initialSearch }: VideosManagerProps) {
           <div className="flex items-center gap-3.5">
             <div className="relative h-14 w-24 shrink-0 overflow-hidden rounded-sm bg-midnight">
               {validYtId ? (
-                <Image
+                <img
                   src={getYouTubeThumbnailUrl(validYtId, "mqdefault")}
                   alt={displayTitle}
-                  fill
-                  sizes="96px"
-                  className="object-cover"
+                  loading="lazy"
+                  className="absolute inset-0 h-full w-full object-cover"
                 />
               ) : uploadedUrl ? (
                 <>
@@ -481,7 +467,7 @@ export function VideosManager({ data, initialSearch }: VideosManagerProps) {
             const qs = new URLSearchParams();
             if (search.trim()) qs.set("search", search.trim());
             startTransition(() => {
-              router.push(
+              navigate(
                 qs.toString() ? `/admin/videos?${qs.toString()}` : "/admin/videos"
               );
             });
@@ -731,12 +717,11 @@ export function VideosManager({ data, initialSearch }: VideosManagerProps) {
                       />
                     ) : (
                       <div className="relative h-full w-full">
-                        <Image
+                        <img
                           src={getYouTubeThumbnailUrl(extractedId, "hqdefault")}
                           alt="Extracted YouTube thumbnail preview"
-                          fill
-                          sizes="600px"
-                          className="object-cover"
+                          loading="lazy"
+                          className="absolute inset-0 h-full w-full object-cover"
                         />
                         <div className="absolute inset-0 flex items-center justify-center bg-midnight/35">
                           <button

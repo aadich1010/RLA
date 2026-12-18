@@ -232,6 +232,30 @@ export type SiteContentOverrideRow = {
   updated_at: string;
 };
 
+export type CooperativeSocietyStatus =
+  | "Functional"
+  | "Non-Functional/Dormant"
+  | "Under Liquidation"
+  | "Liquidated";
+
+export type CooperativeSocietyRow = {
+  id: string;
+  serial_number: number;
+  name: string;
+  registration_no: string;
+  division: string;
+  district: string;
+  tehsil: string;
+  address: string;
+  society_status: CooperativeSocietyStatus;
+  notes: string | null;
+  is_published: boolean;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type Database = {
   public: {
     Tables: {
@@ -561,6 +585,39 @@ export type Database = {
           tag_name?: string;
           original_text?: string;
           edited_text?: string;
+          updated_by?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      cooperative_societies: {
+        Row: CooperativeSocietyRow;
+        Insert: {
+          id?: string;
+          serial_number?: number;
+          name: string;
+          registration_no?: string;
+          division?: string;
+          district?: string;
+          tehsil?: string;
+          address?: string;
+          society_status?: CooperativeSocietyStatus;
+          notes?: string | null;
+          is_published?: boolean;
+          created_by?: string | null;
+          updated_by?: string | null;
+        };
+        Update: {
+          serial_number?: number;
+          name?: string;
+          registration_no?: string;
+          division?: string;
+          district?: string;
+          tehsil?: string;
+          address?: string;
+          society_status?: CooperativeSocietyStatus;
+          notes?: string | null;
+          is_published?: boolean;
           updated_by?: string | null;
           updated_at?: string;
         };

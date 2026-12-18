@@ -1,6 +1,4 @@
-"use client";
-
-import { useRouter, useSearchParams } from "next/navigation";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useState, useTransition } from "react";
 import { Search, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
@@ -10,8 +8,8 @@ interface VideoFiltersProps {
 }
 
 export function VideoFilters({ categories }: VideoFiltersProps) {
-  const router = useRouter();
-  const searchParams = useSearchParams();
+  const navigateRouter = useNavigate();
+  const [searchParams] = useSearchParams();
   const [isPending, startTransition] = useTransition();
 
   const activeCategory = searchParams.get("category") ?? "";
@@ -23,7 +21,7 @@ export function VideoFilters({ categories }: VideoFiltersProps) {
     if (nextCategory.trim()) params.set("category", nextCategory.trim());
     const qs = params.toString();
     startTransition(() => {
-      router.push(qs ? `/videos?${qs}` : "/videos");
+      navigateRouter(qs ? `/videos?${qs}` : "/videos");
     });
   }
 

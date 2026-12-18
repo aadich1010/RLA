@@ -1,7 +1,5 @@
-"use client";
-
 import { useState, useTransition } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
   Eye,
@@ -23,9 +21,10 @@ import { Pagination } from "@/components/ui/Pagination";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ProtectedDeleteDialog } from "@/components/admin/ProtectedDeleteDialog";
 import {
-  permanentlyDeleteRecordAction,
-  restoreDeletedRecordAction,
-} from "@/actions/deleted-records";
+  permanentlyDeleteRecordApi,
+  restoreDeletedRecordApi,
+} from "@/lib/api/client";
+import { useAdminAuth } from "@/contexts/AdminAuthContext";
 import { formatDateTime, formatShortDate } from "@/lib/utils/format";
 import { printDetailSheet } from "@/lib/utils/print";
 import {
@@ -55,8 +54,9 @@ export function DeletedCasesManager({
   data,
   activeSource,
 }: DeletedCasesManagerProps) {
-  const router = useRouter();
-  const searchParams = useSearchParams();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const { bumpDataRevision } = useAdminAuth();
   const [, startTransition] = useTransition();
 
   const [previewTarget, setPreviewTarget] = useState<DeletedRecordRow | null>(null);
@@ -68,7 +68,7 @@ export function DeletedCasesManager({
     const qs = new URLSearchParams();
     if (nextSource !== "all") qs.set("source", nextSource);
     startTransition(() => {
-      router.push(
+      navigate(
         qs.toString()
           ? `/admin/deleted-cases?${qs.toString()}`
           : "/admin/deleted-cases"
@@ -87,7 +87,7 @@ export function DeletedCasesManager({
 
   async function handleRestore(row: DeletedRecordRow) {
     setRestoringId(row.id);
-    const res = await restoreDeletedRecordAction(row.id);
+    const res = await restoreDeletedRecordApi(row.id);
     setRestoringId(null);
 
     if (!res.success) {
@@ -97,13 +97,13 @@ export function DeletedCasesManager({
 
     toast.success(`"${row.title || "Record"}" restored back to ${SOURCE_LABELS[row.source_table]}s.`);
     if (previewTarget?.id === row.id) setPreviewTarget(null);
-    router.refresh();
+    bumpDataRevision();
   }
 
   async function handlePermanentDelete(verifiedPassword: string) {
     if (!purgeTarget) return;
     setPurging(true);
-    const res = await permanentlyDeleteRecordAction(purgeTarget.id, verifiedPassword);
+    const res = await permanentlyDeleteRecordApi(purgeTarget.id, verifiedPassword);
     setPurging(false);
 
     if (!res.success) {
@@ -114,7 +114,7 @@ export function DeletedCasesManager({
     toast.success("Record permanently removed from Deleted Cases folder.");
     setPurgeTarget(null);
     if (previewTarget?.id === purgeTarget.id) setPreviewTarget(null);
-    router.refresh();
+    bumpDataRevision();
   }
 
   function handlePrint(row: DeletedRecordRow) {

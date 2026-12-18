@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import Image from "next/image";
 import { Scale } from "lucide-react";
 import { Breadcrumbs, type BreadcrumbItem } from "./Breadcrumbs";
 
@@ -22,12 +21,12 @@ export function PageHeader({
     <section className="relative overflow-hidden border-b border-champagne/35 bg-midnight pb-3.5 pt-[80px] sm:pb-4">
       {/* Subtle architectural chambers backdrop with deep midnight editorial scrim */}
       <div className="pointer-events-none absolute inset-0" aria-hidden="true">
-        <Image
+        <img
           src="/images/hero-chambers.jpg"
           alt=""
-          fill
-          sizes="100vw"
-          className="object-cover object-center opacity-[0.18]"
+          loading="eager"
+          decoding="async"
+          className="absolute inset-0 h-full w-full object-cover object-center opacity-[0.18]"
         />
         <div className="absolute inset-0 bg-gradient-to-r from-midnight via-midnight/90 to-navy/80" />
         <div className="absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-champagne/60 to-transparent" />

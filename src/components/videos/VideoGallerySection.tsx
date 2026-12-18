@@ -1,8 +1,5 @@
-"use client";
-
 import { useCallback, useEffect, useRef, useState } from "react";
-import Image from "next/image";
-import Link from "next/link";
+import { Link } from "react-router-dom";
 import { ArrowRight, Play, X } from "lucide-react";
 import type { GalleryVideoItem } from "@/config/videos";
 import { getYouTubeThumbnailUrl, isValidYouTubeId } from "@/lib/youtube";
@@ -11,20 +8,6 @@ import { isSafeHttpUrl } from "@/lib/utils/sanitize";
 interface VideoGallerySectionProps {
   videos: GalleryVideoItem[];
   viewAllHref?: string;
-}
-
-const NEXT_IMAGE_ALLOWED_HOSTS = new Set(["i.ytimg.com", "img.youtube.com"]);
-
-function canUseNextImage(src: string): boolean {
-  if (src.startsWith("/")) return true;
-  try {
-    const { hostname } = new URL(src);
-    return (
-      NEXT_IMAGE_ALLOWED_HOSTS.has(hostname) || hostname.endsWith(".supabase.co")
-    );
-  } catch {
-    return false;
-  }
 }
 
 export function VideoGallerySection({
@@ -99,7 +82,7 @@ export function VideoGallerySection({
             </div>
 
             <Link
-              href={viewAllHref}
+              to={viewAllHref}
               className="group inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.14em] text-mutedslate transition-colors duration-200 hover:text-champagne sm:text-[13px]"
             >
               <span>View all videos</span>
@@ -136,23 +119,13 @@ export function VideoGallerySection({
                     {/* Thumbnail with Centered Circular Play Button Overlay */}
                     <div className="relative aspect-video w-full shrink-0 overflow-hidden bg-midnight">
                       {resolvedThumb ? (
-                        canUseNextImage(resolvedThumb) ? (
-                          <Image
-                            src={resolvedThumb}
-                            alt={video.title}
-                            fill
-                            sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
-                            className="object-cover transition-transform duration-500 group-hover:scale-[1.04]"
-                          />
-                        ) : (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={resolvedThumb}
-                            alt={video.title}
-                            loading="lazy"
-                            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
-                          />
-                        )
+                        <img
+                          src={resolvedThumb}
+                          alt={video.title}
+                          loading="lazy"
+                          decoding="async"
+                          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+                        />
                       ) : uploadedUrl ? (
                         <video
                           src={`${uploadedUrl}#t=0.1`}

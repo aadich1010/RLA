@@ -1,8 +1,6 @@
-"use client";
-
 import { useState } from "react";
 import { AlertTriangle, Eye, EyeOff, Lock, ShieldAlert, X } from "lucide-react";
-import { verifyAdminPasswordAction } from "@/actions/deleted-records";
+import { verifyAdminPasswordApi } from "@/lib/api/client";
 
 interface ProtectedDeleteDialogProps {
   open: boolean;
@@ -17,7 +15,7 @@ interface ProtectedDeleteDialogProps {
 /**
  * 3-Step Protected Delete Workflow:
  * Step 1: Initial Warning Message
- * Step 2: Admin Password Verification (verified server-side via Supabase Auth)
+ * Step 2: Admin Password Verification (verified server-side via PHP PDO Auth)
  * Step 3: Final Warning Confirmation -> Moves record to Deleted Cases folder
  *         (or permanently purges when isPermanent = true).
  */
@@ -54,7 +52,7 @@ function ProtectedDeleteDialogBody({
 
     setVerifying(true);
     setPasswordError(null);
-    const res = await verifyAdminPasswordAction(password);
+    const res = await verifyAdminPasswordApi(password);
     setVerifying(false);
 
     if (!res.success) {

@@ -1,10 +1,7 @@
-"use client";
-
 import { useState } from "react";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Bell, Menu, ChevronDown, LogOut, Settings, Shield } from "lucide-react";
-import { adminLogoutAction } from "@/actions/auth";
+import { useAdminAuth } from "@/contexts/AdminAuthContext";
 import type { AdminRole } from "@/types";
 
 const ROUTE_TITLES: Record<string, string> = {
@@ -13,6 +10,7 @@ const ROUTE_TITLES: Record<string, string> = {
   "/admin/rla-cases": "RLA Cases — Rehmat Law Associates",
   "/admin/tracker": "Court Case Tracker CMS",
   "/admin/videos": "Legal Insights Video Library",
+  "/admin/cooperative-societies": "Cooperative Societies Directory",
   "/admin/deleted-cases": "Deleted Cases Folder",
   "/admin/settings": "Firm Configuration & SEO Settings",
 };
@@ -32,8 +30,16 @@ export function AdminTopbar({
   pendingInquiriesCount,
   onOpenMobileSidebar,
 }: AdminTopbarProps) {
-  const pathname = usePathname();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const { logout } = useAdminAuth();
   const [menuOpen, setMenuOpen] = useState(false);
+
+  async function handleSignOut() {
+    setMenuOpen(false);
+    await logout();
+    navigate("/admin/login", { replace: true });
+  }
 
   const pageTitle = ROUTE_TITLES[pathname] ?? "Admin CMS";
 
@@ -58,7 +64,7 @@ export function AdminTopbar({
       <div className="flex items-center gap-3 sm:gap-4">
         {/* Pending Inquiries Notification Bell */}
         <Link
-          href="/admin/inquiries?status=pending"
+          to="/admin/inquiries?status=pending"
           aria-label={`${pendingInquiriesCount} pending client inquiries`}
           className="relative inline-flex h-9 w-9 items-center justify-center rounded-sm border border-midnight/10 bg-ivory text-midnight transition-all duration-200 hover:border-champagne hover:bg-champagne/15 hover:text-midnight hover:shadow-[0_0_0_1px_rgba(197,160,89,0.4)]"
         >
@@ -112,22 +118,21 @@ export function AdminTopbar({
                 </div>
                 <div className="py-1">
                   <Link
-                    href="/admin/settings"
+                    to="/admin/settings"
                     onClick={() => setMenuOpen(false)}
                     className="flex items-center gap-2 rounded-sm px-3 py-2 text-xs font-medium text-midnight hover:bg-ivory"
                   >
                     <Settings className="h-3.5 w-3.5 text-mutedslate" />
                     Firm Settings
                   </Link>
-                  <form action={adminLogoutAction}>
-                    <button
-                      type="submit"
-                      className="flex w-full items-center gap-2 rounded-sm px-3 py-2 text-xs font-medium text-red-800 hover:bg-red-50"
-                    >
-                      <LogOut className="h-3.5 w-3.5" />
-                      Sign Out
-                    </button>
-                  </form>
+                  <button
+                    type="button"
+                    onClick={() => void handleSignOut()}
+                    className="flex w-full items-center gap-2 rounded-sm px-3 py-2 text-xs font-medium text-red-800 hover:bg-red-50"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    Sign Out
+                  </button>
                 </div>
               </div>
             </>

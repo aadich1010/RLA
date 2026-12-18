@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Link } from "react-router-dom";
 import { Scale, Phone, Mail, MapPin, Clock } from "lucide-react";
 import { PUBLIC_NAV_ITEMS } from "@/config/site";
 import { PRACTICE_AREAS } from "@/config/practice-areas";
@@ -19,7 +19,7 @@ export function Footer({ config }: FooterProps) {
         <div className="grid gap-7 md:grid-cols-2 lg:grid-cols-12 lg:gap-6">
           {/* Brand Column */}
           <div className="lg:col-span-3">
-            <Link href="/" className="inline-flex items-center gap-2.5">
+            <Link to="/" className="inline-flex items-center gap-2.5">
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border border-champagne/50 bg-navy text-champagne">
                 <Scale className="h-4 w-4" aria-hidden="true" />
               </div>
@@ -96,7 +96,7 @@ export function Footer({ config }: FooterProps) {
               {PUBLIC_NAV_ITEMS.map((item) => (
                 <li key={item.href}>
                   <Link
-                    href={item.href}
+                    to={item.href}
                     className="text-ivory/70 transition-colors hover:text-champagne"
                   >
                     {item.label}
@@ -115,7 +115,7 @@ export function Footer({ config }: FooterProps) {
               {PRACTICE_AREAS.slice(0, 8).map((area) => (
                 <li key={area.slug}>
                   <Link
-                    href={`/services#${area.slug}`}
+                    to={`/services#${area.slug}`}
                     className="text-ivory/70 transition-colors hover:text-champagne"
                   >
                     {area.shortTitle}

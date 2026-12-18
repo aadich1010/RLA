@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Link } from "react-router-dom";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils/cn";
 
@@ -81,7 +81,7 @@ export function DashboardStatCard({
   if (href) {
     return (
       <Link
-        href={href}
+        to={href}
         className="block h-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne"
       >
         {card}

@@ -1,5 +1,3 @@
-"use client";
-
 import { Eye, Pencil, Printer, Trash2 } from "lucide-react";
 
 interface RowActionMatrixProps {

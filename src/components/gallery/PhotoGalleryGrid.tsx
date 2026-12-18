@@ -1,7 +1,4 @@
-"use client";
-
 import { useCallback, useEffect, useState } from "react";
-import Image from "next/image";
 import { ChevronLeft, ChevronRight, Expand, X } from "lucide-react";
 import {
   GALLERY_CATEGORIES,
@@ -112,14 +109,14 @@ export function PhotoGalleryGrid({ photos }: PhotoGalleryGridProps) {
               className="group surface-card flex h-full w-full flex-col overflow-hidden text-left transition-all duration-300 hover:-translate-y-1 hover:border-champagne/65 hover:shadow-editorial-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne focus-visible:ring-offset-2"
             >
               <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#07162E]">
-                <Image
+                <img
                   src={photo.src}
                   alt={`${photo.title} — ${photo.subtitle}`}
-                  fill
-                  sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                  loading="lazy"
+                  decoding="async"
                   style={{ objectPosition: photo.objectPosition || "50% 25%" }}
                   className={cn(
-                    "transition-transform duration-500 group-hover:scale-[1.03]",
+                    "absolute inset-0 h-full w-full transition-transform duration-500 group-hover:scale-[1.03]",
                     photo.objectFit === "contain"
                       ? "object-contain"
                       : "object-cover"
@@ -198,12 +195,11 @@ export function PhotoGalleryGrid({ photos }: PhotoGalleryGridProps) {
 
             {/* Image Stage */}
             <div className="relative aspect-[16/10] w-full overflow-hidden rounded-sm border border-champagne/35 bg-black shadow-2xl">
-              <Image
+              <img
                 src={activePhoto.src}
                 alt={`${activePhoto.title} — ${activePhoto.subtitle}`}
-                fill
-                sizes="(max-width: 1024px) 100vw, 896px"
-                className="object-contain"
+                decoding="async"
+                className="absolute inset-0 h-full w-full object-contain"
               />
 
               {filteredPhotos.length > 1 && (

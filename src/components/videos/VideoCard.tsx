@@ -1,7 +1,4 @@
-"use client";
-
 import { useRef, useState } from "react";
-import Image from "next/image";
 import { Play, ExternalLink, Calendar, Film } from "lucide-react";
 import type { LegalVideoRow } from "@/types";
 import {
@@ -74,12 +71,12 @@ export function VideoCard({ video }: VideoCardProps) {
             className="group relative block h-full w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-champagne disabled:cursor-default"
           >
             {thumbnailUrl ? (
-              <Image
+              <img
                 src={thumbnailUrl}
                 alt={displayTitle}
-                fill
-                sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-                className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                loading="lazy"
+                decoding="async"
+                className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
               />
             ) : (
               <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-navy text-ivory/50">

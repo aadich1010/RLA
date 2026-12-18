@@ -1,23 +1,21 @@
 {
   "name": "rehmat-law-associates",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Enterprise-grade law firm website, client case tracker, and secure Admin CMS for Rehmat Law Associates, Lahore, Pakistan.",
+  "type": "module",
+  "description": "Standalone full-stack React 19 + Vite + Tailwind CSS + PHP 8.2+ PDO + MySQL/MariaDB web platform, client case tracker, and Counsel Portal CMS for Rehmat Law Associates, Lahore, Pakistan (Hostinger Shared Hosting ready).",
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "eslint src",
+    "dev": "vite",
+    "prebuild": "node scripts/sync-version.mjs",
+    "build": "vite build",
+    "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "create-superadmin": "node scripts/create-superadmin.mjs",
-    "create-member": "node scripts/create-member.mjs",
-    "court-sync": "node scripts/court-sync-worker.mjs"
+    "version:sync": "node scripts/sync-version.mjs",
+    "version:bump": "node scripts/sync-version.mjs --force-bump",
+    "migrate:supabase": "node scripts/migrate-supabase-to-mysql.js"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.2",
-    "@supabase/ssr": "^0.12.7",
-    "@supabase/supabase-js": "^2.120.0",
-    "cheerio": "^1.2.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "date-fns": "^4.1.0",
@@ -25,28 +23,24 @@
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
     "lucide-react": "^1.89.0",
-    "next": "^16.5.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-hook-form": "^7.55.0",
+    "react-router-dom": "^7.5.0",
     "recharts": "^3.11.3",
-    "server-only": "^0.0.1",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.0.1",
     "zod": "^4.6.7"
-  },
-  "overrides": {
-    "css-what": "^8.1.0"
   },
   "devDependencies": {
     "@types/node": "^22.13.1",
     "@types/react": "^19.0.8",
     "@types/react-dom": "^19.0.3",
+    "@vitejs/plugin-react": "^4.4.1",
     "autoprefixer": "^10.4.20",
-    "eslint": "^9.20.0",
-    "eslint-config-next": "^16.5.1",
     "postcss": "^8.5.2",
     "tailwindcss": "^3.4.19",
-    "typescript": "^5.7.3"
+    "typescript": "^5.7.3",
+    "vite": "^6.3.5"
   }
 }

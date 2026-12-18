@@ -1,9 +1,8 @@
-"use client";
-
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
-import Link from "next/link";
+import { Link } from "react-router-dom";
 import { X, ArrowRight, Scale, ChevronDown, Pencil, UserPen } from "lucide-react";
 import { PUBLIC_HEADER_NAV_ITEMS } from "@/config/site";
+import { APP_VERSION_LABEL } from "@/config/version";
 import { cn } from "@/lib/utils/cn";
 import { useLiveContentEditor } from "@/components/editor/LiveContentEditorProvider";
 import { AnimatedLockIcon } from "@/components/ui/AnimatedLockIcon";
@@ -155,7 +154,7 @@ export function MobileNavigation({
                           return (
                             <li key={child.href}>
                               <Link
-                                href={child.href}
+                                to={child.href}
                                 onClick={(event) =>
                                   handleLinkClick(event, child.href)
                                 }
@@ -184,7 +183,7 @@ export function MobileNavigation({
               return (
                 <li key={item.href}>
                   <Link
-                    href={item.href}
+                    to={item.href}
                     onClick={(event) => handleLinkClick(event, item.href)}
                     className={cn(
                       "flex items-center justify-between border-b border-white/5 py-3.5 text-sm font-medium tracking-wide transition-colors",
@@ -203,7 +202,7 @@ export function MobileNavigation({
             })}
             <li>
               <Link
-                href="/admin/login"
+                to="/admin/login"
                 onClick={handleClose}
                 className="flex items-center justify-between border-b border-white/5 py-3.5 text-sm font-medium tracking-wide text-ivory/85 transition-colors hover:text-champagne"
               >
@@ -236,7 +235,7 @@ export function MobileNavigation({
                 </button>
               ) : (
                 <Link
-                  href={`/member/login?next=${encodeURIComponent(pathname || "/")}`}
+                  to={`/member/login?next=${encodeURIComponent(pathname || "/")}`}
                   onClick={handleClose}
                   className="flex items-center justify-between border-b border-white/5 py-3.5 text-sm font-medium tracking-wide text-ivory/85 transition-colors hover:text-champagne"
                 >
@@ -251,11 +250,16 @@ export function MobileNavigation({
         </nav>
 
         <div className="border-t border-white/10 p-6">
-          <p className="animate-beta-blink mb-3.5 text-center text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-400">
-            Beta and Testing Version
-          </p>
+          <div className="mb-3.5 flex justify-center">
+            <span
+              data-rla-editor-ui="true"
+              className="inline-flex select-none items-center rounded-sm border border-champagne/40 bg-champagne/10 px-3 py-1 font-data text-[10.5px] font-semibold uppercase tracking-[0.14em] text-champagne"
+            >
+              {APP_VERSION_LABEL}
+            </span>
+          </div>
           <Link
-            href="/contact"
+            to="/contact"
             onClick={handleClose}
             className="btn-gold w-full justify-center"
           >

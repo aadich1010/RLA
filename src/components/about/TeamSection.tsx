@@ -1,4 +1,3 @@
-import Image from "next/image";
 import { Briefcase, GraduationCap, Mail, Phone, Scale } from "lucide-react";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { TEAM_MEMBERS, type TeamMember } from "@/config/team";
@@ -80,13 +79,13 @@ function LeadershipCard({ member }: { member: TeamMember }) {
         {/* Studio Portrait Frame */}
         <div className="relative aspect-[4/5] w-full overflow-hidden border-b border-midnight/10 bg-[#F5F4F0] sm:col-span-5 sm:aspect-auto sm:min-h-[320px] sm:border-b-0 sm:border-r">
           {member.photo ? (
-            <Image
+            <img
               src={member.photo}
               alt={`${member.name} — ${member.designation}`}
-              fill
-              sizes="(max-width: 640px) 100vw, (max-width: 1024px) 42vw, 24vw"
+              loading="lazy"
+              decoding="async"
               style={{ objectPosition: member.photoPosition || "50% 15%" }}
-              className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+              className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
             />
           ) : (
             <div className="flex h-full w-full flex-col items-center justify-center bg-midnight text-champagne">
@@ -144,13 +143,13 @@ function PortraitCounselCard({ member }: { member: TeamMember }) {
         <div className="relative aspect-[4/5] w-full max-w-[230px] overflow-hidden rounded-sm border border-midnight/10 bg-white shadow-[0_6px_18px_-10px_rgba(10,17,40,0.22)]">
           {member.photo ? (
             <>
-              <Image
+              <img
                 src={member.photo}
                 alt={`${member.name} — ${member.designation}`}
-                fill
-                sizes="(max-width: 640px) 70vw, 240px"
+                loading="lazy"
+                decoding="async"
                 style={{ objectPosition: member.photoPosition || "50% 15%" }}
-                className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
               />
               <div
                 aria-hidden="true"

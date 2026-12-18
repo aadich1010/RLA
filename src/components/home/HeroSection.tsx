@@ -1,5 +1,4 @@
-import Image from "next/image";
-import Link from "next/link";
+import { Link } from "react-router-dom";
 import {
   ArrowRight,
   Briefcase,
@@ -18,15 +17,13 @@ export function HeroSection() {
       <div className="relative mx-auto w-full max-w-[1920px] overflow-hidden bg-midnight">
         {/* Photographic Stage */}
         <div className="relative w-full lg:h-[calc(100svh-148px)] lg:min-h-[560px] lg:max-h-[900px] 2xl:min-h-[680px]">
-          <Image
+          <img
             src="/images/hero-partners-uhd.jpg"
             alt="Rehmat Law Associates Legal Partners in Chambers overlooking Lahore High Court"
             width={2560}
             height={1428}
-            preload
             fetchPriority="high"
-            unoptimized
-            sizes="100vw"
+            decoding="async"
             className="block h-auto w-full object-cover object-[50%_64%] lg:h-full"
           />
 
@@ -77,14 +74,14 @@ export function HeroSection() {
               <div className="lg:col-span-4">
                 <div className="flex flex-col gap-2.5 sm:flex-row lg:ml-auto lg:w-full lg:max-w-[295px] lg:flex-col">
                   <Link
-                    href="/contact"
+                    to="/contact"
                     className="btn-gold w-full justify-center px-6 py-3.5 shadow-[0_10px_28px_-10px_rgba(0,0,0,0.65)]"
                   >
                     Book a Consultation
                     <ArrowRight className="h-4 w-4" />
                   </Link>
                   <Link
-                    href="/track-case"
+                    to="/track-case"
                     className="btn-outline-light w-full justify-center border-ivory/35 bg-midnight/50 px-6 py-3.5 backdrop-blur-sm hover:border-champagne hover:bg-midnight/75"
                   >
                     <SearchCheck className="h-4 w-4 text-champagne" />

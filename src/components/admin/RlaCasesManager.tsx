@@ -1,7 +1,5 @@
-"use client";
-
 import { useEffect, useRef, useState, useTransition } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
   Plus,
@@ -32,10 +30,11 @@ import { CaseTitleText } from "@/components/ui/CaseTitleText";
 import { RowActionMatrix } from "@/components/admin/RowActionMatrix";
 import { ProtectedDeleteDialog } from "@/components/admin/ProtectedDeleteDialog";
 import {
-  deleteRlaCaseAction,
-  saveRlaCaseAction,
-  toggleRlaCasePublishAction,
-} from "@/actions/rla-cases";
+  deleteRlaCaseApi,
+  saveRlaCaseApi,
+  toggleRlaCasePublishApi,
+} from "@/lib/api/client";
+import { useAdminAuth } from "@/contexts/AdminAuthContext";
 import { PRACTICE_AREA_NAMES } from "@/config/practice-areas";
 import { CASE_FOR_OPTIONS, COURT_NAME_LIST } from "@/config/courts";
 import { formatShortDate } from "@/lib/utils/format";
@@ -71,8 +70,9 @@ export function RlaCasesManager({
   initialDate,
   initialCourt,
 }: RlaCasesManagerProps) {
-  const router = useRouter();
-  const searchParams = useSearchParams();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const { bumpDataRevision } = useAdminAuth();
   const [, startTransition] = useTransition();
   const dateInputRef = useRef<HTMLInputElement | null>(null);
   const courtDropdownRef = useRef<HTMLDivElement | null>(null);
@@ -148,7 +148,7 @@ export function RlaCasesManager({
     if (nextDate.trim()) qs.set("date", nextDate.trim());
     if (nextCourt.trim()) qs.set("court", nextCourt.trim());
     startTransition(() => {
-      router.push(
+      navigate(
         qs.toString() ? `/admin/rla-cases?${qs.toString()}` : "/admin/rla-cases"
       );
     });
@@ -191,13 +191,13 @@ export function RlaCasesManager({
       if (dateFilter.trim()) qs.set("date", dateFilter.trim());
       if (courtFilter.trim()) qs.set("court", courtFilter.trim());
       startTransition(() => {
-        router.push(
+        navigate(
           qs.toString() ? `/admin/rla-cases?${qs.toString()}` : "/admin/rla-cases"
         );
       });
     }, 280);
     return () => clearTimeout(timer);
-  }, [search, dateFilter, courtFilter, initialSearch, router]);
+  }, [search, dateFilter, courtFilter, initialSearch, navigate]);
 
   function handleSearchSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -432,7 +432,7 @@ export function RlaCasesManager({
     for (const dateVal of previousHearingDates) {
       const trimmed = dateVal.trim();
       if (trimmed) {
-        formData.append("previousHearingDates", trimmed);
+        formData.append("previousHearingDates[]", trimmed);
       }
     }
     formData.set("currentHearingDate", currentHearingDate);
@@ -448,7 +448,7 @@ export function RlaCasesManager({
       formData.set("pdfFile", selectedPdf);
     }
 
-    const res = await saveRlaCaseAction(formData);
+    const res = await saveRlaCaseApi(formData);
     setSaving(false);
 
     if (!res.success) {
@@ -462,11 +462,11 @@ export function RlaCasesManager({
         : `New RLA case added (Sr. No. ${res.data?.serial_number ?? nextSerialNumber}).`
     );
     setModalOpen(false);
-    router.refresh();
+    bumpDataRevision();
   }
 
   async function handleTogglePublish(item: RlaCaseRow) {
-    const res = await toggleRlaCasePublishAction(item.id, !item.is_published);
+    const res = await toggleRlaCasePublishApi(item.id, !item.is_published);
     if (!res.success) {
       toast.error(res.error || "Could not change visibility state.");
       return;
@@ -474,13 +474,13 @@ export function RlaCasesManager({
     toast.success(
       item.is_published ? "RLA case moved to draft." : "RLA case marked published."
     );
-    router.refresh();
+    bumpDataRevision();
   }
 
   async function handleDelete(verifiedPassword: string) {
     if (!deleteTarget) return;
     setDeleting(true);
-    const res = await deleteRlaCaseAction(deleteTarget.id, verifiedPassword);
+    const res = await deleteRlaCaseApi(deleteTarget.id, verifiedPassword);
     setDeleting(false);
 
     if (!res.success) {
@@ -490,7 +490,7 @@ export function RlaCasesManager({
     toast.success("RLA case moved to Deleted Cases folder.");
     setDeleteTarget(null);
     if (previewTarget?.id === deleteTarget.id) setPreviewTarget(null);
-    router.refresh();
+    bumpDataRevision();
   }
 
   function buildPageHref(page: number) {

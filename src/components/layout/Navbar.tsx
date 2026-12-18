@@ -1,5 +1,3 @@
-"use client";
-
 import {
   useEffect,
   useRef,
@@ -7,10 +5,10 @@ import {
   type FocusEvent,
   type MouseEvent,
 } from "react";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { Link, useLocation } from "react-router-dom";
 import { ChevronDown, Menu, Pencil, Scale, UserPen } from "lucide-react";
 import { PUBLIC_HEADER_NAV_ITEMS } from "@/config/site";
+import { APP_VERSION_LABEL } from "@/config/version";
 import { cn } from "@/lib/utils/cn";
 import { useLiveContentEditor } from "@/components/editor/LiveContentEditorProvider";
 import { AnimatedLockIcon } from "@/components/ui/AnimatedLockIcon";
@@ -21,7 +19,7 @@ interface NavbarProps {
 }
 
 export function Navbar({ firmName }: NavbarProps) {
-  const pathname = usePathname();
+  const { pathname } = useLocation();
   const { isAuthenticatedEditor, isEditMode, setIsEditMode } =
     useLiveContentEditor();
   const [scrolled, setScrolled] = useState(false);
@@ -136,7 +134,7 @@ export function Navbar({ firmName }: NavbarProps) {
         <div className="mx-auto flex w-full max-w-[1500px] items-center justify-between gap-2 px-5 sm:px-6 lg:px-4 xl:gap-3 xl:px-5 2xl:gap-4 2xl:px-6">
           {/* Brand Crest */}
           <Link
-            href="/"
+            to="/"
             className="group flex shrink-0 items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne lg:gap-1.5 xl:gap-2 2xl:gap-2.5"
           >
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-champagne/50 bg-navy/90 text-champagne transition-colors group-hover:border-imperial group-hover:text-imperial lg:h-7 lg:w-7 xl:h-8 xl:w-8 2xl:h-9 2xl:w-9">
@@ -235,7 +233,7 @@ export function Navbar({ firmName }: NavbarProps) {
                           : "pointer-events-none invisible -translate-y-1.5 opacity-0"
                       )}
                     >
-                      <ul className="w-56 overflow-hidden rounded-sm border border-champagne/30 border-t-2 border-t-champagne bg-midnight py-1.5 shadow-[0_18px_40px_-12px_rgba(4,9,24,0.9),0_0_0_1px_rgba(197,160,89,0.12)]">
+                      <ul className="w-60 overflow-hidden rounded-sm border border-champagne/30 border-t-2 border-t-champagne bg-midnight py-1.5 shadow-[0_18px_40px_-12px_rgba(4,9,24,0.9),0_0_0_1px_rgba(197,160,89,0.12)]">
                         {item.children.map((child) => {
                           const isChildActive = isHrefActive(child.href);
                           return (
@@ -244,7 +242,7 @@ export function Navbar({ firmName }: NavbarProps) {
                               className="border-b border-white/[0.06] last:border-b-0"
                             >
                               <Link
-                                href={child.href}
+                                to={child.href}
                                 onClick={(event) =>
                                   handleNavClick(event, child.href)
                                 }
@@ -280,7 +278,7 @@ export function Navbar({ firmName }: NavbarProps) {
               return (
                 <Link
                   key={item.href}
-                  href={item.href}
+                  to={item.href}
                   onClick={(event) => handleNavClick(event, item.href)}
                   aria-current={isActive ? "page" : undefined}
                   className={cn(
@@ -305,7 +303,7 @@ export function Navbar({ firmName }: NavbarProps) {
             })}
 
             <Link
-              href="/admin/login"
+              to="/admin/login"
               onClick={() => setOpenDropdown(null)}
               className="group relative inline-flex items-center gap-1 whitespace-nowrap py-1 text-[9.5px] font-medium uppercase tracking-[0.04em] text-ivory/85 transition-colors hover:text-champagne xl:gap-1.5 xl:text-[10.5px] xl:tracking-[0.08em] 2xl:text-[11.5px] 2xl:tracking-[0.1em]"
             >
@@ -344,7 +342,7 @@ export function Navbar({ firmName }: NavbarProps) {
               </button>
             ) : (
               <Link
-                href={`/member/login?next=${encodeURIComponent(pathname || "/")}`}
+                to={`/member/login?next=${encodeURIComponent(pathname || "/")}`}
                 data-rla-editor-ui="true"
                 onClick={() => setOpenDropdown(null)}
                 className="group relative inline-flex items-center gap-1 whitespace-nowrap py-1 text-[9.5px] font-medium uppercase tracking-[0.04em] text-ivory/85 transition-colors hover:text-champagne xl:gap-1.5 xl:text-[10.5px] xl:tracking-[0.08em] 2xl:text-[11.5px] 2xl:tracking-[0.1em]"
@@ -362,16 +360,19 @@ export function Navbar({ firmName }: NavbarProps) {
             )}
           </nav>
 
-          {/* Beta & Testing Status Notice */}
-          <span className="animate-beta-blink hidden shrink-0 select-none text-center text-[8px] font-semibold uppercase leading-tight tracking-[0.05em] text-amber-400 lg:inline-block xl:text-[9px] xl:tracking-[0.06em] 2xl:whitespace-nowrap 2xl:text-[9.5px] 2xl:tracking-[0.06em]">
-            Beta and <br className="2xl:hidden" />
-            Testing Version
+          {/* Application Version Badge */}
+          <span
+            data-rla-editor-ui="true"
+            title={`${firmName} — ${APP_VERSION_LABEL}`}
+            className="hidden shrink-0 select-none whitespace-nowrap rounded-sm border border-champagne/40 bg-champagne/10 px-2 py-1 text-center font-data text-[8.5px] font-semibold uppercase leading-none tracking-[0.08em] text-champagne lg:inline-flex lg:items-center xl:px-2.5 xl:text-[9.5px] xl:tracking-[0.1em] 2xl:text-[10px]"
+          >
+            {APP_VERSION_LABEL}
           </span>
 
           {/* Primary CTA & Mobile Trigger */}
           <div className="flex shrink-0 items-center gap-3">
             <Link
-              href="/contact"
+              to="/contact"
               className="btn-gold hidden whitespace-nowrap px-2 py-2 text-[8.5px] tracking-[0.04em] lg:inline-flex xl:px-3 xl:py-2 xl:text-[10px] xl:tracking-[0.08em] 2xl:px-4 2xl:py-2.5 2xl:text-[11px] 2xl:tracking-[0.1em]"
             >
               Free Consultation

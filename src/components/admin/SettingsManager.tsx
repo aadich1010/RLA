@@ -1,12 +1,11 @@
-"use client";
-
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Save, ShieldCheck } from "lucide-react";
 import { siteSettingsSchema, type SiteSettingsInput } from "@/lib/validations";
-import { updateSiteSettingsAction } from "@/actions/settings";
+import { updateSiteSettingsApi } from "@/lib/api/client";
+import { useSiteConfig } from "@/contexts/SiteConfigContext";
+import { useAdminAuth } from "@/contexts/AdminAuthContext";
 import type { ResolvedFirmConfig } from "@/types";
 
 interface SettingsManagerProps {
@@ -14,7 +13,8 @@ interface SettingsManagerProps {
 }
 
 export function SettingsManager({ initialConfig }: SettingsManagerProps) {
-  const router = useRouter();
+  const { refreshSiteData } = useSiteConfig();
+  const { bumpDataRevision } = useAdminAuth();
 
   const {
     register,
@@ -42,13 +42,14 @@ export function SettingsManager({ initialConfig }: SettingsManagerProps) {
   });
 
   async function onSubmit(values: SiteSettingsInput) {
-    const res = await updateSiteSettingsAction(values);
+    const res = await updateSiteSettingsApi(values);
     if (!res.success) {
       toast.error(res.error || "Unable to save settings.");
       return;
     }
     toast.success("Firm configuration updated across public pages.");
-    router.refresh();
+    await refreshSiteData();
+    bumpDataRevision();
   }
 
   return (
@@ -58,7 +59,7 @@ export function SettingsManager({ initialConfig }: SettingsManagerProps) {
         <p>
           All firm contact coordinates, WhatsApp number, social links, and SEO
           defaults are stored securely in{" "}
-          <code className="font-data text-midnight">public.site_settings</code>{" "}
+          <code className="font-data text-midnight">site_settings</code>{" "}
           and protected behind server-verified administrator authorization. Only
           enter verified firm credentials.
         </p>

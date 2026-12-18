@@ -1,7 +1,5 @@
-"use client";
-
 import { useState, useTransition } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
   Plus,
@@ -28,12 +26,13 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { RowActionMatrix } from "@/components/admin/RowActionMatrix";
 import { ProtectedDeleteDialog } from "@/components/admin/ProtectedDeleteDialog";
 import {
-  deleteTrackedCaseAction,
-  lookupAndTrackCourtCaseAction,
-  refreshTrackedCaseAction,
-  saveTrackedCaseAction,
+  deleteTrackedCaseApi,
+  lookupAndTrackCourtCaseApi,
+  refreshTrackedCaseApi,
+  saveTrackedCaseApi,
   type AdminLiveLookupResult,
-} from "@/actions/tracked-cases";
+} from "@/lib/api/client";
+import { useAdminAuth } from "@/contexts/AdminAuthContext";
 import { formatDateTime, parseCaseNumberAndYear } from "@/lib/utils/format";
 import { printDetailSheet } from "@/lib/utils/print";
 
@@ -56,8 +55,9 @@ export function TrackerManager({
   initialCourt,
   syncWorkerOnline = false,
 }: TrackerManagerProps) {
-  const router = useRouter();
-  const searchParams = useSearchParams();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const { bumpDataRevision } = useAdminAuth();
   const [isPending, startTransition] = useTransition();
 
   const [search, setSearch] = useState(initialSearch);
@@ -129,7 +129,7 @@ export function TrackerManager({
     if (nextSearch.trim()) qs.set("search", nextSearch.trim());
     if (nextCourt && nextCourt !== "all") qs.set("court", nextCourt);
     startTransition(() => {
-      router.push(
+      navigate(
         qs.toString() ? `/admin/tracker?${qs.toString()}` : "/admin/tracker"
       );
     });
@@ -153,7 +153,7 @@ export function TrackerManager({
     setFetchingLive(true);
     setLiveResult(null);
 
-    const res = await lookupAndTrackCourtCaseAction({
+    const res = await lookupAndTrackCourtCaseApi({
       courtCode: selectedCourt,
       caseNumber: queryValue,
       autoSave: true,
@@ -171,7 +171,7 @@ export function TrackerManager({
     if (res.data.found && res.data.record) {
       toast.success(res.data.message);
       applyFilter(res.data.parsedCaseNumber, selectedCourt);
-      router.refresh();
+      bumpDataRevision();
     } else {
       toast.info(res.data.message);
     }
@@ -199,7 +199,7 @@ export function TrackerManager({
     }
 
     setModalFetching(true);
-    const res = await lookupAndTrackCourtCaseAction({
+    const res = await lookupAndTrackCourtCaseApi({
       courtCode,
       caseNumber,
       caseYear,
@@ -246,7 +246,7 @@ export function TrackerManager({
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
-    const res = await saveTrackedCaseAction({
+    const res = await saveTrackedCaseApi({
       id: editing?.id,
       courtCode,
       caseNumber,
@@ -272,12 +272,12 @@ export function TrackerManager({
         : "Tracked case created."
     );
     setModalOpen(false);
-    router.refresh();
+    bumpDataRevision();
   }
 
   async function handleRefresh(row: TrackedCaseRow) {
     setRefreshingId(row.id);
-    const res = await refreshTrackedCaseAction(row.id);
+    const res = await refreshTrackedCaseApi(row.id);
     setRefreshingId(null);
 
     if (!res.success) {
@@ -290,7 +290,7 @@ export function TrackerManager({
     } else {
       toast.info(res.data?.message || "Record remains clerk-maintained.");
     }
-    router.refresh();
+    bumpDataRevision();
   }
 
   function printTrackedCase(row: TrackedCaseRow) {
@@ -318,7 +318,7 @@ export function TrackerManager({
   async function handleDelete(verifiedPassword: string) {
     if (!deleteTarget) return;
     setDeleting(true);
-    const res = await deleteTrackedCaseAction(deleteTarget.id, verifiedPassword);
+    const res = await deleteTrackedCaseApi(deleteTarget.id, verifiedPassword);
     setDeleting(false);
 
     if (!res.success) {
@@ -328,7 +328,7 @@ export function TrackerManager({
     toast.success("Tracked case moved to Deleted Cases folder.");
     setDeleteTarget(null);
     if (previewTarget?.id === deleteTarget.id) setPreviewTarget(null);
-    router.refresh();
+    bumpDataRevision();
   }
 
   const columns: DataTableColumn<TrackedCaseRow>[] = [

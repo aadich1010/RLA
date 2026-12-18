@@ -1,5 +1,3 @@
-"use client";
-
 import {
   ResponsiveContainer,
   AreaChart,
@@ -31,7 +29,7 @@ export function InquiryActivityChart({ data }: InquiryActivityChartProps) {
           </h2>
         </div>
         <span className="rounded-sm border border-midnight/10 bg-ivory px-3 py-1 font-data text-xs text-mutedslate">
-          Live Supabase Metrics
+          Live Chambers Metrics
         </span>
       </div>
 

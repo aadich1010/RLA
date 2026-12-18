@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Link } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 
@@ -38,7 +38,7 @@ export function Breadcrumbs({
               )}
               {item.href && !isLast ? (
                 <Link
-                  href={item.href}
+                  to={item.href}
                   className={cn(
                     "transition-colors hover:text-champagne",
                     isDark ? "text-ivory/70" : "text-mutedslate"

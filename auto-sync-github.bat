@@ -181,9 +181,31 @@ if "%FILE_COUNT%"=="0" exit /b 0
 
 if "%DRY_RUN%"=="1" (
     call :log "[DRY-RUN] Would stage, commit, and push !FILE_COUNT! file(s) to origin/%BRANCH%:"
+    where node >nul 2>&1
+    if not errorlevel 1 (
+        if exist "scripts\sync-version.mjs" (
+            for /f "delims=" %%v in ('node scripts\sync-version.mjs --check 2^>nul') do call :log "%%v"
+        )
+    )
     git status --short
     exit /b 0
 )
+
+REM Auto-update application version (1.0 -> 1.1 -> ... -> 2.0) when tracked source files changed
+set "APP_VER="
+where node >nul 2>&1
+if not errorlevel 1 (
+    if exist "scripts\sync-version.mjs" (
+        for /f "delims=" %%v in ('node scripts\sync-version.mjs --quiet 2^>nul') do (
+            call :log "[VERSION] %%v"
+        )
+        for /f "delims=" %%v in ('node scripts\sync-version.mjs --print 2^>nul') do set "APP_VER=%%v"
+    )
+)
+
+REM Refresh changed file count after version sync
+set "FILE_COUNT=0"
+for /f "delims=" %%c in ('git status --porcelain 2^>nul') do set /a FILE_COUNT+=1
 
 REM Stage all changes (respects .gitignore automatically)
 git add -A
@@ -210,7 +232,11 @@ if not errorlevel 1 (
 )
 
 call :get_timestamp NOW_TS
-set "COMMIT_MSG=%COMMIT_PREFIX% (!NOW_TS!): !FILE_COUNT! file(s) updated"
+if defined APP_VER (
+    set "COMMIT_MSG=%COMMIT_PREFIX% [v!APP_VER!] (!NOW_TS!): !FILE_COUNT! file(s) updated"
+) else (
+    set "COMMIT_MSG=%COMMIT_PREFIX% (!NOW_TS!): !FILE_COUNT! file(s) updated"
+)
 
 call :log "[COMMIT] !COMMIT_MSG!"
 git commit -m "!COMMIT_MSG!" >nul

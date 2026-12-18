@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -7,6 +5,7 @@ import { toast } from "sonner";
 import { Lock, Send, CheckCircle2 } from "lucide-react";
 import { inquiryFormSchema, type InquiryFormInput } from "@/lib/validations";
 import { PRACTICE_AREA_NAMES } from "@/config/practice-areas";
+import { submitConsultationInquiry } from "@/lib/api/client";
 
 interface ConsultationFormProps {
   defaultPracticeArea?: string;
@@ -34,19 +33,9 @@ export function ConsultationForm({ defaultPracticeArea = "" }: ConsultationFormP
 
   async function onSubmit(values: InquiryFormInput) {
     try {
-      const response = await fetch("/api/inquiries", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(values),
-      });
+      const data = await submitConsultationInquiry(values);
 
-      const data = (await response.json()) as {
-        success?: boolean;
-        message?: string;
-        error?: string;
-      };
-
-      if (!response.ok || !data.success) {
+      if (!data.success) {
         toast.error(
           data.error || "Unable to submit your consultation request. Please try again."
         );

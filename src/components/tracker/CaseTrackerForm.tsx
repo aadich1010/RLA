@@ -1,9 +1,7 @@
-"use client";
-
 import { useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import Link from "next/link";
+import { Link } from "react-router-dom";
 import {
   Search,
   Landmark,
@@ -38,6 +36,7 @@ import {
 } from "@/lib/utils/format";
 import { normalizePreviousHearingDates } from "@/lib/utils/rla-case";
 import { CaseTitleText } from "@/components/ui/CaseTitleText";
+import { trackCasePublic } from "@/lib/api/client";
 
 function formatHearingValue(value: string | null | undefined): string {
   if (!value || !value.trim()) return "To be fixed / awaiting cause list";
@@ -112,29 +111,17 @@ export function CaseTrackerForm() {
     setListFilter("");
 
     try {
-      const response = await fetch("/api/track-case", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          court: values.court,
-          caseNumber: values.caseNumber?.trim() ?? "",
-        }),
+      const payload = await trackCasePublic({
+        court: values.court,
+        caseNumber: values.caseNumber?.trim() ?? "",
       });
-
-      const payload = (await response.json()) as CaseTrackApiResponse & {
-        error?: string;
-      };
-
-      if (!response.ok) {
-        setApiError(
-          payload.error || "Unable to search court records at this time."
-        );
-        return;
-      }
-
       setResult(payload);
-    } catch {
-      setApiError("Network error while connecting to the case tracking service.");
+    } catch (err) {
+      setApiError(
+        err instanceof Error
+          ? err.message
+          : "Network error while connecting to the case tracking service."
+      );
     }
   }
 
@@ -954,7 +941,7 @@ export function CaseTrackerForm() {
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
             )}
-            <Link href="/contact" className="btn-navy px-5 py-2.5">
+            <Link to="/contact" className="btn-navy px-5 py-2.5">
               Contact Our Chambers Clerk
             </Link>
           </div>

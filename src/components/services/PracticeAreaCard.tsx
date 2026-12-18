@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Link } from "react-router-dom";
 import {
   ArrowUpRight,
   Briefcase,
@@ -42,7 +42,7 @@ export function PracticeAreaCard({ area, index }: PracticeAreaCardProps) {
 
   return (
     <Link
-      href={`/services#${area.slug}`}
+      to={`/services#${area.slug}`}
       className="group surface-card relative flex flex-col justify-between p-7 hover:-translate-y-0.5 hover:border-champagne/60 hover:shadow-editorial-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne"
     >
       <div>

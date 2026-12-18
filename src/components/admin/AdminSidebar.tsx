@@ -1,14 +1,12 @@
-"use client";
-
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
   LayoutDashboard,
   Inbox,
   Scale,
   Briefcase,
+  Building2,
   SearchCheck,
   Video,
   Settings,
@@ -27,8 +25,14 @@ import {
   Loader2,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
-import { adminLogoutAction } from "@/actions/auth";
 import { BackupRestoreModal } from "@/components/admin/BackupRestoreModal";
+import { useAdminAuth } from "@/contexts/AdminAuthContext";
+import {
+  downloadBackupBlob,
+  fetchBackupJsonPayload,
+  previewBackupUploadApi,
+  restoreBackupUploadApi,
+} from "@/lib/api/client";
 import type {
   BackupFormat,
   BackupPreviewResponse,
@@ -40,6 +44,12 @@ export const RLA_DROPDOWN_ITEMS = [
   { label: "Case Tracker", href: "/admin/tracker", icon: SearchCheck, exact: false },
   { label: "Inquiries", href: "/admin/inquiries", icon: Inbox, exact: false },
   { label: "Legal Videos", href: "/admin/videos", icon: Video, exact: false },
+  {
+    label: "Cooperative Societies",
+    href: "/admin/cooperative-societies",
+    icon: Building2,
+    exact: false,
+  },
   { label: "Deleted Cases", href: "/admin/deleted-cases", icon: FolderX, exact: false },
 ] as const;
 
@@ -71,8 +81,9 @@ export function AdminSidebar({
   collapsed,
   onToggleCollapse,
 }: AdminSidebarProps) {
-  const pathname = usePathname();
-  const router = useRouter();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const { logout, bumpDataRevision } = useAdminAuth();
 
   const [openFlyout, setOpenFlyout] = useState<FlyoutKind | null>(null);
   const [flyoutPos, setFlyoutPos] = useState<FlyoutPosition>({ top: 120, left: 266 });
@@ -135,8 +146,8 @@ export function AdminSidebar({
     }
 
     const rect = triggerEl.getBoundingClientRect();
-    const menuWidth = kind === "backup" ? 296 : 244;
-    const estimatedHeight = kind === "backup" ? 268 : 292;
+    const menuWidth = kind === "backup" ? 296 : 256;
+    const estimatedHeight = kind === "backup" ? 268 : 340;
     const viewportW = window.innerWidth;
     const viewportH = window.innerHeight;
 
@@ -161,27 +172,18 @@ export function AdminSidebar({
     setDownloadingFormat(format);
 
     try {
-      const response = await fetch(`/api/admin/backup?format=${format}`, {
-        method: "GET",
-        cache: "no-store",
-      });
-
-      if (!response.ok) {
-        const errPayload = (await response.json().catch(() => null)) as {
-          error?: string;
-        } | null;
-        throw new Error(
-          errPayload?.error || `Failed to export ${format.toUpperCase()} backup.`
-        );
+      if (format === "pdf") {
+        const [backupPayload, { downloadChambersBackupPdf }] = await Promise.all([
+          fetchBackupJsonPayload(),
+          import("@/lib/backup/pdf-export"),
+        ]);
+        downloadChambersBackupPdf(backupPayload);
+        toast.success("PDF backup report downloaded.");
+        setOpenFlyout(null);
+        return;
       }
 
-      const blob = await response.blob();
-      const disposition = response.headers.get("Content-Disposition") ?? "";
-      const filenameMatch = disposition.match(/filename="?([^"]+)"?/i);
-      const ext = format === "excel" ? "xlsx" : format;
-      const fallbackDate = new Date().toISOString().slice(0, 10);
-      const filename = filenameMatch?.[1] ?? `rla-backup-${fallbackDate}.${ext}`;
-
+      const { blob, filename } = await downloadBackupBlob(format);
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -214,26 +216,7 @@ export function AdminSidebar({
 
     setUploadingFormat(format);
     try {
-      const formData = new FormData();
-      formData.append("file", file);
-      formData.append("mode", "preview");
-
-      const response = await fetch("/api/admin/backup", {
-        method: "POST",
-        body: formData,
-      });
-
-      const payload = (await response.json()) as
-        | BackupPreviewResponse
-        | { success: false; error?: string };
-
-      if (!response.ok || !payload.success) {
-        throw new Error(
-          (!payload.success && payload.error) ||
-            "Could not read the selected backup file."
-        );
-      }
-
+      const payload = await previewBackupUploadApi(file);
       setPendingUploadFile(file);
       setRestorePreview(payload);
       setOpenFlyout(null);
@@ -254,24 +237,7 @@ export function AdminSidebar({
     setRestoring(true);
 
     try {
-      const formData = new FormData();
-      formData.append("file", pendingUploadFile);
-      formData.append("mode", "restore");
-
-      const response = await fetch("/api/admin/backup", {
-        method: "POST",
-        body: formData,
-      });
-
-      const payload = (await response.json()) as
-        | BackupRestoreResponse
-        | { success: false; error?: string };
-
-      if (!response.ok || !payload.success) {
-        throw new Error(
-          (!payload.success && payload.error) || "Backup restore failed."
-        );
-      }
+      const payload = await restoreBackupUploadApi(pendingUploadFile);
 
       if (payload.warnings.length > 0) {
         toast.warning(
@@ -285,7 +251,7 @@ export function AdminSidebar({
 
       setPendingUploadFile(null);
       setRestorePreview(null);
-      router.refresh();
+      bumpDataRevision();
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Failed to restore backup."
@@ -293,6 +259,11 @@ export function AdminSidebar({
     } finally {
       setRestoring(false);
     }
+  }
+
+  async function handleSignOut() {
+    await logout();
+    navigate("/admin/login", { replace: true });
   }
 
   function renderContent(isCompact: boolean, isMobileDrawer: boolean) {
@@ -307,7 +278,7 @@ export function AdminSidebar({
         >
           {!isCompact && (
             <Link
-              href="/admin"
+              to="/admin"
               onClick={() => {
                 setOpenFlyout(null);
                 onCloseMobile();
@@ -373,7 +344,7 @@ export function AdminSidebar({
             {/* 1. Overview */}
             <li>
               <Link
-                href="/admin"
+                to="/admin"
                 onClick={() => {
                   setOpenFlyout(null);
                   onCloseMobile();
@@ -487,7 +458,7 @@ export function AdminSidebar({
             {/* 4. Settings */}
             <li>
               <Link
-                href="/admin/settings"
+                to="/admin/settings"
                 onClick={() => {
                   setOpenFlyout(null);
                   onCloseMobile();
@@ -520,7 +491,7 @@ export function AdminSidebar({
           )}
         >
           <Link
-            href="/"
+            to="/"
             target="_blank"
             rel="noopener noreferrer"
             title={isCompact ? "View Public Website" : undefined}
@@ -534,20 +505,19 @@ export function AdminSidebar({
             <ExternalLink className="h-3.5 w-3.5 shrink-0" />
           </Link>
 
-          <form action={adminLogoutAction}>
-            <button
-              type="submit"
-              title={isCompact ? "Sign Out" : undefined}
-              aria-label={isCompact ? "Sign Out" : undefined}
-              className={cn(
-                "flex w-full items-center rounded-sm border border-transparent py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-red-300 transition-all duration-200 hover:border-red-400/40 hover:bg-red-950/75 hover:text-red-100",
-                isCompact ? "justify-center px-2" : "gap-2.5 px-3.5"
-              )}
-            >
-              <LogOut className="h-4 w-4 shrink-0" />
-              {!isCompact && <span>Sign Out</span>}
-            </button>
-          </form>
+          <button
+            type="button"
+            onClick={() => void handleSignOut()}
+            title={isCompact ? "Sign Out" : undefined}
+            aria-label={isCompact ? "Sign Out" : undefined}
+            className={cn(
+              "flex w-full items-center rounded-sm border border-transparent py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-red-300 transition-all duration-200 hover:border-red-400/40 hover:bg-red-950/75 hover:text-red-100",
+              isCompact ? "justify-center px-2" : "gap-2.5 px-3.5"
+            )}
+          >
+            <LogOut className="h-4 w-4 shrink-0" />
+            {!isCompact && <span>Sign Out</span>}
+          </button>
         </div>
       </div>
     );
@@ -614,7 +584,7 @@ export function AdminSidebar({
           role="menu"
           aria-label="RLA navigation menu"
           style={{ top: flyoutPos.top, left: flyoutPos.left }}
-          className="fixed z-[65] w-[244px] rounded-sm border border-champagne/40 bg-midnight p-2 text-ivory shadow-[0_20px_50px_-12px_rgba(4,9,24,0.85)]"
+          className="fixed z-[65] w-[256px] rounded-sm border border-champagne/40 bg-midnight p-2 text-ivory shadow-[0_20px_50px_-12px_rgba(4,9,24,0.85)]"
         >
           <div className="mb-1.5 flex items-center justify-between border-b border-white/10 px-2.5 pb-2 pt-1">
             <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-champagne">
@@ -639,7 +609,7 @@ export function AdminSidebar({
               return (
                 <li key={item.href}>
                   <Link
-                    href={item.href}
+                    to={item.href}
                     role="menuitem"
                     onClick={() => {
                       setOpenFlyout(null);

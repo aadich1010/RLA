@@ -1,0 +1,2018 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * ============================================================================
+ * REHMAT LAW ASSOCIATES — CASES, TRACKING, DOCKET & ARCHIVE API (/api/cases.php)
+ * ============================================================================
+ * Public:
+ *   POST/GET /api/cases.php?action=track       -> Public Case Tracking (Forum/RLA Cases, Case No./Party/CNIC)
+ *
+ * Admin (Counsel Portal JWT required):
+ *   GET    /api/cases.php?action=dashboard     -> Overview KPI metrics & 14-day inquiry trend
+ *   GET    /api/cases.php?resource=rla         -> Paginated RLA Cases docket + nextSerialNumber
+ *   POST   /api/cases.php?resource=rla         -> Create / Update RLA Case (multipart PDF or JSON)
+ *   PATCH  /api/cases.php?resource=rla         -> Toggle is_published
+ *   DELETE /api/cases.php?resource=rla         -> Password-verified archive & delete RLA Case
+ *
+ *   GET    /api/cases.php?resource=tracked     -> Paginated Tracked Cases
+ *   POST   /api/cases.php?resource=tracked     -> Save manual tracked case (?action=lookup / ?action=refresh)
+ *   DELETE /api/cases.php?resource=tracked     -> Password-verified archive & delete Tracked Case
+ *
+ *   GET    /api/cases.php?resource=deleted     -> Paginated Deleted Records Archive
+ *   POST   /api/cases.php?resource=deleted&action=restore -> Restore archived record
+ *   DELETE /api/cases.php?resource=deleted     -> Password-verified permanent purge (+ delete uploaded files)
+ * ============================================================================
+ */
+
+require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/upload.php';
+
+apply_api_headers(false);
+
+$method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+$action = strtolower(trim((string)($_GET['action'] ?? '')));
+$resource = strtolower(trim((string)($_GET['resource'] ?? 'rla')));
+
+const CACHE_WINDOW_SECONDS = 43200; // 12 hours
+
+// ----------------------------------------------------------------------------
+// ROW FORMATTERS & NORMALIZERS
+// ----------------------------------------------------------------------------
+function format_tracked_case_row(array $row): array
+{
+    return [
+        'id' => (string)$row['id'],
+        'court_code' => (string)$row['court_code'],
+        'court_name' => (string)$row['court_name'],
+        'case_number' => (string)$row['case_number'],
+        'case_year' => (string)$row['case_year'],
+        'case_title' => $row['case_title'] !== null ? (string)$row['case_title'] : null,
+        'petitioner_vs_respondent' => $row['petitioner_vs_respondent'] !== null ? (string)$row['petitioner_vs_respondent'] : null,
+        'next_hearing_date' => $row['next_hearing_date'] !== null ? (string)$row['next_hearing_date'] : null,
+        'bench_judge' => $row['bench_judge'] !== null ? (string)$row['bench_judge'] : null,
+        'case_status' => $row['case_status'] !== null ? (string)$row['case_status'] : null,
+        'source_type' => (string)($row['source_type'] ?: 'manual'),
+        'source_portal_url' => $row['source_portal_url'] !== null ? (string)$row['source_portal_url'] : null,
+        'clerk_notes' => $row['clerk_notes'] !== null ? (string)$row['clerk_notes'] : null,
+        'last_synced_at' => to_iso_timestamp($row['last_synced_at'] ?? null),
+        'updated_by' => $row['updated_by'] !== null ? (string)$row['updated_by'] : null,
+        'created_at' => to_iso_timestamp($row['created_at'] ?? null),
+        'updated_at' => to_iso_timestamp($row['updated_at'] ?? null),
+    ];
+}
+
+function format_deleted_record_row(array $row): array
+{
+    $decoded = is_string($row['record_data']) ? json_decode($row['record_data'], true) : $row['record_data'];
+    return [
+        'id' => (string)$row['id'],
+        'source_table' => (string)$row['source_table'],
+        'source_record_id' => (string)$row['source_record_id'],
+        'serial_number' => $row['serial_number'] !== null ? (int)$row['serial_number'] : null,
+        'case_number' => $row['case_number'] !== null ? (string)$row['case_number'] : null,
+        'title' => (string)($row['title'] ?? ''),
+        'court_name' => $row['court_name'] !== null ? (string)$row['court_name'] : null,
+        'location' => $row['location'] !== null ? (string)$row['location'] : null,
+        'record_data' => is_array($decoded) ? $decoded : [],
+        'deleted_by' => $row['deleted_by'] !== null ? (string)$row['deleted_by'] : null,
+        'deleted_by_email' => $row['deleted_by_email'] !== null ? (string)$row['deleted_by_email'] : null,
+        'deleted_at' => to_iso_timestamp($row['deleted_at'] ?? null),
+    ];
+}
+
+function normalize_rla_to_tracker_item(array $rlaRow): array
+{
+    $parts = array_values(array_filter([
+        trim((string)($rlaRow['petitioner_name'] ?? '')),
+        trim((string)($rlaRow['respondent_name'] ?? '')),
+    ]));
+    $combinedParties = implode(' V/s ', $parts);
+    $resolvedParties = $combinedParties !== ''
+        ? $combinedParties
+        : (trim((string)($rlaRow['petitioner_vs_respondent'] ?? '')) ?: (trim((string)($rlaRow['case_title'] ?? '')) ?: null));
+
+    $caseNumber = trim((string)($rlaRow['case_number'] ?? '')) ?: null;
+    $resolvedTitle = trim((string)($rlaRow['case_title'] ?? ''))
+        ?: ($resolvedParties ?: ($caseNumber ? "Case No. {$caseNumber}" : "RLA Case #{$rlaRow['serial_number']}"));
+
+    $resolvedYear = trim((string)($rlaRow['year'] ?? '')) ?: (trim((string)($rlaRow['case_year'] ?? '')) ?: null);
+    $caseFor = $rlaRow['case_for'] ?? null;
+    $resolvedStatus = trim((string)($rlaRow['case_status'] ?? ''))
+        ?: (trim((string)($rlaRow['outcome'] ?? '')) ?: ($caseFor ? "Fixed for {$caseFor}" : null));
+
+    $resolvedCourtName = trim((string)($rlaRow['court_name'] ?? '')) ?: 'RLA Cases';
+    $prevDates = $rlaRow['previous_hearing_dates'] ?? [];
+
+    return [
+        'id' => $rlaRow['id'],
+        'recordKind' => 'rla_case',
+        'serialNumber' => (int)$rlaRow['serial_number'],
+        'courtCode' => get_court_code_by_name($resolvedCourtName) ?? $rlaRow['court_code'],
+        'courtName' => $resolvedCourtName,
+        'caseNumber' => $caseNumber,
+        'caseYear' => $resolvedYear,
+        'caseTitle' => $resolvedTitle,
+        'petitionerName' => $rlaRow['petitioner_name'],
+        'respondentName' => $rlaRow['respondent_name'],
+        'petitionerBold' => (bool)$rlaRow['petitioner_bold'],
+        'respondentBold' => (bool)$rlaRow['respondent_bold'],
+        'petitionerVsRespondent' => $resolvedParties,
+        'previousHearingDate' => get_latest_previous_date($prevDates) ?? $rlaRow['previous_hearing_date'],
+        'previousHearingDates' => $prevDates,
+        'currentHearingDate' => $rlaRow['current_hearing_date'],
+        'nextHearingDate' => $rlaRow['next_hearing_date'],
+        'caseFor' => $caseFor,
+        'location' => $rlaRow['location'],
+        'benchJudge' => $rlaRow['bench_judge'],
+        'caseStatus' => $resolvedStatus,
+        'category' => $rlaRow['category'],
+        'summary' => $rlaRow['summary'],
+        'outcome' => $rlaRow['outcome'],
+        'clerkNotes' => $rlaRow['clerk_notes'],
+        'pdfUrl' => is_safe_url($rlaRow['pdf_url'] ?? null) ? $rlaRow['pdf_url'] : null,
+        'isPublished' => (bool)$rlaRow['is_published'],
+        'sourceType' => 'rla_docket',
+        'sourcePortalUrl' => is_safe_url($rlaRow['source_portal_url'] ?? null) ? $rlaRow['source_portal_url'] : null,
+        'lastSyncedAt' => $rlaRow['last_synced_at'] ?? $rlaRow['updated_at'],
+        'updatedAt' => $rlaRow['updated_at'],
+    ];
+}
+
+function normalize_tracked_to_tracker_item(array $row): array
+{
+    $resolvedTitle = trim((string)($row['case_title'] ?? ''))
+        ?: (trim((string)($row['petitioner_vs_respondent'] ?? ''))
+            ?: ('Case No. ' . $row['case_number'] . (!empty($row['case_year']) ? ' / ' . $row['case_year'] : '')));
+
+    return [
+        'id' => $row['id'],
+        'recordKind' => 'tracked_case',
+        'serialNumber' => null,
+        'courtCode' => $row['court_code'],
+        'courtName' => $row['court_name'],
+        'caseNumber' => $row['case_number'],
+        'caseYear' => $row['case_year'],
+        'caseTitle' => $resolvedTitle,
+        'petitionerVsRespondent' => $row['petitioner_vs_respondent'],
+        'previousHearingDate' => null,
+        'previousHearingDates' => [],
+        'currentHearingDate' => null,
+        'nextHearingDate' => $row['next_hearing_date'],
+        'caseFor' => null,
+        'location' => null,
+        'benchJudge' => $row['bench_judge'],
+        'caseStatus' => $row['case_status'],
+        'category' => null,
+        'summary' => null,
+        'outcome' => null,
+        'clerkNotes' => $row['clerk_notes'],
+        'pdfUrl' => null,
+        'sourceType' => $row['source_type'] === 'court_portal' ? 'court_portal' : 'manual',
+        'sourcePortalUrl' => is_safe_url($row['source_portal_url'] ?? null) ? $row['source_portal_url'] : null,
+        'lastSyncedAt' => $row['last_synced_at'] ?? $row['updated_at'],
+        'updatedAt' => $row['updated_at'],
+    ];
+}
+
+function tracker_item_to_legacy_row(array $item, string $fallbackCourtCode = 'LHC'): array
+{
+    return [
+        'id' => $item['id'],
+        'court_code' => $item['courtCode'] ?? $fallbackCourtCode,
+        'court_name' => $item['courtName'],
+        'case_number' => $item['caseNumber'] ?? ($item['serialNumber'] ? 'Sr. ' . $item['serialNumber'] : '—'),
+        'case_year' => $item['caseYear'] ?? '',
+        'case_title' => $item['caseTitle'],
+        'petitioner_vs_respondent' => $item['petitionerVsRespondent'],
+        'next_hearing_date' => $item['nextHearingDate'],
+        'bench_judge' => $item['benchJudge'] ?? $item['location'],
+        'case_status' => $item['caseStatus'],
+        'source_type' => $item['sourceType'] === 'court_portal' ? 'court_portal' : 'manual',
+        'source_portal_url' => $item['sourcePortalUrl'],
+        'clerk_notes' => $item['clerkNotes'] ?? $item['summary'],
+        'last_synced_at' => $item['lastSyncedAt'],
+        'updated_by' => null,
+        'created_at' => $item['updatedAt'],
+        'updated_at' => $item['updatedAt'],
+    ];
+}
+
+function compact_token(string $val): string
+{
+    return strtoupper((string)preg_replace('/[\s.]+/', '', $val));
+}
+
+function has_explicit_year_suffix(string $raw): bool
+{
+    return (bool)preg_match('#/\s*(\d{2}|\d{4})\s*$#', trim($raw));
+}
+
+function build_dedup_key(?string $caseNumber, ?string $caseYear): ?string
+{
+    if ($caseNumber === null || trim($caseNumber) === '') return null;
+    $parsed = parse_case_number_and_year($caseNumber, $caseYear);
+    $base = compact_token($parsed['caseNumber']);
+    if ($base === '') return null;
+    $resolvedYear = (has_explicit_year_suffix($caseNumber) || ($caseYear !== null && preg_match('/^\d{4}$/', trim($caseYear))))
+        ? $parsed['caseYear']
+        : '';
+    return $base . '::' . $resolvedYear;
+}
+
+function merge_rla_and_tracked_items(array $rlaItem, array $trackedItem): array
+{
+    if ($trackedItem['sourceType'] === 'court_portal') {
+        return array_merge($trackedItem, [
+            'serialNumber' => $rlaItem['serialNumber'],
+            'caseTitle' => $trackedItem['caseTitle'] ?: $rlaItem['caseTitle'],
+            'petitionerName' => $rlaItem['petitionerName'] ?? null,
+            'respondentName' => $rlaItem['respondentName'] ?? null,
+            'petitionerBold' => $rlaItem['petitionerBold'] ?? false,
+            'respondentBold' => $rlaItem['respondentBold'] ?? false,
+            'petitionerVsRespondent' => $trackedItem['petitionerVsRespondent'] ?: $rlaItem['petitionerVsRespondent'],
+            'previousHearingDate' => $rlaItem['previousHearingDate'],
+            'previousHearingDates' => $rlaItem['previousHearingDates'],
+            'currentHearingDate' => $rlaItem['currentHearingDate'],
+            'nextHearingDate' => $trackedItem['nextHearingDate'] ?: $rlaItem['nextHearingDate'],
+            'caseFor' => $rlaItem['caseFor'],
+            'location' => $rlaItem['location'],
+            'category' => $rlaItem['category'],
+            'summary' => $rlaItem['summary'],
+            'outcome' => $rlaItem['outcome'],
+            'pdfUrl' => $rlaItem['pdfUrl'],
+            'isPublished' => $rlaItem['isPublished'] ?? true,
+            'clerkNotes' => $trackedItem['clerkNotes'] ?: $rlaItem['clerkNotes'],
+        ]);
+    }
+
+    return array_merge($rlaItem, [
+        'benchJudge' => $rlaItem['benchJudge'] ?: $trackedItem['benchJudge'],
+        'caseStatus' => $rlaItem['caseStatus'] ?: $trackedItem['caseStatus'],
+        'clerkNotes' => $rlaItem['clerkNotes'] ?: $trackedItem['clerkNotes'],
+        'sourcePortalUrl' => $rlaItem['sourcePortalUrl'] ?: $trackedItem['sourcePortalUrl'],
+        'nextHearingDate' => $rlaItem['nextHearingDate'] ?: $trackedItem['nextHearingDate'],
+    ]);
+}
+
+function merge_court_list_items(array $rlaRows, array $trackedRows): array
+{
+    $rlaItems = array_map('normalize_rla_to_tracker_item', $rlaRows);
+    $trackedItems = array_map('normalize_tracked_to_tracker_item', $trackedRows);
+
+    $indexByKey = [];
+    $seenIds = [];
+    $combined = [];
+
+    foreach ($rlaItems as $item) {
+        if (isset($seenIds[$item['id']])) continue;
+        $key = build_dedup_key($item['caseNumber'], $item['caseYear']);
+        if ($key !== null && isset($indexByKey[$key])) continue;
+        $seenIds[$item['id']] = true;
+        if ($key !== null) {
+            $indexByKey[$key] = count($combined);
+        }
+        $combined[] = $item;
+    }
+
+    foreach ($trackedItems as $tItem) {
+        $key = build_dedup_key($tItem['caseNumber'], $tItem['caseYear']);
+        if ($key !== null && isset($indexByKey[$key])) {
+            $idx = $indexByKey[$key];
+            $combined[$idx] = merge_rla_and_tracked_items($combined[$idx], $tItem);
+            continue;
+        }
+        $combined[] = $tItem;
+    }
+
+    return $combined;
+}
+
+/**
+ * Matches a user search query against case number, year, party names, case title, or CNIC in summary/notes.
+ */
+function score_case_match(
+    string $queryRaw,
+    ?string $candidateCaseNumber,
+    ?string $candidateYear,
+    ?string $candidateTitle = null,
+    ?string $candidateParties = null,
+    ?string $candidateExtra = null
+): int {
+    $qNorm = strtoupper(trim((string)preg_replace('/\s+/', ' ', $queryRaw)));
+    if ($qNorm === '') return 0;
+
+    $score = 0;
+
+    if ($candidateCaseNumber !== null && trim($candidateCaseNumber) !== '') {
+        $cNorm = strtoupper(trim((string)preg_replace('/\s+/', ' ', $candidateCaseNumber)));
+        $candYear = trim((string)($candidateYear ?? ''));
+        $qHasYear = has_explicit_year_suffix($qNorm);
+        $cHasYear = has_explicit_year_suffix($cNorm);
+        $qParsed = parse_case_number_and_year($qNorm);
+        $cParsed = parse_case_number_and_year($cNorm, $candYear !== '' ? $candYear : null);
+
+        if ($qNorm === $cNorm) {
+            return 100;
+        }
+        if ($candYear !== '' && preg_match('/^\d{4}$/', $candYear)) {
+            if ($qNorm === "{$cNorm}/{$candYear}" || $qNorm === "{$cNorm}/" . substr($candYear, -2)) {
+                return 100;
+            }
+        }
+        if ($qHasYear) {
+            $candEffYear = ($cHasYear || preg_match('/^\d{4}$/', $candYear)) ? $cParsed['caseYear'] : null;
+            if ($qParsed['caseNumber'] === $cParsed['caseNumber'] && $candEffYear === $qParsed['caseYear']) {
+                return 100;
+            }
+            if (compact_token($qParsed['caseNumber']) === compact_token($cParsed['caseNumber']) && $candEffYear === $qParsed['caseYear']) {
+                return 90;
+            }
+            if ($candEffYear !== null && $candEffYear !== $qParsed['caseYear']) {
+                return 0;
+            }
+            $escaped = preg_quote($qParsed['caseNumber'], '/');
+            if (preg_match('/(?:^|[^0-9A-Za-z])' . $escaped . '(?:$|[^0-9A-Za-z])/i', $cParsed['caseNumber'])) {
+                $score = max($score, 45);
+            }
+        } else {
+            if ($qNorm === $cParsed['caseNumber']) {
+                return 85;
+            }
+            if (compact_token($qNorm) === compact_token($cNorm) || compact_token($qNorm) === compact_token($cParsed['caseNumber'])) {
+                return 75;
+            }
+            $escaped = preg_quote($qNorm, '/');
+            if (preg_match('/(?:^|[^0-9A-Za-z])' . $escaped . '(?:$|[^0-9A-Za-z])/i', $cNorm)
+                || preg_match('/(?:^|[^0-9A-Za-z])' . $escaped . '(?:$|[^0-9A-Za-z])/i', $cParsed['caseNumber'])
+            ) {
+                $score = max($score, 50);
+            } elseif (strlen($qNorm) >= 3 && str_contains($cNorm, $qNorm)) {
+                $score = max($score, 20);
+            }
+        }
+    }
+
+    // Party name / CNIC / Case title matching (supports searching by Party Name or CNIC)
+    if ($score === 0 && strlen($qNorm) >= 3) {
+        $haystack = strtoupper(trim(($candidateTitle ?? '') . ' ' . ($candidateParties ?? '') . ' ' . ($candidateExtra ?? '')));
+        if ($haystack !== '' && str_contains($haystack, $qNorm)) {
+            $score = 30;
+        } else {
+            // Normalized digits match for CNIC (e.g. 35202-1234567-1 vs 3520212345671)
+            $qDigits = preg_replace('/\D+/', '', $qNorm) ?? '';
+            if (strlen($qDigits) >= 7) {
+                $hDigits = preg_replace('/\D+/', '', $haystack) ?? '';
+                if ($hDigits !== '' && str_contains($hDigits, $qDigits)) {
+                    $score = 35;
+                }
+            }
+        }
+    }
+
+    return $score;
+}
+
+function pick_top_matches(array $rows, string $queryRaw, callable $extractor): array
+{
+    $bestScore = 0;
+    $scored = [];
+    foreach ($rows as $row) {
+        $meta = $extractor($row);
+        $s = score_case_match(
+            $queryRaw,
+            $meta['caseNumber'] ?? null,
+            $meta['year'] ?? null,
+            $meta['title'] ?? null,
+            $meta['parties'] ?? null,
+            $meta['extra'] ?? null
+        );
+        if ($s > 0) {
+            $scored[] = ['row' => $row, 'score' => $s];
+            if ($s > $bestScore) $bestScore = $s;
+        }
+    }
+    if ($bestScore === 0) {
+        return ['bestScore' => 0, 'matches' => []];
+    }
+    $matches = [];
+    foreach ($scored as $entry) {
+        if ($entry['score'] === $bestScore) {
+            $matches[] = $entry['row'];
+        }
+    }
+    return ['bestScore' => $bestScore, 'matches' => $matches];
+}
+
+function item_to_additional_match(array $item): array
+{
+    $hearing = $item['nextHearingDate'] ?: ($item['currentHearingDate'] ?: 'To be fixed');
+    return [
+        'caseTitle' => $item['caseNumber']
+            ? ($item['caseNumber'] . (!empty($item['caseYear']) ? ' / ' . $item['caseYear'] : ''))
+            : $item['caseTitle'],
+        'petitionerVsRespondent' => $item['petitionerVsRespondent'] ?: $item['caseTitle'],
+        'benchJudge' => $item['benchJudge'] ?: ($item['location'] ?: $item['courtName']),
+        'hearingDate' => $hearing,
+        'caseStatus' => $item['caseStatus'] ?: ($item['caseFor'] ? 'For: ' . $item['caseFor'] : '—'),
+        'location' => $item['location'] ?: $item['courtName'],
+    ];
+}
+
+function is_within_12h_cache(?string $isoOrMysqlTs): bool
+{
+    if ($isoOrMysqlTs === null || trim($isoOrMysqlTs) === '') return false;
+    $ts = strtotime($isoOrMysqlTs . (str_contains($isoOrMysqlTs, 'T') ? '' : ' UTC'));
+    if ($ts === false) return false;
+    return (time() - $ts) < CACHE_WINDOW_SECONDS;
+}
+
+function compute_cache_valid_until(?string $isoOrMysqlTs): ?string
+{
+    if ($isoOrMysqlTs === null || trim($isoOrMysqlTs) === '') return null;
+    $ts = strtotime($isoOrMysqlTs . (str_contains($isoOrMysqlTs, 'T') ? '' : ' UTC'));
+    if ($ts === false) return null;
+    return gmdate('Y-m-d\TH:i:s\Z', $ts + CACHE_WINDOW_SECONDS);
+}
+
+// ----------------------------------------------------------------------------
+// LIVE PUBLIC COURT PORTAL ADAPTER (LHC & SCP zero-CAPTCHA public endpoints)
+// ----------------------------------------------------------------------------
+function http_fetch_court_portal(string $url, ?array $postFields = null, int $timeoutSec = 7): array
+{
+    if (!function_exists('curl_init')) {
+        return ['ok' => false, 'reason' => 'http_error', 'body' => ''];
+    }
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_MAXREDIRS => 3,
+        CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_TIMEOUT => $timeoutSec,
+        CURLOPT_SSL_VERIFYPEER => true,
+        CURLOPT_USERAGENT => 'Mozilla/5.0 (compatible; RehmatLawAssociates/2.0)',
+        CURLOPT_HTTPHEADER => ['Accept: text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8'],
+    ]);
+    if ($postFields !== null) {
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($postFields));
+    }
+    $body = curl_exec($ch);
+    $errno = curl_errno($ch);
+    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    if ($errno === CURLE_OPERATION_TIMEDOUT || $errno === CURLE_OPERATION_TIMEOUTED) {
+        return ['ok' => false, 'reason' => 'timeout', 'body' => ''];
+    }
+    if ($body === false || $httpCode < 200 || $httpCode >= 400) {
+        return ['ok' => false, 'reason' => 'http_error', 'body' => ''];
+    }
+    $lower = strtolower($body);
+    if (str_contains($lower, 'g-recaptcha') || str_contains($lower, 'cf-turnstile') || str_contains($lower, 'cloudflare')) {
+        return ['ok' => false, 'reason' => 'captcha_or_blocked', 'body' => ''];
+    }
+    return ['ok' => true, 'reason' => 'ok', 'body' => (string)$body];
+}
+
+function attempt_live_court_lookup(string $courtCode, string $caseNumber, string $caseYear): array
+{
+    $catalog = get_courts_catalog();
+    $portalUrl = $catalog[$courtCode]['portal'] ?? null;
+
+    if (!COURT_PORTAL_LIVE_ENABLED) {
+        return ['success' => false, 'reason' => 'disabled_by_config', 'officialPortalUrl' => $portalUrl, 'data' => null];
+    }
+
+    // Lahore High Court Principal Seat & Benches (zero-CAPTCHA public case_status_result.php)
+    $lhcBenchMap = [
+        'LHC' => ['L', 'R', 'M', 'B'],
+        'LHC_RAWALPINDI' => ['R'],
+        'LHC_MULTAN' => ['M'],
+        'LHC_BAHAWALPUR' => ['B'],
+    ];
+
+    if (isset($lhcBenchMap[$courtCode])) {
+        $digitsOnly = preg_replace('/\D+/', '', $caseNumber) ?? '';
+        if ($digitsOnly === '') {
+            return ['success' => false, 'reason' => 'case_not_found_in_html', 'officialPortalUrl' => $portalUrl, 'data' => null];
+        }
+
+        $benchToCode = ['L' => 'LHC', 'R' => 'LHC_RAWALPINDI', 'M' => 'LHC_MULTAN', 'B' => 'LHC_BAHAWALPUR'];
+        $lastReason = 'case_not_found_in_html';
+
+        foreach ($lhcBenchMap[$courtCode] as $bench) {
+            $resp = http_fetch_court_portal('https://data.lhc.gov.pk/dynamic/case_status_result.php', [
+                'case_no' => $digitsOnly,
+                'case_year' => $caseYear,
+                'bench' => $bench,
+            ]);
+
+            if (!$resp['ok']) {
+                $lastReason = $resp['reason'];
+                if ($lastReason === 'timeout' || $lastReason === 'captcha_or_blocked') {
+                    break;
+                }
+                continue;
+            }
+
+            $html = $resp['body'];
+            if (stripos($html, 'No Record Found') !== false || stripos($html, '<table') === false) {
+                continue;
+            }
+
+            $dom = new DOMDocument();
+            @$dom->loadHTML('<?xml encoding="UTF-8">' . $html);
+            $rows = $dom->getElementsByTagName('tr');
+            $matches = [];
+
+            foreach ($rows as $tr) {
+                $tds = $tr->getElementsByTagName('td');
+                if ($tds->length < 4) continue;
+                $cells = [];
+                foreach ($tds as $td) {
+                    $cells[] = trim((string)preg_replace('/\s+/', ' ', $td->textContent));
+                }
+                if (count($cells) >= 4 && !empty($cells[1])) {
+                    $matches[] = [
+                        'caseTitle' => $cells[1] ?? null,
+                        'petitionerVsRespondent' => $cells[2] ?? ($cells[1] ?? null),
+                        'benchJudge' => $cells[3] ?? null,
+                        'nextHearingDate' => $cells[4] ?? null,
+                        'caseStatus' => $cells[5] ?? 'Active / Listed on LHC Portal',
+                    ];
+                }
+            }
+
+            if (count($matches) > 0) {
+                $first = $matches[0];
+                $extras = [];
+                foreach (array_slice($matches, 1) as $m) {
+                    $extras[] = [
+                        'caseTitle' => (string)($m['caseTitle'] ?? "{$caseNumber}/{$caseYear}"),
+                        'petitionerVsRespondent' => (string)($m['petitionerVsRespondent'] ?? '—'),
+                        'benchJudge' => (string)($m['benchJudge'] ?? '—'),
+                        'hearingDate' => (string)($m['nextHearingDate'] ?? '—'),
+                        'caseStatus' => (string)($m['caseStatus'] ?? '—'),
+                        'location' => $catalog[$benchToCode[$bench]]['name'] ?? 'Lahore High Court',
+                    ];
+                }
+
+                return [
+                    'success' => true,
+                    'reason' => 'live_parsed',
+                    'officialPortalUrl' => $portalUrl,
+                    'data' => [
+                        'caseTitle' => sanitize_nullable($first['caseTitle'], 300),
+                        'petitionerVsRespondent' => sanitize_nullable($first['petitionerVsRespondent'], 320),
+                        'nextHearingDate' => sanitize_nullable($first['nextHearingDate'], 100),
+                        'benchJudge' => sanitize_nullable($first['benchJudge'], 200),
+                        'caseStatus' => sanitize_nullable($first['caseStatus'], 200),
+                        'resolvedCourtCode' => $benchToCode[$bench] ?? $courtCode,
+                        'additionalMatches' => count($extras) > 0 ? $extras : null,
+                    ],
+                ];
+            }
+        }
+
+        return ['success' => false, 'reason' => $lastReason, 'officialPortalUrl' => $portalUrl, 'data' => null];
+    }
+
+    // Supreme Court of Pakistan active cause list JSON in hidden input #MainContent_hfJsonData
+    if ($courtCode === 'SCP') {
+        $resp = http_fetch_court_portal('https://scp.gov.pk/CauseListSearch', null, 8);
+        if (!$resp['ok']) {
+            return ['success' => false, 'reason' => $resp['reason'], 'officialPortalUrl' => $portalUrl, 'data' => null];
+        }
+        if (preg_match('/id=["\']MainContent_hfJsonData["\'][^>]*value=["\']([^"\']+)["\']/i', $resp['body'], $m)) {
+            $jsonStr = html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $decoded = json_decode($jsonStr, true);
+            if (is_array($decoded)) {
+                $needle = compact_token($caseNumber);
+                foreach ($decoded as $item) {
+                    if (!is_array($item)) continue;
+                    $cNo = compact_token((string)($item['CaseNo'] ?? $item['case_no'] ?? ''));
+                    if ($cNo !== '' && str_contains($cNo, $needle) && ($caseYear === '' || str_contains($cNo, $caseYear))) {
+                        return [
+                            'success' => true,
+                            'reason' => 'live_parsed',
+                            'officialPortalUrl' => $portalUrl,
+                            'data' => [
+                                'caseTitle' => sanitize_nullable((string)($item['CaseNo'] ?? $item['CaseTitle'] ?? ''), 300),
+                                'petitionerVsRespondent' => sanitize_nullable((string)($item['CaseTitle'] ?? $item['Parties'] ?? ''), 320),
+                                'nextHearingDate' => sanitize_nullable((string)($item['HearingDate'] ?? $item['FixationDate'] ?? ''), 100),
+                                'benchJudge' => sanitize_nullable((string)($item['Bench'] ?? $item['CourtRoom'] ?? ''), 200),
+                                'caseStatus' => sanitize_nullable((string)($item['Status'] ?? 'Fixed on Active SCP Cause List'), 200),
+                                'resolvedCourtCode' => 'SCP',
+                                'additionalMatches' => null,
+                            ],
+                        ];
+                    }
+                }
+            }
+        }
+        return ['success' => false, 'reason' => 'case_not_found_in_html', 'officialPortalUrl' => $portalUrl, 'data' => null];
+    }
+
+    return ['success' => false, 'reason' => 'endpoint_unconfigured', 'officialPortalUrl' => $portalUrl, 'data' => null];
+}
+
+function upsert_tracked_case_record(PDO $pdo, array $payload): array
+{
+    $check = $pdo->prepare(
+        'SELECT id FROM tracked_cases WHERE court_code = :cc AND case_number = :cn AND case_year = :cy LIMIT 1'
+    );
+    $check->execute([
+        ':cc' => $payload['court_code'],
+        ':cn' => $payload['case_number'],
+        ':cy' => $payload['case_year'],
+    ]);
+    $existingId = $check->fetchColumn();
+    $targetId = $existingId ? (string)$existingId : generate_uuid_v4();
+
+    if ($existingId) {
+        $stmt = $pdo->prepare(
+            'UPDATE tracked_cases
+             SET court_name = :court_name, case_title = :case_title,
+                 petitioner_vs_respondent = :parties, next_hearing_date = :next_hearing,
+                 bench_judge = :bench, case_status = :status, source_type = :src_type,
+                 source_portal_url = :portal_url, clerk_notes = COALESCE(:clerk_notes, clerk_notes),
+                 last_synced_at = :synced_at, updated_by = :updated_by
+             WHERE id = :id'
+        );
+        $stmt->execute([
+            ':court_name' => $payload['court_name'],
+            ':case_title' => $payload['case_title'],
+            ':parties' => $payload['petitioner_vs_respondent'],
+            ':next_hearing' => $payload['next_hearing_date'],
+            ':bench' => $payload['bench_judge'],
+            ':status' => $payload['case_status'],
+            ':src_type' => $payload['source_type'],
+            ':portal_url' => $payload['source_portal_url'],
+            ':clerk_notes' => $payload['clerk_notes'] ?? null,
+            ':synced_at' => $payload['last_synced_at'],
+            ':updated_by' => $payload['updated_by'] ?? null,
+            ':id' => $targetId,
+        ]);
+    } else {
+        $stmt = $pdo->prepare(
+            'INSERT INTO tracked_cases
+             (id, court_code, court_name, case_number, case_year, case_title, petitioner_vs_respondent,
+              next_hearing_date, bench_judge, case_status, source_type, source_portal_url, clerk_notes, last_synced_at, updated_by)
+             VALUES
+             (:id, :court_code, :court_name, :case_number, :case_year, :case_title, :parties,
+              :next_hearing, :bench, :status, :src_type, :portal_url, :clerk_notes, :synced_at, :updated_by)'
+        );
+        $stmt->execute([
+            ':id' => $targetId,
+            ':court_code' => $payload['court_code'],
+            ':court_name' => $payload['court_name'],
+            ':case_number' => $payload['case_number'],
+            ':case_year' => $payload['case_year'],
+            ':case_title' => $payload['case_title'],
+            ':parties' => $payload['petitioner_vs_respondent'],
+            ':next_hearing' => $payload['next_hearing_date'],
+            ':bench' => $payload['bench_judge'],
+            ':status' => $payload['case_status'],
+            ':src_type' => $payload['source_type'],
+            ':portal_url' => $payload['source_portal_url'],
+            ':clerk_notes' => $payload['clerk_notes'] ?? null,
+            ':synced_at' => $payload['last_synced_at'],
+            ':updated_by' => $payload['updated_by'] ?? null,
+        ]);
+    }
+
+    $fetch = $pdo->prepare('SELECT * FROM tracked_cases WHERE id = :id LIMIT 1');
+    $fetch->execute([':id' => $targetId]);
+    return format_tracked_case_row($fetch->fetch());
+}
+
+// ============================================================================
+// MAIN ROUTE DISPATCHER
+// ============================================================================
+try {
+    $pdo = get_db();
+
+    // ========================================================================
+    // A. PUBLIC CASE TRACKING (?action=track)
+    // ========================================================================
+    if ($action === 'track' && ($method === 'POST' || $method === 'GET')) {
+        $clientIp = extract_client_ip();
+        $rate = check_rate_limit('track-case:' . $clientIp, 40, 300, true);
+        if (!$rate['allowed']) {
+            json_error(
+                "Rate limit exceeded. Please wait {$rate['retryAfterSeconds']} seconds before trying again.",
+                429
+            );
+        }
+
+        $input = $method === 'POST' ? read_json_body(8192) : $_GET;
+        $selectedForum = trim((string)($input['court'] ?? 'RLA_CASES'));
+        $rawCaseNumber = trim((string)($input['caseNumber'] ?? $input['query'] ?? ''));
+
+        $catalog = get_courts_catalog();
+        $isRlaForum = $selectedForum === 'RLA_CASES';
+        if (!$isRlaForum && !isset($catalog[$selectedForum])) {
+            json_error('Please select a valid court forum or RLA Cases.', 400);
+        }
+        if (strlen($rawCaseNumber) > 80 || ($rawCaseNumber !== '' && !preg_match('/^[A-Za-z0-9\s\/.,#():-]+$/', $rawCaseNumber))) {
+            json_error('Case number may only contain letters, digits, spaces, hyphens, slashes, and dots.', 400);
+        }
+
+        $isAdminSession = get_authenticated_admin() !== null;
+        $pubClause = $isAdminSession ? '' : 'WHERE is_published = 1';
+
+        // PATH A: RLA_CASES selected
+        if ($isRlaForum) {
+            $stmt = $pdo->query("SELECT * FROM rla_cases {$pubClause} ORDER BY serial_number ASC LIMIT 1000");
+            $rlaRows = array_map(fn($r) => format_rla_case_row($r, false), $stmt->fetchAll());
+
+            if ($rawCaseNumber === '') {
+                $items = array_map('normalize_rla_to_tracker_item', $rlaRows);
+                $count = count($items);
+                json_response([
+                    'found' => $count > 0,
+                    'mode' => 'list',
+                    'forumLabel' => 'RLA Cases',
+                    'source' => $count > 0 ? 'rla_docket' : 'not_found',
+                    'liveVerificationAvailable' => false,
+                    'isManualRecord' => true,
+                    'cacheValidUntil' => null,
+                    'officialPortalUrl' => null,
+                    'notice' => $count > 0
+                        ? "Displaying all {$count} case" . ($count === 1 ? '' : 's') . ' registered in the Rehmat Law Associates (RLA) Cases docket.'
+                        : 'No RLA cases are currently available to display. Please contact our chambers clerk for assistance.',
+                    'record' => null,
+                    'records' => $items,
+                    'totalCount' => $count,
+                ]);
+            }
+
+            $matchRes = pick_top_matches($rlaRows, $rawCaseNumber, fn($r) => [
+                'caseNumber' => $r['case_number'],
+                'year' => $r['year'] ?? $r['case_year'],
+                'title' => $r['case_title'],
+                'parties' => $r['petitioner_vs_respondent'] ?: trim(($r['petitioner_name'] ?? '') . ' ' . ($r['respondent_name'] ?? '')),
+                'extra' => ($r['summary'] ?? '') . ' ' . ($r['clerk_notes'] ?? ''),
+            ]);
+
+            if (count($matchRes['matches']) === 0) {
+                json_response([
+                    'found' => false,
+                    'mode' => 'single',
+                    'forumLabel' => 'RLA Cases',
+                    'source' => 'not_found',
+                    'liveVerificationAvailable' => false,
+                    'isManualRecord' => true,
+                    'cacheValidUntil' => null,
+                    'officialPortalUrl' => null,
+                    'notice' => "No RLA case matching \"{$rawCaseNumber}\" was found in the RLA Cases docket. Leave the Case Number field blank and click Track Case Status to browse all RLA cases.",
+                    'record' => null,
+                    'detailItem' => null,
+                ]);
+            }
+
+            $matchedItems = array_map('normalize_rla_to_tracker_item', $matchRes['matches']);
+            $primary = $matchedItems[0];
+            $extras = count($matchedItems) > 1 ? array_map('item_to_additional_match', array_slice($matchedItems, 1)) : null;
+
+            json_response([
+                'found' => true,
+                'mode' => 'single',
+                'forumLabel' => 'RLA Cases',
+                'source' => 'rla_docket',
+                'liveVerificationAvailable' => false,
+                'isManualRecord' => true,
+                'cacheValidUntil' => null,
+                'officialPortalUrl' => $primary['sourcePortalUrl'],
+                'notice' => 'Displaying verified chambers docket details from the Rehmat Law Associates RLA Cases register.',
+                'record' => tracker_item_to_legacy_row($primary),
+                'detailItem' => $primary,
+                'additionalMatches' => $extras,
+            ]);
+        }
+
+        // PATH B: Specific Court Forum selected
+        $courtCode = $selectedForum;
+        $courtMeta = $catalog[$courtCode];
+        $officialPortalUrl = $courtMeta['portal'];
+        $linkedCodes = get_linked_court_codes($courtCode);
+        $linkedNames = get_linked_court_names($courtCode);
+
+        // Fetch linked tracked_cases
+        $codePlaceholders = implode(',', array_fill(0, count($linkedCodes), '?'));
+        $tStmt = $pdo->prepare("SELECT * FROM tracked_cases WHERE court_code IN ({$codePlaceholders}) ORDER BY updated_at DESC LIMIT 500");
+        $tStmt->execute($linkedCodes);
+        $courtTrackedRows = array_map('format_tracked_case_row', $tStmt->fetchAll());
+
+        // Fetch linked rla_cases
+        $namePlaceholders = implode(',', array_fill(0, count($linkedNames), '?'));
+        $rlaWhere = "LOWER(court_name) IN (" . implode(',', array_fill(0, count($linkedNames), 'LOWER(?)')) . ")";
+        if (!$isAdminSession) {
+            $rlaWhere .= ' AND is_published = 1';
+        }
+        $rStmt = $pdo->prepare("SELECT * FROM rla_cases WHERE {$rlaWhere} ORDER BY serial_number ASC LIMIT 1000");
+        $rStmt->execute($linkedNames);
+        $courtRlaRows = array_map(fn($r) => format_rla_case_row($r, false), $rStmt->fetchAll());
+
+        // B1: Blank case number -> full list for this court
+        if ($rawCaseNumber === '') {
+            $merged = merge_court_list_items($courtRlaRows, $courtTrackedRows);
+            $count = count($merged);
+            $hasPortal = false;
+            foreach ($merged as $m) {
+                if ($m['sourceType'] === 'court_portal') {
+                    $hasPortal = true;
+                    break;
+                }
+            }
+
+            json_response([
+                'found' => $count > 0,
+                'mode' => 'list',
+                'forumLabel' => $courtMeta['name'],
+                'source' => $count > 0 ? 'court_list' : 'not_found',
+                'liveVerificationAvailable' => $hasPortal,
+                'isManualRecord' => $count > 0 ? !$hasPortal : false,
+                'cacheValidUntil' => null,
+                'officialPortalUrl' => $officialPortalUrl,
+                'notice' => $count === 0
+                    ? "No cases are currently registered under {$courtMeta['name']} in our chambers docket or case tracker. Enter a specific case number above to search live portals (where supported) or contact our chambers clerk."
+                    : ($courtCode === 'DSC_LHR'
+                        ? "Displaying all {$count} case" . ($count === 1 ? '' : 's') . ' linked to District & Sessions Courts Lahore (including District, Session, Civil, Model Town, and Judicial Complex forums).'
+                        : "Displaying all {$count} case" . ($count === 1 ? '' : 's') . " registered under {$courtMeta['name']}. Click any case to view full details, or enter a case number above to inspect a single matter."),
+                'record' => null,
+                'records' => $merged,
+                'totalCount' => $count,
+            ]);
+        }
+
+        // B2: Specific Case Number / Party Name / CNIC
+        $trackedMatch = pick_top_matches($courtTrackedRows, $rawCaseNumber, fn($r) => [
+            'caseNumber' => $r['case_number'],
+            'year' => $r['case_year'],
+            'title' => $r['case_title'],
+            'parties' => $r['petitioner_vs_respondent'],
+            'extra' => $r['clerk_notes'],
+        ]);
+        $rlaMatch = pick_top_matches($courtRlaRows, $rawCaseNumber, fn($r) => [
+            'caseNumber' => $r['case_number'],
+            'year' => $r['year'] ?? $r['case_year'],
+            'title' => $r['case_title'],
+            'parties' => $r['petitioner_vs_respondent'] ?: trim(($r['petitioner_name'] ?? '') . ' ' . ($r['respondent_name'] ?? '')),
+            'extra' => ($r['summary'] ?? '') . ' ' . ($r['clerk_notes'] ?? ''),
+        ]);
+
+        $existingTracked = $trackedMatch['matches'][0] ?? null;
+        $existingRla = $rlaMatch['matches'][0] ?? null;
+        $bestDocketItem = $existingRla ? normalize_rla_to_tracker_item($existingRla) : null;
+
+        // Fresh 12-hour external cache hit
+        if ($existingTracked && $existingTracked['source_type'] === 'court_portal' && is_within_12h_cache($existingTracked['last_synced_at'])) {
+            $tItem = normalize_tracked_to_tracker_item($existingTracked);
+            $detail = $bestDocketItem ? merge_rla_and_tracked_items($bestDocketItem, $tItem) : $tItem;
+            json_response([
+                'found' => true,
+                'mode' => 'single',
+                'forumLabel' => $existingTracked['court_name'],
+                'source' => 'cache_fresh',
+                'liveVerificationAvailable' => true,
+                'isManualRecord' => false,
+                'cacheValidUntil' => compute_cache_valid_until($existingTracked['last_synced_at']),
+                'officialPortalUrl' => $existingTracked['source_portal_url'] ?: $officialPortalUrl,
+                'notice' => 'Showing verified court-portal data cached within the last 12 hours.',
+                'record' => $existingTracked,
+                'detailItem' => $detail,
+            ]);
+        }
+
+        // Attempt live court lookup if numeric query & supported forum
+        $parsedLookup = has_explicit_year_suffix($rawCaseNumber)
+            ? parse_case_number_and_year($rawCaseNumber)
+            : ($existingTracked
+                ? ['caseNumber' => $existingTracked['case_number'], 'caseYear' => $existingTracked['case_year']]
+                : ($bestDocketItem
+                    ? parse_case_number_and_year($bestDocketItem['caseNumber'] ?: $rawCaseNumber, $bestDocketItem['caseYear'])
+                    : parse_case_number_and_year($rawCaseNumber)));
+
+        $liveResult = preg_match('/\d/', $rawCaseNumber)
+            ? attempt_live_court_lookup($courtCode, $parsedLookup['caseNumber'], $parsedLookup['caseYear'])
+            : ['success' => false, 'reason' => 'not_case_number', 'officialPortalUrl' => $officialPortalUrl, 'data' => null];
+
+        if ($liveResult['success'] && is_array($liveResult['data'])) {
+            $nowMysql = gmdate('Y-m-d H:i:s');
+            $nowIso = gmdate('Y-m-d\TH:i:s\Z');
+            $targetCode = $liveResult['data']['resolvedCourtCode'] ?? $courtCode;
+            $targetName = $catalog[$targetCode]['name'] ?? $courtMeta['name'];
+
+            $saved = upsert_tracked_case_record($pdo, [
+                'court_code' => $targetCode,
+                'court_name' => $targetName,
+                'case_number' => $parsedLookup['caseNumber'],
+                'case_year' => $parsedLookup['caseYear'],
+                'case_title' => $liveResult['data']['caseTitle'] ?? ($existingTracked['case_title'] ?? null),
+                'petitioner_vs_respondent' => $liveResult['data']['petitionerVsRespondent'] ?? ($existingTracked['petitioner_vs_respondent'] ?? null),
+                'next_hearing_date' => $liveResult['data']['nextHearingDate'] ?? ($existingTracked['next_hearing_date'] ?? null),
+                'bench_judge' => $liveResult['data']['benchJudge'] ?? ($existingTracked['bench_judge'] ?? null),
+                'case_status' => $liveResult['data']['caseStatus'] ?? ($existingTracked['case_status'] ?? null),
+                'source_type' => 'court_portal',
+                'source_portal_url' => $liveResult['officialPortalUrl'] ?: $officialPortalUrl,
+                'last_synced_at' => $nowMysql,
+                'updated_by' => null,
+            ]);
+
+            $tItem = normalize_tracked_to_tracker_item($saved);
+            $detail = $bestDocketItem ? merge_rla_and_tracked_items($bestDocketItem, $tItem) : $tItem;
+
+            json_response([
+                'found' => true,
+                'mode' => 'single',
+                'forumLabel' => $targetName,
+                'source' => 'live_court_portal',
+                'liveVerificationAvailable' => true,
+                'isManualRecord' => false,
+                'cacheValidUntil' => compute_cache_valid_until($nowIso),
+                'officialPortalUrl' => $saved['source_portal_url'] ?: $officialPortalUrl,
+                'notice' => "Live record retrieved from the official {$targetName} portal and cached for 12 hours.",
+                'record' => $saved,
+                'detailItem' => $detail,
+                'additionalMatches' => $liveResult['data']['additionalMatches'] ?? null,
+            ]);
+        }
+
+        // Fallback to RLA Docket match
+        if ($bestDocketItem && (!$existingTracked || $existingTracked['source_type'] === 'manual' || $rlaMatch['bestScore'] > $trackedMatch['bestScore'])) {
+            $detail = $existingTracked
+                ? merge_rla_and_tracked_items($bestDocketItem, normalize_tracked_to_tracker_item($existingTracked))
+                : $bestDocketItem;
+            $extras = count($rlaMatch['matches']) > 1
+                ? array_map(fn($r) => item_to_additional_match(normalize_rla_to_tracker_item($r)), array_slice($rlaMatch['matches'], 1))
+                : null;
+
+            json_response([
+                'found' => true,
+                'mode' => 'single',
+                'forumLabel' => $detail['courtName'],
+                'source' => 'rla_docket',
+                'liveVerificationAvailable' => false,
+                'isManualRecord' => true,
+                'cacheValidUntil' => null,
+                'officialPortalUrl' => $detail['sourcePortalUrl'] ?: $officialPortalUrl,
+                'notice' => "Displaying verified chambers docket details from Rehmat Law Associates ({$detail['courtName']}).",
+                'record' => tracker_item_to_legacy_row($detail, $courtCode),
+                'detailItem' => $detail,
+                'additionalMatches' => $extras,
+            ]);
+        }
+
+        // Fallback to existing Tracked Case record
+        if ($existingTracked) {
+            $isManual = $existingTracked['source_type'] === 'manual';
+            $tItem = normalize_tracked_to_tracker_item($existingTracked);
+            $detail = $bestDocketItem ? merge_rla_and_tracked_items($bestDocketItem, $tItem) : $tItem;
+            $extras = count($trackedMatch['matches']) > 1
+                ? array_map(fn($r) => item_to_additional_match(normalize_tracked_to_tracker_item($r)), array_slice($trackedMatch['matches'], 1))
+                : null;
+
+            json_response([
+                'found' => true,
+                'mode' => 'single',
+                'forumLabel' => $existingTracked['court_name'],
+                'source' => $isManual ? 'manual_fallback' : 'stale_cache_fallback',
+                'liveVerificationAvailable' => false,
+                'isManualRecord' => $isManual,
+                'cacheValidUntil' => null,
+                'officialPortalUrl' => $existingTracked['source_portal_url'] ?: $officialPortalUrl,
+                'notice' => $isManual
+                    ? 'Live automated verification is unavailable for this forum. Displaying the latest clerk-maintained case record verified internally by Rehmat Law Associates.'
+                    : 'Live court portal refresh is currently unavailable. Displaying the most recently synchronized record from our database.',
+                'record' => $existingTracked,
+                'detailItem' => $detail,
+                'additionalMatches' => $extras,
+            ]);
+        }
+
+        // Not found
+        json_response([
+            'found' => false,
+            'mode' => 'single',
+            'forumLabel' => $courtMeta['name'],
+            'source' => 'not_found',
+            'liveVerificationAvailable' => false,
+            'isManualRecord' => false,
+            'cacheValidUntil' => null,
+            'officialPortalUrl' => $officialPortalUrl,
+            'notice' => "No matching record was found for \"{$rawCaseNumber}\" under {$courtMeta['name']}. Leave Case Number blank to browse all registered {$courtMeta['name']} cases or contact our chambers clerk.",
+            'record' => null,
+            'detailItem' => null,
+        ]);
+    }
+
+    // ========================================================================
+    // B. ADMIN DASHBOARD METRICS (?action=dashboard)
+    // ========================================================================
+    if ($action === 'dashboard' && $method === 'GET') {
+        require_admin();
+
+        $totalInquiries = (int)$pdo->query('SELECT COUNT(*) FROM inquiries')->fetchColumn();
+        $pendingInquiries = (int)$pdo->query("SELECT COUNT(*) FROM inquiries WHERE status = 'pending'")->fetchColumn();
+        $totalRlaCases = (int)$pdo->query('SELECT COUNT(*) FROM rla_cases')->fetchColumn();
+        $activeTrackedCases = (int)$pdo->query('SELECT COUNT(*) FROM tracked_cases')->fetchColumn();
+        $publishedVideos = (int)$pdo->query('SELECT COUNT(*) FROM legal_videos WHERE is_published = 1')->fetchColumn();
+
+        $recentInqRows = $pdo->query('SELECT * FROM inquiries ORDER BY created_at DESC LIMIT 5')->fetchAll();
+        $recentInquiries = array_map(fn($row) => [
+            'id' => (string)$row['id'],
+            'full_name' => (string)$row['full_name'],
+            'phone' => (string)$row['phone'],
+            'email' => $row['email'] !== null ? (string)$row['email'] : null,
+            'practice_area' => $row['practice_area'] !== null ? (string)$row['practice_area'] : null,
+            'message' => (string)$row['message'],
+            'status' => (string)$row['status'],
+            'internal_notes' => $row['internal_notes'] !== null ? (string)$row['internal_notes'] : null,
+            'reviewed_by' => $row['reviewed_by'] !== null ? (string)$row['reviewed_by'] : null,
+            'created_at' => to_iso_timestamp($row['created_at']),
+            'updated_at' => to_iso_timestamp($row['updated_at']),
+        ], $recentInqRows);
+
+        $recentTrackedRows = $pdo->query('SELECT * FROM tracked_cases ORDER BY updated_at DESC LIMIT 5')->fetchAll();
+        $recentTrackedCases = array_map('format_tracked_case_row', $recentTrackedRows);
+
+        // 14-day inquiry activity trend
+        $countsByDay = [];
+        for ($i = 13; $i >= 0; $i--) {
+            $ts = strtotime("-{$i} days");
+            $countsByDay[gmdate('Y-m-d', $ts)] = 0;
+        }
+        $since = gmdate('Y-m-d 00:00:00', strtotime('-13 days'));
+        $tStmt = $pdo->prepare('SELECT DATE(created_at) AS day_key, COUNT(*) AS cnt FROM inquiries WHERE created_at >= :since GROUP BY DATE(created_at)');
+        $tStmt->execute([':since' => $since]);
+        foreach ($tStmt->fetchAll() as $r) {
+            $k = (string)$r['day_key'];
+            if (array_key_exists($k, $countsByDay)) {
+                $countsByDay[$k] = (int)$r['cnt'];
+            }
+        }
+
+        $inquiryTrend = [];
+        foreach ($countsByDay as $dateKey => $count) {
+            $inquiryTrend[] = [
+                'date' => $dateKey,
+                'label' => gmdate('d M', strtotime($dateKey . ' UTC')),
+                'count' => $count,
+            ];
+        }
+
+        json_response([
+            'success' => true,
+            'data' => [
+                'totalInquiries' => $totalInquiries,
+                'pendingInquiries' => $pendingInquiries,
+                'totalRlaCases' => $totalRlaCases,
+                'activeTrackedCases' => $activeTrackedCases,
+                'publishedVideos' => $publishedVideos,
+                'inquiryTrend' => $inquiryTrend,
+                'recentInquiries' => $recentInquiries,
+                'recentTrackedCases' => $recentTrackedCases,
+            ],
+        ]);
+    }
+
+    // ========================================================================
+    // C. ADMIN: RLA CASES CRUD (?resource=rla)
+    // ========================================================================
+    if ($resource === 'rla') {
+        $admin = require_admin();
+
+        if ($method === 'GET') {
+            $search = sanitize_text((string)($_GET['search'] ?? ''), 120);
+            $dateFilter = trim((string)($_GET['date'] ?? ''));
+            $courtFilter = sanitize_text((string)($_GET['court'] ?? ''), 160);
+            $page = max(1, (int)($_GET['page'] ?? 1));
+            $pageSize = min(100, max(1, (int)($_GET['pageSize'] ?? 50)));
+            $offset = ($page - 1) * $pageSize;
+
+            $where = [];
+            $params = [];
+
+            if ($search !== '') {
+                $like = '%' . str_replace(['%', '_'], ['\\%', '\\_'], $search) . '%';
+                $where[] = '(case_number LIKE :s1 OR case_title LIKE :s2 OR petitioner_name LIKE :s3 OR respondent_name LIKE :s4 OR referred_by_name LIKE :s5 OR referred_by_phone LIKE :s6)';
+                $params[':s1'] = $like;
+                $params[':s2'] = $like;
+                $params[':s3'] = $like;
+                $params[':s4'] = $like;
+                $params[':s5'] = $like;
+                $params[':s6'] = $like;
+            }
+
+            if (is_valid_iso_date($dateFilter)) {
+                $where[] = '(previous_hearing_date = :d1 OR current_hearing_date = :d2 OR next_hearing_date = :d3 OR previous_hearing_dates LIKE :d4)';
+                $params[':d1'] = $dateFilter;
+                $params[':d2'] = $dateFilter;
+                $params[':d3'] = $dateFilter;
+                $params[':d4'] = '%"' . $dateFilter . '"%';
+            }
+
+            if ($courtFilter !== '') {
+                $matchedCode = get_court_code_by_name($courtFilter);
+                if ($matchedCode === 'DSC_LHR') {
+                    $linkedNames = get_linked_court_names('DSC_LHR');
+                    $inKeys = [];
+                    foreach ($linkedNames as $idx => $ln) {
+                        $k = ':cn_' . $idx;
+                        $inKeys[] = "LOWER({$k})";
+                        $params[$k] = $ln;
+                    }
+                    $where[] = 'LOWER(court_name) IN (' . implode(',', $inKeys) . ')';
+                } else {
+                    $where[] = 'LOWER(court_name) = LOWER(:court_name)';
+                    $params[':court_name'] = $courtFilter;
+                }
+            }
+
+            $whereSql = count($where) > 0 ? 'WHERE ' . implode(' AND ', $where) : '';
+
+            $cStmt = $pdo->prepare("SELECT COUNT(*) FROM rla_cases {$whereSql}");
+            $cStmt->execute($params);
+            $total = (int)$cStmt->fetchColumn();
+
+            $lStmt = $pdo->prepare(
+                "SELECT * FROM rla_cases {$whereSql} ORDER BY serial_number ASC LIMIT :limit OFFSET :offset"
+            );
+            foreach ($params as $k => $v) {
+                $lStmt->bindValue($k, $v, PDO::PARAM_STR);
+            }
+            $lStmt->bindValue(':limit', $pageSize, PDO::PARAM_INT);
+            $lStmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+            $lStmt->execute();
+
+            $items = array_map(fn($r) => format_rla_case_row($r, true), $lStmt->fetchAll());
+            $maxSerial = (int)$pdo->query('SELECT COALESCE(MAX(serial_number), 0) FROM rla_cases')->fetchColumn();
+
+            json_response([
+                'success' => true,
+                'data' => [
+                    'items' => $items,
+                    'total' => $total,
+                    'page' => $page,
+                    'pageSize' => $pageSize,
+                    'totalPages' => (int)ceil($total / $pageSize),
+                ],
+                'nextSerialNumber' => $maxSerial + 1,
+            ]);
+        }
+
+        if ($method === 'PATCH' || ($method === 'POST' && $action === 'toggle-publish')) {
+            $body = read_json_body(4096);
+            $id = trim((string)($body['id'] ?? ''));
+            if (!is_valid_uuid($id)) json_error('Invalid case identifier.', 400);
+            $isPublished = !empty($body['isPublished']) ? 1 : 0;
+
+            $stmt = $pdo->prepare('UPDATE rla_cases SET is_published = :pub, updated_by = :uid WHERE id = :id');
+            $stmt->execute([':pub' => $isPublished, ':uid' => $admin['user_id'], ':id' => $id]);
+            json_response(['success' => true]);
+        }
+
+        if ($method === 'POST' || $method === 'PUT') {
+            $contentType = strtolower((string)($_SERVER['CONTENT_TYPE'] ?? ''));
+            $isMultipart = str_contains($contentType, 'multipart/form-data');
+            $in = $isMultipart ? $_POST : read_json_body(65536);
+
+            $id = isset($in['id']) && is_string($in['id']) && trim($in['id']) !== '' ? trim($in['id']) : null;
+            if ($id !== null && !is_valid_uuid($id)) {
+                json_error('Invalid RLA case identifier.', 400);
+            }
+
+            $existing = null;
+            if ($id !== null) {
+                $exStmt = $pdo->prepare('SELECT * FROM rla_cases WHERE id = :id LIMIT 1');
+                $exStmt->execute([':id' => $id]);
+                $existing = $exStmt->fetch() ?: null;
+                if (!$existing) {
+                    json_error('RLA case record not found.', 404);
+                }
+            }
+
+            $caseNumber = sanitize_nullable(isset($in['caseNumber']) ? (string)$in['caseNumber'] : null, 120);
+            $petitionerName = sanitize_nullable(isset($in['petitionerName']) ? (string)$in['petitionerName'] : null, 150);
+            $respondentName = sanitize_nullable(isset($in['respondentName']) ? (string)$in['respondentName'] : null, 150);
+            $petitionerBold = filter_var($in['petitionerBold'] ?? false, FILTER_VALIDATE_BOOLEAN);
+            $respondentBold = filter_var($in['respondentBold'] ?? false, FILTER_VALIDATE_BOOLEAN);
+            $referredByName = sanitize_nullable(isset($in['referredByName']) ? (string)$in['referredByName'] : null, 160);
+            $referredByPhone = sanitize_nullable(isset($in['referredByPhone']) ? (string)$in['referredByPhone'] : null, 40);
+            $courtName = sanitize_nullable(isset($in['courtName']) ? (string)$in['courtName'] : null, 160);
+            $caseFor = sanitize_nullable(isset($in['caseFor']) ? (string)$in['caseFor'] : null, 60);
+            if ($caseFor !== null && !in_array($caseFor, get_case_for_options(), true)) {
+                json_error('Please select a valid Case For option.', 400);
+            }
+
+            // Support array field `previousHearingDates[]` from FormData or JSON array
+            $rawPrevDates = $in['previousHearingDates'] ?? [];
+            $singlePrevFallback = isset($in['previousHearingDate']) ? (string)$in['previousHearingDate'] : null;
+            $resolvedPrevDates = normalize_previous_hearing_dates($rawPrevDates, $singlePrevFallback);
+            $latestPrevDate = get_latest_previous_date($resolvedPrevDates);
+
+            $currentHearingDate = normalize_iso_date(isset($in['currentHearingDate']) ? (string)$in['currentHearingDate'] : null);
+            $nextHearingDate = normalize_iso_date(isset($in['nextHearingDate']) ? (string)$in['nextHearingDate'] : null);
+            $location = sanitize_nullable(isset($in['location']) ? (string)$in['location'] : null, 200);
+            $yearRaw = sanitize_nullable(isset($in['year']) ? (string)$in['year'] : null, 10);
+            if ($yearRaw !== null && !preg_match('/^\d{4}$/', $yearRaw)) {
+                json_error('Year must be a 4-digit year (e.g., 2026).', 400);
+            }
+            $category = sanitize_nullable(isset($in['category']) ? (string)$in['category'] : null, 120);
+            $summary = sanitize_nullable(isset($in['summary']) ? (string)$in['summary'] : null, 4000);
+            $outcome = sanitize_nullable(isset($in['outcome']) ? (string)$in['outcome'] : null, 500);
+            $isPublished = !isset($in['isPublished']) || filter_var($in['isPublished'], FILTER_VALIDATE_BOOLEAN);
+            $removePdf = filter_var($in['removePdf'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
+            $nextPdfUrl = $existing ? ($existing['pdf_url'] ?: null) : null;
+            $nextStoragePath = $existing ? ($existing['pdf_storage_path'] ?: null) : null;
+            $oldStorageToDelete = null;
+
+            if ($removePdf && $nextStoragePath !== null) {
+                $oldStorageToDelete = $nextStoragePath;
+                $nextPdfUrl = null;
+                $nextStoragePath = null;
+            }
+
+            // Handle PDF file upload if attached
+            if ($isMultipart && isset($_FILES['pdfFile']) && (int)($_FILES['pdfFile']['size'] ?? 0) > 0) {
+                $upload = process_validated_upload($_FILES['pdfFile'], 'pdf');
+                if (!$upload['ok']) {
+                    json_error($upload['error'], $upload['status']);
+                }
+                if ($existing && !empty($existing['pdf_storage_path'])) {
+                    $oldStorageToDelete = (string)$existing['pdf_storage_path'];
+                }
+                $nextPdfUrl = $upload['url'];
+                $nextStoragePath = $upload['storagePath'];
+            }
+
+            $formattedTitle = ($petitionerName && $respondentName)
+                ? "{$petitionerName} V/s {$respondentName}"
+                : ($petitionerName ?: ($respondentName ?: ''));
+
+            $courtCode = get_court_code_by_name($courtName);
+            $prevDatesJson = json_encode($resolvedPrevDates, JSON_UNESCAPED_SLASHES);
+
+            $fields = [
+                ':court_code' => $courtCode,
+                ':court_name' => $courtName,
+                ':case_number' => $caseNumber,
+                ':case_year' => $yearRaw,
+                ':year' => $yearRaw,
+                ':case_title' => $formattedTitle,
+                ':petitioner_name' => $petitionerName,
+                ':respondent_name' => $respondentName,
+                ':petitioner_bold' => $petitionerBold ? 1 : 0,
+                ':respondent_bold' => $respondentBold ? 1 : 0,
+                ':pvr' => $formattedTitle !== '' ? $formattedTitle : null,
+                ':ref_name' => $referredByName,
+                ':ref_phone' => $referredByPhone,
+                ':location' => $location,
+                ':prev_date' => $latestPrevDate,
+                ':prev_dates' => $prevDatesJson,
+                ':curr_date' => $currentHearingDate,
+                ':next_date' => $nextHearingDate,
+                ':case_for' => $caseFor,
+                ':category' => $category,
+                ':summary' => $summary,
+                ':outcome' => $outcome,
+                ':pdf_url' => $nextPdfUrl,
+                ':pdf_path' => $nextStoragePath,
+                ':is_published' => $isPublished ? 1 : 0,
+                ':updated_by' => $admin['user_id'],
+            ];
+
+            if ($id !== null) {
+                $fields[':id'] = $id;
+                $stmt = $pdo->prepare(
+                    "UPDATE rla_cases SET
+                      court_code = :court_code, court_name = :court_name, case_number = :case_number,
+                      case_year = :case_year, year = :year, case_title = :case_title,
+                      petitioner_name = :petitioner_name, respondent_name = :respondent_name,
+                      petitioner_bold = :petitioner_bold, respondent_bold = :respondent_bold,
+                      petitioner_vs_respondent = :pvr, referred_by_name = :ref_name, referred_by_phone = :ref_phone,
+                      location = :location, previous_hearing_date = :prev_date, previous_hearing_dates = :prev_dates,
+                      current_hearing_date = :curr_date, next_hearing_date = :next_date, case_for = :case_for,
+                      category = :category, summary = :summary, outcome = :outcome,
+                      pdf_url = :pdf_url, pdf_storage_path = :pdf_path, is_published = :is_published,
+                      source_type = 'manual', updated_by = :updated_by
+                     WHERE id = :id"
+                );
+                $stmt->execute($fields);
+                $savedId = $id;
+            } else {
+                $savedId = generate_uuid_v4();
+                $fields[':id'] = $savedId;
+                $fields[':created_by'] = $admin['user_id'];
+                $stmt = $pdo->prepare(
+                    "INSERT INTO rla_cases
+                     (id, court_code, court_name, case_number, case_year, year, case_title,
+                      petitioner_name, respondent_name, petitioner_bold, respondent_bold,
+                      petitioner_vs_respondent, referred_by_name, referred_by_phone, location,
+                      previous_hearing_date, previous_hearing_dates, current_hearing_date, next_hearing_date,
+                      case_for, category, summary, outcome, pdf_url, pdf_storage_path, is_published,
+                      source_type, created_by, updated_by)
+                     VALUES
+                     (:id, :court_code, :court_name, :case_number, :case_year, :year, :case_title,
+                      :petitioner_name, :respondent_name, :petitioner_bold, :respondent_bold,
+                      :pvr, :ref_name, :ref_phone, :location,
+                      :prev_date, :prev_dates, :curr_date, :next_date,
+                      :case_for, :category, :summary, :outcome, :pdf_url, :pdf_path, :is_published,
+                      'manual', :created_by, :updated_by)"
+                );
+                $stmt->execute($fields);
+            }
+
+            if ($oldStorageToDelete !== null && $oldStorageToDelete !== $nextStoragePath) {
+                delete_uploaded_file_safe($oldStorageToDelete);
+            }
+
+            $fetch = $pdo->prepare('SELECT * FROM rla_cases WHERE id = :id LIMIT 1');
+            $fetch->execute([':id' => $savedId]);
+            $row = $fetch->fetch();
+
+            json_response([
+                'success' => true,
+                'data' => $row ? format_rla_case_row($row, true) : null,
+            ], $id ? 200 : 201);
+        }
+
+        if ($method === 'DELETE') {
+            $body = read_json_body(8192);
+            $id = trim((string)($body['id'] ?? $_GET['id'] ?? ''));
+            $adminPassword = (string)($body['adminPassword'] ?? '');
+
+            if (!is_valid_uuid($id)) json_error('Invalid RLA case identifier.', 400);
+            if (!verify_admin_password_for_user($admin['user_id'], $adminPassword)) {
+                json_error('Incorrect administrator password. Delete cancelled.', 403);
+            }
+
+            $stmt = $pdo->prepare('SELECT * FROM rla_cases WHERE id = :id LIMIT 1');
+            $stmt->execute([':id' => $id]);
+            $existing = $stmt->fetch();
+            if (!$existing) json_error('RLA case not found.', 404);
+
+            $formatted = format_rla_case_row($existing, true);
+            $title = $formatted['case_title']
+                ?: ($formatted['petitioner_vs_respondent']
+                    ?: ($formatted['case_number'] ? 'Case ' . $formatted['case_number'] : 'Case ' . $formatted['serial_number']));
+
+            $pdo->beginTransaction();
+            try {
+                $archive = $pdo->prepare(
+                    "INSERT INTO deleted_records
+                     (id, source_table, source_record_id, serial_number, case_number, title, court_name, location, record_data, deleted_by, deleted_by_email)
+                     VALUES
+                     (:id, 'rla_cases', :source_id, :serial_no, :case_no, :title, :court_name, :location, :record_data, :deleted_by, :deleted_by_email)"
+                );
+                $archive->execute([
+                    ':id' => generate_uuid_v4(),
+                    ':source_id' => $formatted['id'],
+                    ':serial_no' => $formatted['serial_number'],
+                    ':case_no' => $formatted['case_number'],
+                    ':title' => $title,
+                    ':court_name' => $formatted['court_name'],
+                    ':location' => $formatted['location'],
+                    ':record_data' => json_encode($formatted, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                    ':deleted_by' => $admin['user_id'],
+                    ':deleted_by_email' => $admin['email'],
+                ]);
+
+                $del = $pdo->prepare('DELETE FROM rla_cases WHERE id = :id');
+                $del->execute([':id' => $id]);
+                $pdo->commit();
+            } catch (Throwable $txErr) {
+                $pdo->rollBack();
+                throw $txErr;
+            }
+
+            json_response(['success' => true]);
+        }
+
+        json_error('Method not allowed.', 405);
+    }
+
+    // ========================================================================
+    // D. ADMIN: TRACKED CASES CRUD (?resource=tracked)
+    // ========================================================================
+    if ($resource === 'tracked') {
+        $admin = require_admin();
+        $catalog = get_courts_catalog();
+
+        if ($method === 'GET') {
+            $search = sanitize_text((string)($_GET['search'] ?? ''), 120);
+            $court = trim((string)($_GET['court'] ?? 'all'));
+            $page = max(1, (int)($_GET['page'] ?? 1));
+            $pageSize = min(50, max(1, (int)($_GET['pageSize'] ?? 10)));
+            $offset = ($page - 1) * $pageSize;
+
+            $where = [];
+            $params = [];
+
+            if ($court !== '' && $court !== 'all' && isset($catalog[$court])) {
+                $codes = get_linked_court_codes($court);
+                $inKeys = [];
+                foreach ($codes as $idx => $cc) {
+                    $k = ':cc_' . $idx;
+                    $inKeys[] = $k;
+                    $params[$k] = $cc;
+                }
+                $where[] = 'court_code IN (' . implode(',', $inKeys) . ')';
+            }
+
+            if ($search !== '') {
+                $like = '%' . str_replace(['%', '_'], ['\\%', '\\_'], $search) . '%';
+                if (preg_match('#^(.+?)\s*/\s*(\d{2}|\d{4})$#', $search, $m)) {
+                    $baseLike = '%' . str_replace(['%', '_'], ['\\%', '\\_'], trim($m[1])) . '%';
+                    $where[] = '(case_number LIKE :s1 OR case_number LIKE :s2 OR case_title LIKE :s3 OR petitioner_vs_respondent LIKE :s4 OR bench_judge LIKE :s5)';
+                    $params[':s1'] = $like;
+                    $params[':s2'] = $baseLike;
+                    $params[':s3'] = $like;
+                    $params[':s4'] = $like;
+                    $params[':s5'] = $like;
+                } else {
+                    $where[] = '(case_number LIKE :s1 OR case_title LIKE :s2 OR petitioner_vs_respondent LIKE :s3 OR bench_judge LIKE :s4)';
+                    $params[':s1'] = $like;
+                    $params[':s2'] = $like;
+                    $params[':s3'] = $like;
+                    $params[':s4'] = $like;
+                }
+            }
+
+            $whereSql = count($where) > 0 ? 'WHERE ' . implode(' AND ', $where) : '';
+
+            $cStmt = $pdo->prepare("SELECT COUNT(*) FROM tracked_cases {$whereSql}");
+            $cStmt->execute($params);
+            $total = (int)$cStmt->fetchColumn();
+
+            $lStmt = $pdo->prepare(
+                "SELECT * FROM tracked_cases {$whereSql} ORDER BY updated_at DESC LIMIT :limit OFFSET :offset"
+            );
+            foreach ($params as $k => $v) {
+                $lStmt->bindValue($k, $v, PDO::PARAM_STR);
+            }
+            $lStmt->bindValue(':limit', $pageSize, PDO::PARAM_INT);
+            $lStmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+            $lStmt->execute();
+
+            $items = array_map('format_tracked_case_row', $lStmt->fetchAll());
+
+            json_response([
+                'success' => true,
+                'data' => [
+                    'items' => $items,
+                    'total' => $total,
+                    'page' => $page,
+                    'pageSize' => $pageSize,
+                    'totalPages' => (int)ceil($total / $pageSize),
+                ],
+                'syncWorkerOnline' => false,
+            ]);
+        }
+
+        // Live Court Lookup from Admin Tracker
+        if ($method === 'POST' && $action === 'lookup') {
+            $body = read_json_body(16384);
+            $courtCode = trim((string)($body['courtCode'] ?? 'LHC'));
+            $rawNumber = trim((string)($body['caseNumber'] ?? ''));
+            $fallbackYear = isset($body['caseYear']) ? trim((string)$body['caseYear']) : null;
+            $autoSave = !isset($body['autoSave']) || (bool)$body['autoSave'];
+
+            if (!isset($catalog[$courtCode])) json_error('Unsupported court code.', 400);
+            if ($rawNumber === '' || strlen($rawNumber) > 80 || !preg_match('/^[A-Za-z0-9\s\/.-]+$/', $rawNumber)) {
+                json_error('Please enter a valid case number (e.g., 62386/26 or 12470).', 400);
+            }
+
+            $parsed = parse_case_number_and_year($rawNumber, $fallbackYear);
+            $courtMeta = $catalog[$courtCode];
+            $live = attempt_live_court_lookup($courtCode, $parsed['caseNumber'], $parsed['caseYear']);
+
+            if ($live['success'] && is_array($live['data'])) {
+                $nowMysql = gmdate('Y-m-d H:i:s');
+                $nowIso = gmdate('Y-m-d\TH:i:s\Z');
+                $targetCode = $live['data']['resolvedCourtCode'] ?? $courtCode;
+                $targetName = $catalog[$targetCode]['name'] ?? $courtMeta['name'];
+
+                if ($autoSave) {
+                    $saved = upsert_tracked_case_record($pdo, [
+                        'court_code' => $targetCode,
+                        'court_name' => $targetName,
+                        'case_number' => $parsed['caseNumber'],
+                        'case_year' => $parsed['caseYear'],
+                        'case_title' => $live['data']['caseTitle'],
+                        'petitioner_vs_respondent' => $live['data']['petitionerVsRespondent'],
+                        'next_hearing_date' => $live['data']['nextHearingDate'],
+                        'bench_judge' => $live['data']['benchJudge'],
+                        'case_status' => $live['data']['caseStatus'],
+                        'source_type' => 'court_portal',
+                        'source_portal_url' => $live['officialPortalUrl'],
+                        'last_synced_at' => $nowMysql,
+                        'updated_by' => $admin['user_id'],
+                    ]);
+
+                    json_response([
+                        'success' => true,
+                        'data' => [
+                            'found' => true,
+                            'saved' => true,
+                            'source' => 'live_court_portal',
+                            'reason' => $live['reason'],
+                            'message' => "Live record fetched from {$targetName} and saved to tracked registry.",
+                            'officialPortalUrl' => $live['officialPortalUrl'],
+                            'parsedCaseNumber' => $parsed['caseNumber'],
+                            'parsedYear' => $parsed['caseYear'],
+                            'record' => $saved,
+                            'additionalMatches' => $live['data']['additionalMatches'] ?? null,
+                        ],
+                    ]);
+                }
+
+                json_response([
+                    'success' => true,
+                    'data' => [
+                        'found' => true,
+                        'saved' => false,
+                        'source' => 'live_court_portal',
+                        'reason' => $live['reason'],
+                        'message' => "Live details retrieved from {$targetName}.",
+                        'officialPortalUrl' => $live['officialPortalUrl'],
+                        'parsedCaseNumber' => $parsed['caseNumber'],
+                        'parsedYear' => $parsed['caseYear'],
+                        'record' => [
+                            'id' => 'live-preview',
+                            'court_code' => $targetCode,
+                            'court_name' => $targetName,
+                            'case_number' => $parsed['caseNumber'],
+                            'case_year' => $parsed['caseYear'],
+                            'case_title' => $live['data']['caseTitle'],
+                            'petitioner_vs_respondent' => $live['data']['petitionerVsRespondent'],
+                            'next_hearing_date' => $live['data']['nextHearingDate'],
+                            'bench_judge' => $live['data']['benchJudge'],
+                            'case_status' => $live['data']['caseStatus'],
+                            'source_type' => 'court_portal',
+                            'source_portal_url' => $live['officialPortalUrl'],
+                            'clerk_notes' => null,
+                            'last_synced_at' => $nowIso,
+                            'updated_by' => $admin['user_id'],
+                            'created_at' => $nowIso,
+                            'updated_at' => $nowIso,
+                        ],
+                        'additionalMatches' => $live['data']['additionalMatches'] ?? null,
+                    ],
+                ]);
+            }
+
+            // Fallback to existing DB record
+            $exStmt = $pdo->prepare(
+                'SELECT * FROM tracked_cases WHERE court_code = :cc AND case_number = :cn AND case_year = :cy LIMIT 1'
+            );
+            $exStmt->execute([':cc' => $courtCode, ':cn' => $parsed['caseNumber'], ':cy' => $parsed['caseYear']]);
+            $existing = $exStmt->fetch();
+            if ($existing) {
+                $formatted = format_tracked_case_row($existing);
+                json_response([
+                    'success' => true,
+                    'data' => [
+                        'found' => true,
+                        'saved' => true,
+                        'source' => 'database_existing',
+                        'reason' => $live['reason'],
+                        'message' => "Live portal did not return an updated record ({$live['reason']}); showing existing saved record.",
+                        'officialPortalUrl' => $formatted['source_portal_url'] ?: $courtMeta['portal'],
+                        'parsedCaseNumber' => $parsed['caseNumber'],
+                        'parsedYear' => $parsed['caseYear'],
+                        'record' => $formatted,
+                    ],
+                ]);
+            }
+
+            json_response([
+                'success' => true,
+                'data' => [
+                    'found' => false,
+                    'saved' => false,
+                    'source' => 'not_found',
+                    'reason' => $live['reason'],
+                    'message' => "No matching live record was returned from {$courtMeta['name']} ({$live['reason']}). You can save a clerk-maintained entry manually below.",
+                    'officialPortalUrl' => $courtMeta['portal'],
+                    'parsedCaseNumber' => $parsed['caseNumber'],
+                    'parsedYear' => $parsed['caseYear'],
+                    'record' => null,
+                ],
+            ]);
+        }
+
+        // Refresh existing tracked case
+        if ($method === 'POST' && $action === 'refresh') {
+            $body = read_json_body(4096);
+            $id = trim((string)($body['id'] ?? ''));
+            if (!is_valid_uuid($id)) json_error('Invalid tracked case identifier.', 400);
+
+            $stmt = $pdo->prepare('SELECT * FROM tracked_cases WHERE id = :id LIMIT 1');
+            $stmt->execute([':id' => $id]);
+            $existing = $stmt->fetch();
+            if (!$existing) json_error('Tracked case not found.', 404);
+
+            $live = attempt_live_court_lookup((string)$existing['court_code'], (string)$existing['case_number'], (string)$existing['case_year']);
+            if ($live['success'] && is_array($live['data'])) {
+                $upd = $pdo->prepare(
+                    "UPDATE tracked_cases
+                     SET case_title = COALESCE(:ct, case_title),
+                         petitioner_vs_respondent = COALESCE(:pvr, petitioner_vs_respondent),
+                         next_hearing_date = COALESCE(:nhd, next_hearing_date),
+                         bench_judge = COALESCE(:bj, bench_judge),
+                         case_status = COALESCE(:cs, case_status),
+                         source_type = 'court_portal',
+                         source_portal_url = COALESCE(:spu, source_portal_url),
+                         last_synced_at = :synced,
+                         updated_by = :uid
+                     WHERE id = :id"
+                );
+                $upd->execute([
+                    ':ct' => $live['data']['caseTitle'],
+                    ':pvr' => $live['data']['petitionerVsRespondent'],
+                    ':nhd' => $live['data']['nextHearingDate'],
+                    ':bj' => $live['data']['benchJudge'],
+                    ':cs' => $live['data']['caseStatus'],
+                    ':spu' => $live['officialPortalUrl'],
+                    ':synced' => gmdate('Y-m-d H:i:s'),
+                    ':uid' => $admin['user_id'],
+                    ':id' => $id,
+                ]);
+                json_response([
+                    'success' => true,
+                    'data' => [
+                        'refreshedFromPortal' => true,
+                        'message' => 'Synchronized directly from configured public court portal.',
+                    ],
+                ]);
+            }
+
+            json_response([
+                'success' => true,
+                'data' => [
+                    'refreshedFromPortal' => false,
+                    'message' => 'External court portal did not return live data for this case (portal restriction, timeout, or unmatched record). Existing values preserved.',
+                ],
+            ]);
+        }
+
+        // Create / Update manual Tracked Case
+        if ($method === 'POST' || $method === 'PUT') {
+            $body = read_json_body(32768);
+            $id = isset($body['id']) && is_string($body['id']) && trim($body['id']) !== '' ? trim($body['id']) : null;
+            if ($id !== null && !is_valid_uuid($id)) json_error('Invalid tracked case id.', 400);
+
+            $courtCode = trim((string)($body['courtCode'] ?? 'LHC'));
+            if (!isset($catalog[$courtCode])) json_error('Invalid court code.', 400);
+
+            $rawCaseNo = sanitize_text((string)($body['caseNumber'] ?? ''), 80);
+            $rawYear = trim((string)($body['caseYear'] ?? ''));
+            if ($rawCaseNo === '' || !preg_match('/^[A-Za-z0-9\s\/.-]+$/', $rawCaseNo)) {
+                json_error('Case number is required and may only contain letters, digits, hyphens, slashes, and dots.', 400);
+            }
+            if (!preg_match('/^\d{4}$/', $rawYear)) {
+                json_error('Year must be a 4-digit number.', 400);
+            }
+
+            $parsed = parse_case_number_and_year($rawCaseNo, $rawYear);
+            $portalUrl = trim((string)($body['sourcePortalUrl'] ?? ''));
+            if ($portalUrl !== '' && !is_safe_url($portalUrl)) {
+                json_error('Please provide a valid http:// or https:// portal URL.', 400);
+            }
+
+            $payload = [
+                'court_code' => $courtCode,
+                'court_name' => $catalog[$courtCode]['name'],
+                'case_number' => $parsed['caseNumber'],
+                'case_year' => $parsed['caseYear'],
+                'case_title' => sanitize_nullable(isset($body['caseTitle']) ? (string)$body['caseTitle'] : null, 300),
+                'petitioner_vs_respondent' => sanitize_nullable(isset($body['petitionerVsRespondent']) ? (string)$body['petitionerVsRespondent'] : null, 300),
+                'next_hearing_date' => sanitize_nullable(isset($body['nextHearingDate']) ? (string)$body['nextHearingDate'] : null, 100),
+                'bench_judge' => sanitize_nullable(isset($body['benchJudge']) ? (string)$body['benchJudge'] : null, 200),
+                'case_status' => sanitize_nullable(isset($body['caseStatus']) ? (string)$body['caseStatus'] : null, 200),
+                'source_type' => 'manual',
+                'source_portal_url' => $portalUrl !== '' ? $portalUrl : null,
+                'clerk_notes' => sanitize_nullable(isset($body['clerkNotes']) ? (string)$body['clerkNotes'] : null, 2000),
+                'last_synced_at' => gmdate('Y-m-d H:i:s'),
+                'updated_by' => $admin['user_id'],
+            ];
+
+            if ($id !== null) {
+                $stmt = $pdo->prepare(
+                    "UPDATE tracked_cases SET
+                      court_code = :cc, court_name = :cn, case_number = :num, case_year = :yr,
+                      case_title = :ct, petitioner_vs_respondent = :pvr, next_hearing_date = :nhd,
+                      bench_judge = :bj, case_status = :cs, source_type = 'manual',
+                      source_portal_url = :spu, clerk_notes = :notes, last_synced_at = :synced, updated_by = :uid
+                     WHERE id = :id"
+                );
+                try {
+                    $stmt->execute([
+                        ':cc' => $payload['court_code'],
+                        ':cn' => $payload['court_name'],
+                        ':num' => $payload['case_number'],
+                        ':yr' => $payload['case_year'],
+                        ':ct' => $payload['case_title'],
+                        ':pvr' => $payload['petitioner_vs_respondent'],
+                        ':nhd' => $payload['next_hearing_date'],
+                        ':bj' => $payload['bench_judge'],
+                        ':cs' => $payload['case_status'],
+                        ':spu' => $payload['source_portal_url'],
+                        ':notes' => $payload['clerk_notes'],
+                        ':synced' => $payload['last_synced_at'],
+                        ':uid' => $admin['user_id'],
+                        ':id' => $id,
+                    ]);
+                } catch (PDOException $ex) {
+                    if ($ex->getCode() === '23000') {
+                        json_error('A tracked case with this court, case number, and year already exists.', 409);
+                    }
+                    throw $ex;
+                }
+                $f = $pdo->prepare('SELECT * FROM tracked_cases WHERE id = :id LIMIT 1');
+                $f->execute([':id' => $id]);
+                json_response(['success' => true, 'data' => format_tracked_case_row($f->fetch())]);
+            }
+
+            $saved = upsert_tracked_case_record($pdo, $payload);
+            json_response(['success' => true, 'data' => $saved], 201);
+        }
+
+        if ($method === 'DELETE') {
+            $body = read_json_body(8192);
+            $id = trim((string)($body['id'] ?? $_GET['id'] ?? ''));
+            $adminPassword = (string)($body['adminPassword'] ?? '');
+
+            if (!is_valid_uuid($id)) json_error('Invalid tracked case identifier.', 400);
+            if (!verify_admin_password_for_user($admin['user_id'], $adminPassword)) {
+                json_error('Incorrect administrator password. Delete cancelled.', 403);
+            }
+
+            $stmt = $pdo->prepare('SELECT * FROM tracked_cases WHERE id = :id LIMIT 1');
+            $stmt->execute([':id' => $id]);
+            $existing = $stmt->fetch();
+            if (!$existing) json_error('Tracked case not found.', 404);
+
+            $formatted = format_tracked_case_row($existing);
+            $pdo->beginTransaction();
+            try {
+                $archive = $pdo->prepare(
+                    "INSERT INTO deleted_records
+                     (id, source_table, source_record_id, serial_number, case_number, title, court_name, location, record_data, deleted_by, deleted_by_email)
+                     VALUES
+                     (:id, 'tracked_cases', :source_id, NULL, :case_no, :title, :court_name, :location, :record_data, :deleted_by, :deleted_by_email)"
+                );
+                $archive->execute([
+                    ':id' => generate_uuid_v4(),
+                    ':source_id' => $formatted['id'],
+                    ':case_no' => $formatted['case_number'] . ' / ' . $formatted['case_year'],
+                    ':title' => $formatted['case_title'] ?: ($formatted['petitioner_vs_respondent'] ?: "Case {$formatted['case_number']}/{$formatted['case_year']}"),
+                    ':court_name' => $formatted['court_name'],
+                    ':location' => $formatted['bench_judge'],
+                    ':record_data' => json_encode($formatted, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                    ':deleted_by' => $admin['user_id'],
+                    ':deleted_by_email' => $admin['email'],
+                ]);
+
+                $del = $pdo->prepare('DELETE FROM tracked_cases WHERE id = :id');
+                $del->execute([':id' => $id]);
+                $pdo->commit();
+            } catch (Throwable $txErr) {
+                $pdo->rollBack();
+                throw $txErr;
+            }
+
+            json_response(['success' => true]);
+        }
+
+        json_error('Method not allowed.', 405);
+    }
+
+    // ========================================================================
+    // E. ADMIN: DELETED RECORDS ARCHIVE (?resource=deleted)
+    // ========================================================================
+    if ($resource === 'deleted') {
+        $admin = require_admin();
+
+        if ($method === 'GET') {
+            $source = strtolower(trim((string)($_GET['source'] ?? 'all')));
+            $page = max(1, (int)($_GET['page'] ?? 1));
+            $pageSize = min(50, max(1, (int)($_GET['pageSize'] ?? 20)));
+            $offset = ($page - 1) * $pageSize;
+
+            $validSources = ['rla_cases', 'tracked_cases', 'inquiries', 'legal_videos'];
+            $whereSql = '';
+            $params = [];
+            if (in_array($source, $validSources, true)) {
+                $whereSql = 'WHERE source_table = :src';
+                $params[':src'] = $source;
+            }
+
+            $cStmt = $pdo->prepare("SELECT COUNT(*) FROM deleted_records {$whereSql}");
+            $cStmt->execute($params);
+            $total = (int)$cStmt->fetchColumn();
+
+            $lStmt = $pdo->prepare(
+                "SELECT * FROM deleted_records {$whereSql} ORDER BY deleted_at DESC LIMIT :limit OFFSET :offset"
+            );
+            foreach ($params as $k => $v) {
+                $lStmt->bindValue($k, $v, PDO::PARAM_STR);
+            }
+            $lStmt->bindValue(':limit', $pageSize, PDO::PARAM_INT);
+            $lStmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+            $lStmt->execute();
+
+            $items = array_map('format_deleted_record_row', $lStmt->fetchAll());
+
+            json_response([
+                'success' => true,
+                'data' => [
+                    'items' => $items,
+                    'total' => $total,
+                    'page' => $page,
+                    'pageSize' => $pageSize,
+                    'totalPages' => (int)ceil($total / $pageSize),
+                ],
+            ]);
+        }
+
+        if ($method === 'POST' && $action === 'restore') {
+            $body = read_json_body(4096);
+            $deletedId = trim((string)($body['id'] ?? ''));
+            if (!is_valid_uuid($deletedId)) json_error('Invalid deleted record identifier.', 400);
+
+            $stmt = $pdo->prepare('SELECT * FROM deleted_records WHERE id = :id LIMIT 1');
+            $stmt->execute([':id' => $deletedId]);
+            $archived = $stmt->fetch();
+            if (!$archived) json_error('Deleted record not found.', 404);
+
+            $d = json_decode((string)$archived['record_data'], true);
+            if (!is_array($d)) $d = [];
+            $asStr = fn(string $k): ?string => (isset($d[$k]) && is_string($d[$k]) && trim($d[$k]) !== '') ? trim($d[$k]) : null;
+            $asBool = fn(string $k, bool $fb = true): bool => isset($d[$k]) ? (bool)$d[$k] : $fb;
+
+            $pdo->beginTransaction();
+            try {
+                $srcTable = (string)$archived['source_table'];
+                if ($srcTable === 'rla_cases') {
+                    $courtName = $asStr('court_name');
+                    $prevDates = normalize_previous_hearing_dates($d['previous_hearing_dates'] ?? [], $asStr('previous_hearing_date'));
+                    $ins = $pdo->prepare(
+                        'INSERT INTO rla_cases
+                         (id, court_code, court_name, case_number, case_year, year, case_title,
+                          petitioner_name, respondent_name, petitioner_bold, respondent_bold,
+                          petitioner_vs_respondent, referred_by_name, referred_by_phone, location,
+                          previous_hearing_date, previous_hearing_dates, current_hearing_date, next_hearing_date,
+                          case_for, category, summary, outcome, pdf_url, pdf_storage_path, is_published,
+                          bench_judge, case_status, source_type, source_portal_url, clerk_notes, created_by, updated_by)
+                         VALUES
+                         (:id, :cc, :cn, :num, :cy, :yr, :ct, :pn, :rn, :pb, :rb, :pvr, :refn, :refp, :loc,
+                          :pd, :pds, :cd, :nd, :cf, :cat, :sum, :out, :purl, :ppath, :pub,
+                          :bj, :cs, :st, :spu, :notes, :cb, :ub)'
+                    );
+                    $ins->execute([
+                        ':id' => generate_uuid_v4(),
+                        ':cc' => get_court_code_by_name($courtName) ?? $asStr('court_code'),
+                        ':cn' => $courtName,
+                        ':num' => $asStr('case_number'),
+                        ':cy' => $asStr('case_year') ?? $asStr('year'),
+                        ':yr' => $asStr('year') ?? $asStr('case_year'),
+                        ':ct' => is_string($d['case_title'] ?? null) ? $d['case_title'] : '',
+                        ':pn' => $asStr('petitioner_name'),
+                        ':rn' => $asStr('respondent_name'),
+                        ':pb' => $asBool('petitioner_bold', false) ? 1 : 0,
+                        ':rb' => $asBool('respondent_bold', false) ? 1 : 0,
+                        ':pvr' => $asStr('petitioner_vs_respondent'),
+                        ':refn' => $asStr('referred_by_name'),
+                        ':refp' => $asStr('referred_by_phone'),
+                        ':loc' => $asStr('location'),
+                        ':pd' => get_latest_previous_date($prevDates) ?? normalize_iso_date($asStr('previous_hearing_date')),
+                        ':pds' => json_encode($prevDates, JSON_UNESCAPED_SLASHES),
+                        ':cd' => normalize_iso_date($asStr('current_hearing_date')),
+                        ':nd' => normalize_iso_date($asStr('next_hearing_date')),
+                        ':cf' => in_array($asStr('case_for'), get_case_for_options(), true) ? $asStr('case_for') : null,
+                        ':cat' => $asStr('category'),
+                        ':sum' => $asStr('summary'),
+                        ':out' => $asStr('outcome'),
+                        ':purl' => $asStr('pdf_url'),
+                        ':ppath' => $asStr('pdf_storage_path'),
+                        ':pub' => $asBool('is_published', true) ? 1 : 0,
+                        ':bj' => $asStr('bench_judge'),
+                        ':cs' => $asStr('case_status'),
+                        ':st' => $asStr('source_type') === 'court_portal' ? 'court_portal' : 'manual',
+                        ':spu' => $asStr('source_portal_url'),
+                        ':notes' => $asStr('clerk_notes'),
+                        ':cb' => $admin['user_id'],
+                        ':ub' => $admin['user_id'],
+                    ]);
+                } elseif ($srcTable === 'tracked_cases') {
+                    upsert_tracked_case_record($pdo, [
+                        'court_code' => $asStr('court_code') ?? 'LHC',
+                        'court_name' => $asStr('court_name') ?? 'Lahore High Court',
+                        'case_number' => $asStr('case_number') ?? '0',
+                        'case_year' => $asStr('case_year') ?? gmdate('Y'),
+                        'case_title' => $asStr('case_title'),
+                        'petitioner_vs_respondent' => $asStr('petitioner_vs_respondent'),
+                        'next_hearing_date' => $asStr('next_hearing_date'),
+                        'bench_judge' => $asStr('bench_judge'),
+                        'case_status' => $asStr('case_status'),
+                        'source_type' => $asStr('source_type') === 'court_portal' ? 'court_portal' : 'manual',
+                        'source_portal_url' => $asStr('source_portal_url'),
+                        'clerk_notes' => $asStr('clerk_notes'),
+                        'last_synced_at' => gmdate('Y-m-d H:i:s'),
+                        'updated_by' => $admin['user_id'],
+                    ]);
+                } elseif ($srcTable === 'inquiries') {
+                    $status = $asStr('status');
+                    if (!in_array($status, ['pending', 'contacted', 'closed'], true)) $status = 'pending';
+                    $ins = $pdo->prepare(
+                        'INSERT INTO inquiries (id, full_name, phone, email, practice_area, message, status, internal_notes, reviewed_by)
+                         VALUES (:id, :fn, :ph, :em, :pa, :msg, :st, :notes, :uid)'
+                    );
+                    $ins->execute([
+                        ':id' => generate_uuid_v4(),
+                        ':fn' => $asStr('full_name') ?? 'Client',
+                        ':ph' => $asStr('phone') ?? '0000000',
+                        ':em' => $asStr('email'),
+                        ':pa' => $asStr('practice_area'),
+                        ':msg' => $asStr('message') ?? 'Restored consultation inquiry record.',
+                        ':st' => $status,
+                        ':notes' => $asStr('internal_notes'),
+                        ':uid' => $admin['user_id'],
+                    ]);
+                } elseif ($srcTable === 'legal_videos') {
+                    $ins = $pdo->prepare(
+                        'INSERT INTO legal_videos
+                         (id, title, youtube_url, youtube_video_id, video_url, video_storage_path, category, description, is_published, created_by)
+                         VALUES (:id, :title, :yt, :ytid, :vurl, :vpath, :cat, :descr, :pub, :uid)'
+                    );
+                    $ins->execute([
+                        ':id' => generate_uuid_v4(),
+                        ':title' => is_string($d['title'] ?? null) ? $d['title'] : '',
+                        ':yt' => $asStr('youtube_url'),
+                        ':ytid' => $asStr('youtube_video_id'),
+                        ':vurl' => $asStr('video_url'),
+                        ':vpath' => $asStr('video_storage_path'),
+                        ':cat' => $asStr('category'),
+                        ':descr' => $asStr('description'),
+                        ':pub' => $asBool('is_published', true) ? 1 : 0,
+                        ':uid' => $admin['user_id'],
+                    ]);
+                }
+
+                $del = $pdo->prepare('DELETE FROM deleted_records WHERE id = :id');
+                $del->execute([':id' => $deletedId]);
+                $pdo->commit();
+            } catch (Throwable $txErr) {
+                $pdo->rollBack();
+                throw $txErr;
+            }
+
+            json_response(['success' => true]);
+        }
+
+        if ($method === 'DELETE') {
+            $body = read_json_body(8192);
+            $deletedId = trim((string)($body['id'] ?? $_GET['id'] ?? ''));
+            $adminPassword = (string)($body['adminPassword'] ?? '');
+
+            if (!is_valid_uuid($deletedId)) json_error('Invalid deleted record identifier.', 400);
+            if (!verify_admin_password_for_user($admin['user_id'], $adminPassword)) {
+                json_error('Incorrect administrator password. Permanent delete cancelled.', 403);
+            }
+
+            $stmt = $pdo->prepare('SELECT record_data FROM deleted_records WHERE id = :id LIMIT 1');
+            $stmt->execute([':id' => $deletedId]);
+            $existing = $stmt->fetch();
+
+            $del = $pdo->prepare('DELETE FROM deleted_records WHERE id = :id');
+            $del->execute([':id' => $deletedId]);
+
+            if ($existing && !empty($existing['record_data'])) {
+                $data = json_decode((string)$existing['record_data'], true);
+                if (is_array($data)) {
+                    if (!empty($data['pdf_storage_path']) && is_string($data['pdf_storage_path'])) {
+                        delete_uploaded_file_safe($data['pdf_storage_path']);
+                    }
+                    if (!empty($data['video_storage_path']) && is_string($data['video_storage_path'])) {
+                        delete_uploaded_file_safe($data['video_storage_path']);
+                    }
+                }
+            }
+
+            json_response(['success' => true]);
+        }
+
+        json_error('Method not allowed.', 405);
+    }
+
+    json_error('Unsupported cases endpoint.', 404);
+} catch (Throwable $e) {
+    error_log('[RLA API cases.php] ' . $e->getMessage());
+    json_error('Unable to process cases request.', 500);
+}

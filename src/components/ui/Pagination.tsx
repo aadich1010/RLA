@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Link } from "react-router-dom";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 
@@ -31,7 +31,7 @@ export function Pagination({
     >
       {currentPage > 1 ? (
         <Link
-          href={buildHref(currentPage - 1)}
+          to={buildHref(currentPage - 1)}
           className="inline-flex items-center gap-1 rounded-sm border border-midnight/15 bg-white px-3.5 py-2 text-xs font-medium text-midnight transition-all duration-200 hover:border-champagne hover:bg-champagne/15 hover:text-midnight"
         >
           <ChevronLeft className="h-3.5 w-3.5" />
@@ -50,7 +50,7 @@ export function Pagination({
           return (
             <Link
               key={page}
-              href={buildHref(page)}
+              to={buildHref(page)}
               aria-current={isCurrent ? "page" : undefined}
               className={cn(
                 "flex h-9 w-9 items-center justify-center rounded-sm border text-xs font-semibold transition-all duration-200",
@@ -67,7 +67,7 @@ export function Pagination({
 
       {currentPage < totalPages ? (
         <Link
-          href={buildHref(currentPage + 1)}
+          to={buildHref(currentPage + 1)}
           className="inline-flex items-center gap-1 rounded-sm border border-midnight/15 bg-white px-3.5 py-2 text-xs font-medium text-midnight transition-all duration-200 hover:border-champagne hover:bg-champagne/15 hover:text-midnight"
         >
           Next

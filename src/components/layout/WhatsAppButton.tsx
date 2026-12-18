@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { Link } from "react-router-dom";
 import { MessageCircle } from "lucide-react";
 import { buildWhatsAppUrl } from "@/lib/utils/format";
 
@@ -38,7 +36,7 @@ export function WhatsAppButton({ whatsappNumber, firmName }: WhatsAppButtonProps
   // Graceful fallback until verified WhatsApp number is configured in Admin Settings
   return (
     <Link
-      href="/contact"
+      to="/contact"
       aria-label="Schedule a Consultation"
       className={sharedClasses}
     >
