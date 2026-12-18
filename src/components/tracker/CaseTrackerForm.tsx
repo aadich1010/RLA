@@ -18,10 +18,15 @@ import {
   ArrowLeft,
   Eye,
   X,
+  ClipboardList,
+  ClipboardCheck,
+  ListChecks,
+  Scale,
 } from "lucide-react";
 import { RLA_CASES_FORUM_CODE, TRACKER_FORUM_OPTIONS } from "@/config/courts";
 import {
   trackCaseLookupSchema,
+  type LhcListFilterValue,
   type TrackCaseLookupInput,
 } from "@/lib/validations";
 import type {
@@ -80,6 +85,57 @@ function fallbackLegacyRowToItem(row: TrackedCaseRow): TrackedCaseListItem {
   };
 }
 
+const LHC_FORUM_CODES = new Set([
+  "LHC",
+  "LHC_MULTAN",
+  "LHC_RAWALPINDI",
+  "LHC_BAHAWALPUR",
+]);
+
+const LHC_PORTAL_SECTIONS: ReadonlyArray<{
+  key: LhcListFilterValue | "roster";
+  label: string;
+  href: string;
+  searchable: boolean;
+}> = [
+  {
+    key: "urgent",
+    label: "Urgent Cause List",
+    href: "https://data.lhc.gov.pk/case_management/urgent_cause_list",
+    searchable: true,
+  },
+  {
+    key: "supplementary",
+    label: "Supplementary Cause List",
+    href: "https://data.lhc.gov.pk/case_management/supplementary_cause_list",
+    searchable: true,
+  },
+  {
+    key: "regular",
+    label: "Regular Cause List",
+    href: "https://data.lhc.gov.pk/case_management/regular_cause_list",
+    searchable: true,
+  },
+  {
+    key: "diary_objection",
+    label: "Diary Objection Cases",
+    href: "https://data.lhc.gov.pk/case_management/diary_objection_cases",
+    searchable: true,
+  },
+  {
+    key: "last_hearing",
+    label: "Last Hearing Status",
+    href: "https://data.lhc.gov.pk/case_management/last_hearing_status",
+    searchable: true,
+  },
+  {
+    key: "roster",
+    label: "Roster of Sittings",
+    href: "https://data.lhc.gov.pk/case_management/roster_of_sittings",
+    searchable: false,
+  },
+];
+
 export function CaseTrackerForm() {
   const [result, setResult] = useState<CaseTrackApiResponse | null>(null);
   const [selectedListItem, setSelectedListItem] =
@@ -92,17 +148,21 @@ export function CaseTrackerForm() {
     register,
     handleSubmit,
     control,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<TrackCaseLookupInput>({
     resolver: zodResolver(trackCaseLookupSchema),
     defaultValues: {
       court: "LHC",
       caseNumber: "",
+      lhcList: "all",
     },
   });
 
   const selectedCourt = useWatch({ control, name: "court" });
+  const selectedLhcList = useWatch({ control, name: "lhcList" }) ?? "all";
   const isRlaSelected = selectedCourt === RLA_CASES_FORUM_CODE;
+  const isLhcSelected = LHC_FORUM_CODES.has(selectedCourt);
 
   async function onSubmit(values: TrackCaseLookupInput) {
     setApiError(null);
@@ -114,6 +174,9 @@ export function CaseTrackerForm() {
       const payload = await trackCasePublic({
         court: values.court,
         caseNumber: values.caseNumber?.trim() ?? "",
+        lhcList: LHC_FORUM_CODES.has(values.court)
+          ? (values.lhcList ?? "all")
+          : undefined,
       });
       setResult(payload);
     } catch (err) {
@@ -218,7 +281,7 @@ export function CaseTrackerForm() {
 
           <div className="md:col-span-7">
             <label htmlFor="tracker-case-number" className="form-label">
-              Case Number{" "}
+              Case Number / Diary No. / Party Name{" "}
               <span className="font-normal normal-case tracking-normal text-mutedslate">
                 (Optional — leave blank for full list)
               </span>
@@ -229,7 +292,9 @@ export function CaseTrackerForm() {
               placeholder={
                 isRlaSelected
                   ? "e.g., 520/16, 1-85/2026, 84, or leave blank to show all RLA cases"
-                  : "e.g., 62386/26, 74064, or leave blank to show all court cases"
+                  : isLhcSelected
+                    ? "e.g., CM/1/44082/24, 78821/26, 68-B-25, Diary No., or Party Name"
+                    : "e.g., 62386/26, 74064, or leave blank to show all court cases"
               }
               className="form-input font-data"
               aria-invalid={Boolean(errors.caseNumber)}
@@ -242,6 +307,125 @@ export function CaseTrackerForm() {
             )}
           </div>
         </div>
+
+        {/* Lahore High Court Live Multi-List Filter & Official 6-Portal Quick Strip */}
+        {isLhcSelected && (
+          <div className="mt-5 rounded-sm border border-champagne/35 bg-ivory/75 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Scale className="h-4 w-4 text-champagne" aria-hidden="true" />
+                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-midnight">
+                  Lahore High Court Live Portal Lists
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setValue("lhcList", "all")}
+                className={
+                  selectedLhcList === "all"
+                    ? "rounded-sm bg-midnight px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-champagne"
+                    : "rounded-sm border border-midnight/15 bg-white px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-midnight hover:border-champagne"
+                }
+              >
+                All 5 Searchable Lists
+              </button>
+            </div>
+
+            <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {LHC_PORTAL_SECTIONS.map((sec) => {
+                const isActive =
+                  sec.searchable &&
+                  (selectedLhcList === sec.key || selectedLhcList === "all");
+                const isFocused = sec.searchable && selectedLhcList === sec.key;
+
+                if (!sec.searchable) {
+                  return (
+                    <a
+                      key={sec.key}
+                      href={sec.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center justify-between gap-2 rounded-sm border border-midnight/15 bg-white px-3 py-2 text-xs font-medium text-midnight transition-colors hover:border-champagne hover:bg-champagne/10"
+                    >
+                      <span className="inline-flex items-center gap-2 truncate">
+                        <Landmark className="h-3.5 w-3.5 shrink-0 text-champagne" />
+                        <span className="truncate">{sec.label}</span>
+                      </span>
+                      <ExternalLink className="h-3.5 w-3.5 shrink-0 text-mutedslate" />
+                    </a>
+                  );
+                }
+
+                const IconComp =
+                  sec.key === "urgent"
+                    ? ClipboardList
+                    : sec.key === "supplementary"
+                      ? ClipboardCheck
+                      : sec.key === "diary_objection"
+                        ? Gavel
+                        : ListChecks;
+
+                return (
+                  <div
+                    key={sec.key}
+                    className={
+                      isFocused
+                        ? "flex items-center justify-between gap-1.5 rounded-sm border border-midnight bg-midnight px-3 py-2 text-xs font-semibold text-ivory shadow-sm"
+                        : isActive
+                          ? "flex items-center justify-between gap-1.5 rounded-sm border border-champagne/55 bg-white px-3 py-2 text-xs font-medium text-midnight"
+                          : "flex items-center justify-between gap-1.5 rounded-sm border border-midnight/12 bg-white/75 px-3 py-2 text-xs font-medium text-mutedslate hover:border-champagne"
+                    }
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setValue(
+                          "lhcList",
+                          isFocused ? "all" : (sec.key as LhcListFilterValue)
+                        )
+                      }
+                      className="flex min-w-0 flex-1 items-center gap-2 text-left hover:!shadow-none"
+                      title={
+                        isFocused
+                          ? `Searching only ${sec.label} — click to search all 5 lists`
+                          : `Click to search only ${sec.label}`
+                      }
+                    >
+                      <IconComp
+                        className={
+                          isFocused
+                            ? "h-3.5 w-3.5 shrink-0 text-champagne"
+                            : "h-3.5 w-3.5 shrink-0 text-champagne"
+                        }
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{sec.label}</span>
+                    </button>
+                    <a
+                      href={sec.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={`Open official LHC ${sec.label}`}
+                      aria-label={`Open official LHC ${sec.label}`}
+                      className={
+                        isFocused
+                          ? "shrink-0 rounded-sm p-0.5 text-champagne/80 hover:text-champagne"
+                          : "shrink-0 rounded-sm p-0.5 text-mutedslate hover:text-midnight"
+                      }
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  </div>
+                );
+              })}
+            </div>
+            <p className="mt-2.5 text-[11px] text-mutedslate">
+              {selectedLhcList === "all"
+                ? "Live search automatically checks Urgent, Supplementary, Regular Cause Lists, Diary Objection Cases, and Last Hearing Status simultaneously. Click any tile above to filter to a single list."
+                : `Filtered to search only LHC ${LHC_PORTAL_SECTIONS.find((s) => s.key === selectedLhcList)?.label ?? ""}. Click "All 5 Searchable Lists" to search all lists together.`}
+            </p>
+          </div>
+        )}
 
         <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-midnight/10 pt-5">
           <p className="text-xs text-mutedslate">

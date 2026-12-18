@@ -436,48 +436,571 @@ function compute_cache_valid_until(?string $isoOrMysqlTs): ?string
 }
 
 // ----------------------------------------------------------------------------
-// LIVE PUBLIC COURT PORTAL ADAPTER (LHC & SCP zero-CAPTCHA public endpoints)
+// LIVE PUBLIC COURT PORTAL ADAPTER (LHC 5-Source Parallel + SCP Public Adapter)
 // ----------------------------------------------------------------------------
-function http_fetch_court_portal(string $url, ?array $postFields = null, int $timeoutSec = 7): array
+const LHC_PORTAL_URLS = [
+    'last_hearing' => 'https://data.lhc.gov.pk/case_management/last_hearing_status',
+    'urgent' => 'https://data.lhc.gov.pk/case_management/urgent_cause_list',
+    'supplementary' => 'https://data.lhc.gov.pk/case_management/supplementary_cause_list',
+    'regular' => 'https://data.lhc.gov.pk/case_management/regular_cause_list',
+    'diary_objection' => 'https://data.lhc.gov.pk/case_management/diary_objection_cases',
+    'roster' => 'https://data.lhc.gov.pk/case_management/roster_of_sittings',
+];
+
+function create_court_curl_handle(string $url, ?array $postFields = null, int $timeoutSec = 9)
 {
-    if (!function_exists('curl_init')) {
-        return ['ok' => false, 'reason' => 'http_error', 'body' => ''];
-    }
     $ch = curl_init($url);
-    curl_setopt_array($ch, [
+    $opts = [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_FOLLOWLOCATION => true,
         CURLOPT_MAXREDIRS => 3,
         CURLOPT_CONNECTTIMEOUT => 5,
         CURLOPT_TIMEOUT => $timeoutSec,
         CURLOPT_SSL_VERIFYPEER => true,
-        CURLOPT_USERAGENT => 'Mozilla/5.0 (compatible; RehmatLawAssociates/2.0)',
-        CURLOPT_HTTPHEADER => ['Accept: text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8'],
-    ]);
+        CURLOPT_ENCODING => '',
+        CURLOPT_USERAGENT => 'Mozilla/5.0 (compatible; RehmatLawAssociates-CaseTracker/2.0)',
+        CURLOPT_HTTPHEADER => [
+            'Accept: text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8',
+            'Accept-Language: en-US,en;q=0.9',
+        ],
+    ];
+    if (defined('CURLSSLOPT_NATIVE_CA') && empty(ini_get('curl.cainfo')) && empty(ini_get('openssl.cafile'))) {
+        $opts[CURLOPT_SSL_OPTIONS] = CURLSSLOPT_NATIVE_CA;
+    }
+    curl_setopt_array($ch, $opts);
     if ($postFields !== null) {
         curl_setopt($ch, CURLOPT_POST, true);
         curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($postFields));
     }
+    return $ch;
+}
+
+function evaluate_court_curl_response($body, int $errno, int $httpCode, bool $allowRecaptchaScript = false): array
+{
+    if ($errno === CURLE_OPERATION_TIMEDOUT || $errno === CURLE_OPERATION_TIMEOUTED) {
+        return ['ok' => false, 'reason' => 'timeout', 'body' => ''];
+    }
+    if ($body === false || $httpCode < 200 || $httpCode >= 400) {
+        $reason = ($httpCode === 403 || $httpCode === 429) ? 'captcha_or_blocked' : 'http_error';
+        return ['ok' => false, 'reason' => $reason, 'body' => ''];
+    }
+    $strBody = (string)$body;
+    $lower = strtolower($strBody);
+    if (!$allowRecaptchaScript && (str_contains($lower, 'g-recaptcha') || str_contains($lower, 'h-captcha') || str_contains($lower, 'cf-turnstile') || str_contains($lower, 'cloudflare ray id'))) {
+        return ['ok' => false, 'reason' => 'captcha_or_blocked', 'body' => ''];
+    }
+    return ['ok' => true, 'reason' => 'ok', 'body' => $strBody];
+}
+
+function http_fetch_court_portal(string $url, ?array $postFields = null, int $timeoutSec = 9, bool $allowRecaptchaScript = false): array
+{
+    if (!function_exists('curl_init')) {
+        return ['ok' => false, 'reason' => 'http_error', 'body' => ''];
+    }
+    $ch = create_court_curl_handle($url, $postFields, $timeoutSec);
     $body = curl_exec($ch);
     $errno = curl_errno($ch);
     $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
     curl_close($ch);
 
-    if ($errno === CURLE_OPERATION_TIMEDOUT || $errno === CURLE_OPERATION_TIMEOUTED) {
-        return ['ok' => false, 'reason' => 'timeout', 'body' => ''];
-    }
-    if ($body === false || $httpCode < 200 || $httpCode >= 400) {
-        return ['ok' => false, 'reason' => 'http_error', 'body' => ''];
-    }
-    $lower = strtolower($body);
-    if (str_contains($lower, 'g-recaptcha') || str_contains($lower, 'cf-turnstile') || str_contains($lower, 'cloudflare')) {
-        return ['ok' => false, 'reason' => 'captcha_or_blocked', 'body' => ''];
-    }
-    return ['ok' => true, 'reason' => 'ok', 'body' => (string)$body];
+    return evaluate_court_curl_response($body, $errno, $httpCode, $allowRecaptchaScript);
 }
 
-function attempt_live_court_lookup(string $courtCode, string $caseNumber, string $caseYear): array
+/**
+ * Fetches multiple court URLs simultaneously via curl_multi so all 5 LHC lists complete in ~1 second.
+ */
+function http_fetch_court_urls_parallel(array $urlMap, int $timeoutSec = 9): array
 {
+    if (!function_exists('curl_multi_init') || count($urlMap) === 0) {
+        $out = [];
+        foreach ($urlMap as $key => $url) {
+            $out[$key] = http_fetch_court_portal($url, null, $timeoutSec);
+        }
+        return $out;
+    }
+
+    $mh = curl_multi_init();
+    $handles = [];
+    foreach ($urlMap as $key => $url) {
+        $ch = create_court_curl_handle($url, null, $timeoutSec);
+        curl_multi_add_handle($mh, $ch);
+        $handles[$key] = $ch;
+    }
+
+    $running = null;
+    do {
+        $status = curl_multi_exec($mh, $running);
+        if ($running > 0) {
+            curl_multi_select($mh, 0.25);
+        }
+    } while ($running > 0 && $status === CURLM_OK);
+
+    $results = [];
+    foreach ($handles as $key => $ch) {
+        $body = curl_multi_getcontent($ch);
+        $errno = curl_errno($ch);
+        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $results[$key] = evaluate_court_curl_response($body, $errno, $httpCode, false);
+        curl_multi_remove_handle($mh, $ch);
+        curl_close($ch);
+    }
+    curl_multi_close($mh);
+
+    return $results;
+}
+
+function lhc_clean_html_text(string $htmlFragment, string $brReplacement = ' '): string
+{
+    $withBreaks = preg_replace('/<br\s*\/?>/i', $brReplacement, $htmlFragment) ?? $htmlFragment;
+    $plain = html_entity_decode(strip_tags($withBreaks), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    return trim((string)preg_replace('/\s+/', ' ', $plain));
+}
+
+function build_lhc_search_token(string $caseNumber, string $caseYear): string
+{
+    $cleaned = trim((string)preg_replace('/\s+/', ' ', $caseNumber));
+    $cleaned = trim($cleaned, "[]");
+    $shortYear = (strlen(trim($caseYear)) >= 2) ? substr(trim($caseYear), -2) : '';
+
+    // 1. Preserve CM format: "CM/1/44082/24" or "CM/1/44082/2024"
+    if (preg_match('/^(CM\/\d+\/\d+)\s*\/\s*(\d{2,4})$/i', $cleaned, $m)) {
+        return strtoupper($m[1]) . '/' . substr($m[2], -2);
+    }
+    // 2. Preserve CM format without year: "CM/1/44082" + year "2024" -> "CM/1/44082/24"
+    if (preg_match('/^(CM\/\d+\/\d+)$/i', $cleaned, $m)) {
+        return $shortYear !== '' ? (strtoupper($m[1]) . '/' . $shortYear) : strtoupper($m[1]);
+    }
+    // 3. Preserve dash-branch format used on Supplementary/Regional lists: "68-B-25" or "68-B-2025"
+    if (preg_match('/^(\d+-[A-Z])-(\d{2,4})$/i', $cleaned, $m)) {
+        return strtoupper($m[1]) . '-' . substr($m[2], -2);
+    }
+    // 4. Preserve explicit numeric/year format: "78821/26" or "W.P. 78821/2026"
+    if (preg_match('/(\d+)\s*\/\s*(\d{2,4})$/', $cleaned, $m)) {
+        return $m[1] . '/' . substr($m[2], -2);
+    }
+    // 5. Fallback: last digit group + 2-digit year
+    if (preg_match_all('/\d+/', $cleaned, $matches) && !empty($matches[0])) {
+        $lastDigits = end($matches[0]);
+        if ($shortYear !== '') {
+            return $lastDigits . '/' . $shortYear;
+        }
+        return (string)$lastDigits;
+    }
+
+    return $cleaned;
+}
+
+function lhc_matches_case_token(string $candidate, string $searchToken): bool
+{
+    $cleanCand = trim((string)preg_replace('/\s+/', ' ', $candidate));
+    $cleanCandNoBrackets = trim(str_replace(['[', ']'], ' ', $cleanCand));
+    $cleanToken = trim($searchToken, "[] \t\n\r");
+    if ($cleanToken === '') return true;
+
+    $quoted = preg_quote($cleanToken, '/');
+    if (preg_match('/(?:^|[\s\/\[\(])' . $quoted . '(?:$|[\s\]\)])/i', $cleanCandNoBrackets)) {
+        return true;
+    }
+    // Also match slash vs dash variant (e.g. 68/25 vs 68-B-25 or 68-25)
+    $compactCand = strtoupper((string)preg_replace('/[^A-Z0-9]/i', '', $cleanCandNoBrackets));
+    $compactToken = strtoupper((string)preg_replace('/[^A-Z0-9]/i', '', $cleanToken));
+    return $compactToken !== '' && ($compactCand === $compactToken || str_ends_with($compactCand, $compactToken));
+}
+
+function lhc_location_to_court_code(string $location): string
+{
+    $lower = strtolower(trim($location));
+    if (str_contains($lower, 'rawalpindi') || str_contains($lower, 'rwp')) return 'LHC_RAWALPINDI';
+    if (str_contains($lower, 'multan')) return 'LHC_MULTAN';
+    if (str_contains($lower, 'bahawalpur') || str_contains($lower, 'bwp')) return 'LHC_BAHAWALPUR';
+    return 'LHC';
+}
+
+function lhc_parse_last_hearing_rows(string $html, string $searchToken, bool $isPartySearch = false): array
+{
+    if (stripos($html, 'No Record Found') !== false || stripos($html, '<table') === false) {
+        return [];
+    }
+
+    $dom = new DOMDocument();
+    @$dom->loadHTML('<?xml encoding="UTF-8">' . $html);
+    $tables = $dom->getElementsByTagName('table');
+
+    $currentJudge = '';
+    $allRows = [];
+
+    foreach ($tables as $tableEl) {
+        $h3s = $tableEl->getElementsByTagName('h3');
+        if ($h3s->length > 0 && $tableEl->getElementsByTagName('td')->length === 0) {
+            $judgeHtml = $dom->saveHTML($h3s->item(0));
+            $judgeText = lhc_clean_html_text((string)$judgeHtml, ' — ');
+            if ($judgeText !== '') {
+                $currentJudge = $judgeText;
+            }
+            continue;
+        }
+
+        $trs = $tableEl->getElementsByTagName('tr');
+        if ($trs->length === 0) continue;
+        $tds = $trs->item(0)->getElementsByTagName('td');
+        if ($tds->length < 5) continue;
+
+        $caseTitle = lhc_clean_html_text((string)$dom->saveHTML($tds->item(0)), ' ');
+        $location = lhc_clean_html_text((string)$dom->saveHTML($tds->item(1)), ' ');
+        $parties = lhc_clean_html_text((string)$dom->saveHTML($tds->item(2)), ' ');
+        $rawDate = lhc_clean_html_text((string)$dom->saveHTML($tds->item(3)), ' ');
+        $shortResult = lhc_clean_html_text((string)$dom->saveHTML($tds->item(4)), ' ');
+
+        if ($caseTitle === '' || stripos($caseTitle, 'Case #') === 0) continue;
+
+        $allRows[] = [
+            'caseTitle' => $caseTitle,
+            'petitionerVsRespondent' => $parties !== '' ? $parties : 'Not listed on portal',
+            'benchJudge' => $currentJudge !== ''
+                ? ($location !== '' ? "{$currentJudge} ({$location})" : $currentJudge)
+                : ($location !== '' ? $location : 'Lahore High Court Bench'),
+            'rawDate' => $rawDate,
+            'hearingDate' => $rawDate !== '' ? "{$rawDate} (Last Recorded Hearing)" : 'Not recorded on portal',
+            'caseStatus' => $shortResult !== '' ? $shortResult : 'Recorded on LHC Portal (short order pending)',
+            'location' => $location !== '' ? $location : 'Lahore',
+            'portalUrl' => LHC_PORTAL_URLS['last_hearing'],
+        ];
+    }
+
+    if (count($allRows) === 0) return [];
+
+    if (!$isPartySearch) {
+        $filtered = array_values(array_filter($allRows, fn($r) => lhc_matches_case_token($r['caseTitle'], $searchToken)));
+        if (count($filtered) === 0) return [];
+        $allRows = $filtered;
+    }
+
+    // Prefer main case over CM unless user specifically queried CM/...
+    $queryIsCm = (bool)preg_match('/^CM\//i', trim($searchToken));
+    usort($allRows, function ($a, $b) use ($queryIsCm) {
+        $aIsCm = preg_match('/\bCM\//i', $a['caseTitle']) ? 1 : 0;
+        $bIsCm = preg_match('/\bCM\//i', $b['caseTitle']) ? 1 : 0;
+        return $queryIsCm ? ($bIsCm <=> $aIsCm) : ($aIsCm <=> $bIsCm);
+    });
+
+    return array_slice($allRows, 0, 20);
+}
+
+function lhc_parse_cause_list_rows(
+    string $html,
+    string $searchToken,
+    string $listLabel,
+    string $defaultLocation,
+    string $portalUrl,
+    bool $isPartySearch = false
+): array {
+    if (stripos($html, 'No Record Found') !== false || stripos($html, '<table') === false) {
+        return [];
+    }
+
+    $dom = new DOMDocument();
+    @$dom->loadHTML('<?xml encoding="UTF-8">' . $html);
+    $tables = $dom->getElementsByTagName('table');
+
+    $currentDate = '';
+    $currentBench = '';
+    $currentLocation = $defaultLocation;
+    $allRows = [];
+
+    foreach ($tables as $tableEl) {
+        $ths = $tableEl->getElementsByTagName('th');
+        if ($ths->length === 1) {
+            $thHtml = (string)$dom->saveHTML($ths->item(0));
+            $segments = preg_split('/<br\s*\/?>/i', $thHtml) ?: [];
+            $lines = [];
+            foreach ($segments as $seg) {
+                $cleanLine = lhc_clean_html_text($seg, ' ');
+                if ($cleanLine !== '') $lines[] = $cleanLine;
+            }
+            if (!empty($lines[0]) && preg_match('/^\d{2}-\d{2}-\d{4}$/', $lines[0])) {
+                $currentDate = $lines[0];
+                $currentBench = implode(' — ', array_slice($lines, 1));
+                if (preg_match('/\[(Rawalpindi|Multan|Bahawalpur|Lahore)\]/i', $currentBench, $locM)) {
+                    $currentLocation = ucfirst(strtolower($locM[1]));
+                }
+                continue;
+            }
+        }
+
+        $trs = $tableEl->getElementsByTagName('tr');
+        if ($trs->length === 0) continue;
+        $tds = $trs->item(0)->getElementsByTagName('td');
+        if ($tds->length < 6) continue;
+
+        $category = lhc_clean_html_text((string)$dom->saveHTML($tds->item(1)), ' ');
+        $caseNoRaw = lhc_clean_html_text((string)$dom->saveHTML($tds->item(2)), ' ');
+        $caseNo = trim($caseNoRaw, "[] \t\n\r");
+        $parties = lhc_clean_html_text((string)$dom->saveHTML($tds->item(3)), ' ');
+        $lawyers = lhc_clean_html_text((string)$dom->saveHTML($tds->item(4)), ' ');
+
+        // Supplementary Cause List has 7 columns (td[5]=Issue Date, td[6]=Remarks); Urgent/Regular have 6 (td[5]=Remarks)
+        $issueDate = '';
+        if ($tds->length >= 7) {
+            $issueDate = lhc_clean_html_text((string)$dom->saveHTML($tds->item(5)), ' ');
+            $remarks = lhc_clean_html_text((string)$dom->saveHTML($tds->item(6)), ' ');
+        } else {
+            $remarks = lhc_clean_html_text((string)$dom->saveHTML($tds->item(5)), ' ');
+        }
+
+        if ($caseNo === '' || !preg_match('/\d/', $caseNo)) continue;
+        if (stripos($category, 'Legend') !== false || stripos($caseNo, 'Old Cause List') !== false) continue;
+
+        $catParts = array_slice(array_map('trim', explode(' - ', $category)), 0, 2);
+        $shortCategory = implode(' — ', array_filter($catParts));
+        $caseTitle = $shortCategory !== '' ? "{$shortCategory} ({$caseNo})" : $caseNo;
+
+        $hearingDate = $currentDate !== ''
+            ? "{$currentDate} ({$listLabel} Cause List)"
+            : ($issueDate !== '' ? "{$issueDate} ({$listLabel} Cause List)" : "Fixed on {$listLabel} Cause List");
+
+        $allRows[] = [
+            'caseTitle' => $caseTitle,
+            'caseNo' => $caseNo,
+            'petitionerVsRespondent' => $parties !== '' ? $parties : 'Not listed on portal',
+            'benchJudge' => $currentBench !== ''
+                ? "{$currentBench} ({$currentLocation})"
+                : "Lahore High Court Bench ({$currentLocation})",
+            'rawDate' => $currentDate ?: $issueDate,
+            'hearingDate' => $hearingDate,
+            'listLabel' => $listLabel,
+            'lawyers' => $lawyers,
+            'remarks' => $remarks,
+            'location' => $currentLocation,
+            'portalUrl' => $portalUrl,
+        ];
+    }
+
+    if (count($allRows) === 0) return [];
+
+    if (!$isPartySearch) {
+        $filtered = array_values(array_filter($allRows, fn($r) => lhc_matches_case_token($r['caseNo'], $searchToken)));
+        if (count($filtered) === 0) return [];
+        $allRows = $filtered;
+    }
+
+    $queryIsCm = (bool)preg_match('/^CM\//i', trim($searchToken));
+    usort($allRows, function ($a, $b) use ($queryIsCm) {
+        $aIsCm = preg_match('/\bCM\//i', $a['caseNo']) ? 1 : 0;
+        $bIsCm = preg_match('/\bCM\//i', $b['caseNo']) ? 1 : 0;
+        return $queryIsCm ? ($bIsCm <=> $aIsCm) : ($aIsCm <=> $bIsCm);
+    });
+
+    return array_slice($allRows, 0, 20);
+}
+
+function lhc_parse_diary_objection_rows(string $html, string $diaryNeedle, string $benchLocation, bool $isPartySearch = false): array
+{
+    if (stripos($html, 'Total Cases <b>(0)</b>') !== false || stripos($html, '<table') === false) {
+        return [];
+    }
+
+    $dom = new DOMDocument();
+    @$dom->loadHTML('<?xml encoding="UTF-8">' . $html);
+
+    $diaryDate = '';
+    $h2s = $dom->getElementsByTagName('h2');
+    if ($h2s->length > 0) {
+        $h2Text = lhc_clean_html_text((string)$dom->saveHTML($h2s->item(0)), ' ');
+        if (preg_match('/\b(\d{2}-\d{2}-\d{4})\b/', $h2Text, $dm) && $dm[1] !== '01-01-1970') {
+            $diaryDate = $dm[1];
+        }
+    }
+
+    $rows = [];
+    foreach ($dom->getElementsByTagName('tr') as $tr) {
+        $tds = $tr->getElementsByTagName('td');
+        if ($tds->length < 4) continue;
+        $diaryNo = lhc_clean_html_text((string)$dom->saveHTML($tds->item(0)), ' ');
+        $title = lhc_clean_html_text((string)$dom->saveHTML($tds->item(1)), ' ');
+        $lawyers = lhc_clean_html_text((string)$dom->saveHTML($tds->item(2)), ' ');
+        $againstOrder = lhc_clean_html_text((string)$dom->saveHTML($tds->item(3)), ' ');
+
+        if ($diaryNo === '' || !preg_match('/\d/', $diaryNo)) continue;
+        if (!$isPartySearch && $diaryNeedle !== '' && !str_contains(strtoupper($diaryNo), strtoupper($diaryNeedle))) {
+            continue;
+        }
+
+        $statusParts = ['Diary Objection Case'];
+        if ($againstOrder !== '') $statusParts[] = "Against: {$againstOrder}";
+        if ($lawyers !== '') $statusParts[] = "Counsel: {$lawyers}";
+
+        $rows[] = [
+            'caseTitle' => "Diary Objection #{$diaryNo}",
+            'caseNo' => $diaryNo,
+            'petitionerVsRespondent' => $title !== '' ? $title : 'Diary Objection Matter',
+            'benchJudge' => "LHC Office Objection Branch ({$benchLocation})",
+            'rawDate' => $diaryDate,
+            'hearingDate' => $diaryDate !== '' ? "{$diaryDate} (Diary Objection)" : 'Diary Objection Pending',
+            'listLabel' => 'Diary Objection',
+            'lawyers' => $lawyers,
+            'remarks' => implode(' • ', $statusParts),
+            'location' => $benchLocation,
+            'portalUrl' => LHC_PORTAL_URLS['diary_objection'],
+        ];
+    }
+
+    return array_slice($rows, 0, 20);
+}
+
+function lhc_merge_all_results(array $lastHearingRows, array $causeListRows, array $objectionRows, string $fallbackCourtCode, bool $isPartySearch = false): ?array
+{
+    $activeListRows = array_merge($causeListRows, $objectionRows);
+    if (count($lastHearingRows) === 0 && count($activeListRows) === 0) {
+        return null;
+    }
+
+    $primaryLast = $lastHearingRows[0] ?? null;
+    $primaryActive = $activeListRows[0] ?? null;
+    $additionalMatches = [];
+    $seenKeys = [];
+
+    $canMergePrimary = $primaryLast !== null && $primaryActive !== null && (
+        !$isPartySearch || lhc_matches_case_token($primaryLast['caseTitle'], $primaryActive['caseNo'])
+    );
+
+    if ($canMergePrimary) {
+        $statusParts = [$primaryLast['caseStatus']];
+        if ($primaryLast['rawDate'] !== '') {
+            $statusParts[] = "Last Hearing: {$primaryLast['rawDate']}";
+        }
+        $listDesc = $primaryActive['listLabel'] === 'Diary Objection'
+            ? $primaryActive['remarks']
+            : ($primaryActive['remarks'] !== ''
+                ? "{$primaryActive['listLabel']} Cause List ({$primaryActive['remarks']})"
+                : "Fixed on {$primaryActive['listLabel']} Cause List");
+        $statusParts[] = $listDesc;
+        if (!empty($primaryActive['lawyers']) && !str_contains($listDesc, 'Counsel:')) {
+            $statusParts[] = "Counsel: {$primaryActive['lawyers']}";
+        }
+
+        $seenKeys[strtolower($primaryLast['caseTitle'])] = true;
+        $seenKeys[strtolower($primaryActive['listLabel'] . '::' . $primaryActive['caseNo'])] = true;
+
+        foreach (array_slice($activeListRows, 1) as $row) {
+            $k = strtolower($row['listLabel'] . '::' . $row['caseNo'] . '::' . $row['rawDate']);
+            if (isset($seenKeys[$k])) continue;
+            $seenKeys[$k] = true;
+            $additionalMatches[] = [
+                'caseTitle' => $row['caseTitle'],
+                'petitionerVsRespondent' => $row['petitionerVsRespondent'],
+                'benchJudge' => $row['benchJudge'],
+                'hearingDate' => $row['hearingDate'],
+                'caseStatus' => $row['listLabel'] === 'Diary Objection'
+                    ? $row['remarks']
+                    : ($row['remarks'] !== '' ? "{$row['listLabel']} Cause List ({$row['remarks']})" : "Fixed on {$row['listLabel']} Cause List"),
+                'location' => $row['location'],
+            ];
+        }
+
+        foreach (array_slice($lastHearingRows, 1) as $row) {
+            $k = strtolower($row['caseTitle']);
+            if (isset($seenKeys[$k])) continue;
+            $seenKeys[$k] = true;
+            $additionalMatches[] = [
+                'caseTitle' => $row['caseTitle'],
+                'petitionerVsRespondent' => $row['petitionerVsRespondent'],
+                'benchJudge' => $row['benchJudge'],
+                'hearingDate' => $row['hearingDate'],
+                'caseStatus' => $row['caseStatus'],
+                'location' => $row['location'],
+            ];
+        }
+
+        $resolvedLoc = $primaryActive['location'] ?: $primaryLast['location'];
+        return [
+            'caseTitle' => sanitize_nullable($primaryLast['caseTitle'], 300),
+            'petitionerVsRespondent' => sanitize_nullable($primaryActive['petitionerVsRespondent'] ?: $primaryLast['petitionerVsRespondent'], 320),
+            'nextHearingDate' => sanitize_nullable($primaryActive['hearingDate'], 120),
+            'benchJudge' => sanitize_nullable($primaryActive['benchJudge'] ?: $primaryLast['benchJudge'], 240),
+            'caseStatus' => sanitize_nullable(implode(' • ', $statusParts), 300),
+            'resolvedCourtCode' => lhc_location_to_court_code($resolvedLoc) ?: $fallbackCourtCode,
+            'officialPortalUrl' => $primaryActive['portalUrl'],
+            'additionalMatches' => count($additionalMatches) > 0 ? array_slice($additionalMatches, 0, 12) : null,
+        ];
+    }
+
+    if ($primaryActive !== null) {
+        $primaryStatus = $primaryActive['listLabel'] === 'Diary Objection'
+            ? $primaryActive['remarks']
+            : ($primaryActive['remarks'] !== ''
+                ? "Fixed on LHC {$primaryActive['listLabel']} Cause List ({$primaryActive['remarks']})"
+                : "Fixed on LHC {$primaryActive['listLabel']} Cause List");
+        if (!empty($primaryActive['lawyers']) && !str_contains($primaryStatus, 'Counsel:')) {
+            $primaryStatus .= " • Counsel: {$primaryActive['lawyers']}";
+        }
+
+        foreach (array_slice($activeListRows, 1, 10) as $row) {
+            $additionalMatches[] = [
+                'caseTitle' => $row['caseTitle'],
+                'petitionerVsRespondent' => $row['petitionerVsRespondent'],
+                'benchJudge' => $row['benchJudge'],
+                'hearingDate' => $row['hearingDate'],
+                'caseStatus' => $row['listLabel'] === 'Diary Objection'
+                    ? $row['remarks']
+                    : ($row['remarks'] !== '' ? "{$row['listLabel']} Cause List ({$row['remarks']})" : "Fixed on {$row['listLabel']} Cause List"),
+                'location' => $row['location'],
+            ];
+        }
+        // When primaryActive and primaryLast are distinct cases (e.g. party-name search), list Last Hearing matches cleanly without mixing fields
+        foreach ($lastHearingRows as $row) {
+            if (count($additionalMatches) >= 12) break;
+            $additionalMatches[] = [
+                'caseTitle' => $row['caseTitle'],
+                'petitionerVsRespondent' => $row['petitionerVsRespondent'],
+                'benchJudge' => $row['benchJudge'],
+                'hearingDate' => $row['hearingDate'],
+                'caseStatus' => $row['caseStatus'],
+                'location' => $row['location'],
+            ];
+        }
+
+        return [
+            'caseTitle' => sanitize_nullable($primaryActive['caseTitle'], 300),
+            'petitionerVsRespondent' => sanitize_nullable($primaryActive['petitionerVsRespondent'], 320),
+            'nextHearingDate' => sanitize_nullable($primaryActive['hearingDate'], 120),
+            'benchJudge' => sanitize_nullable($primaryActive['benchJudge'], 240),
+            'caseStatus' => sanitize_nullable($primaryStatus, 300),
+            'resolvedCourtCode' => lhc_location_to_court_code($primaryActive['location']) ?: $fallbackCourtCode,
+            'officialPortalUrl' => $primaryActive['portalUrl'],
+            'additionalMatches' => count($additionalMatches) > 0 ? $additionalMatches : null,
+        ];
+    }
+
+    $primary = $primaryLast;
+    foreach (array_slice($lastHearingRows, 1, 12) as $row) {
+        $additionalMatches[] = [
+            'caseTitle' => $row['caseTitle'],
+            'petitionerVsRespondent' => $row['petitionerVsRespondent'],
+            'benchJudge' => $row['benchJudge'],
+            'hearingDate' => $row['hearingDate'],
+            'caseStatus' => $row['caseStatus'],
+            'location' => $row['location'],
+        ];
+    }
+
+    return [
+        'caseTitle' => sanitize_nullable($primary['caseTitle'], 300),
+        'petitionerVsRespondent' => sanitize_nullable($primary['petitionerVsRespondent'], 320),
+        'nextHearingDate' => sanitize_nullable($primary['hearingDate'], 120),
+        'benchJudge' => sanitize_nullable($primary['benchJudge'], 240),
+        'caseStatus' => sanitize_nullable($primary['caseStatus'], 300),
+        'resolvedCourtCode' => lhc_location_to_court_code($primary['location']) ?: $fallbackCourtCode,
+        'officialPortalUrl' => $primary['portalUrl'],
+        'additionalMatches' => count($additionalMatches) > 0 ? $additionalMatches : null,
+    ];
+}
+
+function attempt_live_court_lookup(
+    string $courtCode,
+    string $caseNumber,
+    string $caseYear,
+    string $lhcListFilter = 'all'
+): array {
     $catalog = get_courts_catalog();
     $portalUrl = $catalog[$courtCode]['portal'] ?? null;
 
@@ -485,129 +1008,247 @@ function attempt_live_court_lookup(string $courtCode, string $caseNumber, string
         return ['success' => false, 'reason' => 'disabled_by_config', 'officialPortalUrl' => $portalUrl, 'data' => null];
     }
 
-    // Lahore High Court Principal Seat & Benches (zero-CAPTCHA public case_status_result.php)
-    $lhcBenchMap = [
-        'LHC' => ['L', 'R', 'M', 'B'],
-        'LHC_RAWALPINDI' => ['R'],
-        'LHC_MULTAN' => ['M'],
-        'LHC_BAHAWALPUR' => ['B'],
+    // 1. Lahore High Court — Live 5-Source Parallel Adapter:
+    //    Urgent Cause List + Supplementary Cause List + Regular Cause List + Diary Objection Cases + Last Hearing Status
+    $lhcSeatConfig = [
+        'LHC' => ['bench' => 'L', 'location' => 'All', 'label' => 'Lahore', 'fallbackBenches' => ['R', 'M', 'B']],
+        'LHC_RAWALPINDI' => ['bench' => 'R', 'location' => 'RWPAbid', 'label' => 'Rawalpindi', 'fallbackBenches' => []],
+        'LHC_MULTAN' => ['bench' => 'M', 'location' => 'Mulriaz', 'label' => 'Multan', 'fallbackBenches' => []],
+        'LHC_BAHAWALPUR' => ['bench' => 'B', 'location' => 'bwpsaeed', 'label' => 'Bahawalpur', 'fallbackBenches' => []],
     ];
 
-    if (isset($lhcBenchMap[$courtCode])) {
-        $digitsOnly = preg_replace('/\D+/', '', $caseNumber) ?? '';
-        if ($digitsOnly === '') {
-            return ['success' => false, 'reason' => 'case_not_found_in_html', 'officialPortalUrl' => $portalUrl, 'data' => null];
+    if (isset($lhcSeatConfig[$courtCode])) {
+        $seat = $lhcSeatConfig[$courtCode];
+        $allowedLists = ['all', 'urgent', 'supplementary', 'regular', 'diary_objection', 'last_hearing'];
+        $listMode = in_array($lhcListFilter, $allowedLists, true) ? $lhcListFilter : 'all';
+        $activePortalUrl = ($listMode !== 'all' && isset(LHC_PORTAL_URLS[$listMode]))
+            ? LHC_PORTAL_URLS[$listMode]
+            : LHC_PORTAL_URLS['last_hearing'];
+
+        $hasDigits = (bool)preg_match('/\d/', $caseNumber);
+        $isPartySearch = !$hasDigits;
+        $searchToken = $isPartySearch ? trim($caseNumber) : build_lhc_search_token($caseNumber, $caseYear);
+
+        $tokenLen = function_exists('mb_strlen') ? mb_strlen($searchToken, 'UTF-8') : strlen($searchToken);
+        if ($searchToken === '' || ($isPartySearch && $tokenLen < 3)) {
+            return ['success' => false, 'reason' => 'case_not_found_in_html', 'officialPortalUrl' => $activePortalUrl, 'data' => null];
         }
 
-        $benchToCode = ['L' => 'LHC', 'R' => 'LHC_RAWALPINDI', 'M' => 'LHC_MULTAN', 'B' => 'LHC_BAHAWALPUR'];
-        $lastReason = 'case_not_found_in_html';
+        // Extract primary digits for Diary Objection search (e.g. CM/1/44082/24 -> 44082)
+        $diaryDigits = '';
+        if (!$isPartySearch) {
+            if (preg_match('/(?:^|[\/\-])(\d{2,7})(?:[\/\-]\d{2,4})?$/', trim($caseNumber), $dm)) {
+                $diaryDigits = $dm[1];
+            } elseif (preg_match('/\d+/', $caseNumber, $dm)) {
+                $diaryDigits = $dm[0];
+            }
+        }
 
-        foreach ($lhcBenchMap[$courtCode] as $bench) {
-            $resp = http_fetch_court_portal('https://data.lhc.gov.pk/dynamic/case_status_result.php', [
-                'case_no' => $digitsOnly,
-                'case_year' => $caseYear,
-                'bench' => $bench,
+        $caseParam = $isPartySearch ? '' : $searchToken;
+        $partyParam = $isPartySearch ? $searchToken : '';
+        $locParam = $seat['location'];
+        $primaryBench = $seat['bench'];
+
+        $batchUrls = [];
+        if ($listMode === 'all' || $listMode === 'last_hearing') {
+            $batchUrls['last_hearing'] = 'https://data.lhc.gov.pk/dynamic/case_status_result.php?' . http_build_query([
+                'courtName' => 'All Courts',
+                'bench' => $primaryBench,
+                'caseNumber' => $caseParam,
+                'hearingDate' => '',
+                'partyName' => $partyParam,
             ]);
+        }
+        if ($listMode === 'all' || $listMode === 'urgent') {
+            $batchUrls['urgent'] = 'https://data.lhc.gov.pk/dynamic/cause_list_urgent2_result.php?' . http_build_query([
+                'courtName' => 'All Courts',
+                'bench' => '',
+                'location' => $locParam,
+                'caseNumber' => $caseParam,
+                'lawyerCode' => '',
+                'lawyerName' => '',
+                'partyName' => $partyParam,
+                'lawyer_cnic' => '',
+                'lawyer_mobile' => '',
+            ]);
+        }
+        if ($listMode === 'all' || $listMode === 'supplementary') {
+            $batchUrls['supplementary'] = 'https://data.lhc.gov.pk/dynamic/cause_list_supply_result.php?' . http_build_query([
+                'format1' => 'court',
+                'issueDate' => '',
+                'hearingDate' => '',
+                'courtName' => 'All Courts',
+                'bench' => '',
+                'color' => '0',
+                'location' => $locParam,
+                'caseNumber' => $caseParam,
+                'lawyerCode' => '',
+                'lawyerName' => '',
+                'partyName' => $partyParam,
+                'lawyer_cnic' => '',
+                'lawyer_mobile' => '',
+            ]);
+        }
+        if ($listMode === 'all' || $listMode === 'regular') {
+            $batchUrls['regular'] = 'https://data.lhc.gov.pk/dynamic/cause_list_regular_result.php?' . http_build_query([
+                'weekDay' => '0',
+                'courtName' => 'All Courts',
+                'color' => '0',
+                'location' => $locParam,
+                'bench' => '',
+                'caseNumber' => $caseParam,
+                'lawyerCode' => '',
+                'lawyerName' => '',
+                'partyName' => $partyParam,
+                'lawyer_cnic' => '',
+                'lawyer_mobile' => '',
+            ]);
+        }
+        if ($listMode === 'all' || $listMode === 'diary_objection') {
+            $batchUrls['diary_objection'] = 'https://data.lhc.gov.pk/dynamic/diary_objection_result.php?' . http_build_query([
+                'bench' => $primaryBench,
+                'diaryNumber' => $isPartySearch ? '' : $diaryDigits,
+                'diaryDate' => '',
+                'lawyerCode' => '',
+                'lawyerName' => '',
+                'partyName' => $partyParam,
+            ]);
+        }
 
-            if (!$resp['ok']) {
-                $lastReason = $resp['reason'];
-                if ($lastReason === 'timeout' || $lastReason === 'captcha_or_blocked') {
-                    break;
-                }
-                continue;
+        $responses = http_fetch_court_urls_parallel($batchUrls, 9);
+
+        $anyOk = false;
+        $firstErrorReason = 'http_error';
+        foreach ($responses as $r) {
+            if ($r['ok']) {
+                $anyOk = true;
+            } else {
+                $firstErrorReason = $r['reason'];
             }
+        }
+        if (!$anyOk) {
+            return ['success' => false, 'reason' => $firstErrorReason, 'officialPortalUrl' => $activePortalUrl, 'data' => null];
+        }
 
-            $html = $resp['body'];
-            if (stripos($html, 'No Record Found') !== false || stripos($html, '<table') === false) {
-                continue;
+        $lastHearingRows = (!empty($responses['last_hearing']['ok']))
+            ? lhc_parse_last_hearing_rows($responses['last_hearing']['body'], $searchToken, $isPartySearch)
+            : [];
+        $urgentRows = (!empty($responses['urgent']['ok']))
+            ? lhc_parse_cause_list_rows($responses['urgent']['body'], $searchToken, 'Urgent', $seat['label'], LHC_PORTAL_URLS['urgent'], $isPartySearch)
+            : [];
+        $supplyRows = (!empty($responses['supplementary']['ok']))
+            ? lhc_parse_cause_list_rows($responses['supplementary']['body'], $searchToken, 'Supplementary', $seat['label'], LHC_PORTAL_URLS['supplementary'], $isPartySearch)
+            : [];
+        $regularRows = (!empty($responses['regular']['ok']))
+            ? lhc_parse_cause_list_rows($responses['regular']['body'], $searchToken, 'Regular', $seat['label'], LHC_PORTAL_URLS['regular'], $isPartySearch)
+            : [];
+        $objectionRows = (!empty($responses['diary_objection']['ok']))
+            ? lhc_parse_diary_objection_rows($responses['diary_objection']['body'], $diaryDigits, $seat['label'], $isPartySearch)
+            : [];
+
+        // If "Lahore High Court" (All Benches) selected and Last Hearing / Diary Objection had no hit on Principal Seat (L),
+        // check regional benches R, M, B in parallel!
+        if (
+            !empty($seat['fallbackBenches']) &&
+            count($lastHearingRows) === 0 &&
+            ($listMode === 'all' || $listMode === 'last_hearing' || $listMode === 'diary_objection')
+        ) {
+            $benchLabels = ['R' => 'Rawalpindi', 'M' => 'Multan', 'B' => 'Bahawalpur'];
+            $regionalUrls = [];
+            foreach ($seat['fallbackBenches'] as $rb) {
+                if ($listMode === 'all' || $listMode === 'last_hearing') {
+                    $regionalUrls["lh_{$rb}"] = 'https://data.lhc.gov.pk/dynamic/case_status_result.php?' . http_build_query([
+                        'courtName' => 'All Courts',
+                        'bench' => $rb,
+                        'caseNumber' => $caseParam,
+                        'hearingDate' => '',
+                        'partyName' => $partyParam,
+                    ]);
+                }
+                if ($listMode === 'diary_objection' || ($listMode === 'all' && count($objectionRows) === 0)) {
+                    $regionalUrls["obj_{$rb}"] = 'https://data.lhc.gov.pk/dynamic/diary_objection_result.php?' . http_build_query([
+                        'bench' => $rb,
+                        'diaryNumber' => $isPartySearch ? '' : $diaryDigits,
+                        'diaryDate' => '',
+                        'lawyerCode' => '',
+                        'lawyerName' => '',
+                        'partyName' => $partyParam,
+                    ]);
+                }
             }
-
-            $dom = new DOMDocument();
-            @$dom->loadHTML('<?xml encoding="UTF-8">' . $html);
-            $rows = $dom->getElementsByTagName('tr');
-            $matches = [];
-
-            foreach ($rows as $tr) {
-                $tds = $tr->getElementsByTagName('td');
-                if ($tds->length < 4) continue;
-                $cells = [];
-                foreach ($tds as $td) {
-                    $cells[] = trim((string)preg_replace('/\s+/', ' ', $td->textContent));
+            $regResponses = http_fetch_court_urls_parallel($regionalUrls, 7);
+            foreach ($seat['fallbackBenches'] as $rb) {
+                if (count($lastHearingRows) === 0 && !empty($regResponses["lh_{$rb}"]['ok'])) {
+                    $found = lhc_parse_last_hearing_rows($regResponses["lh_{$rb}"]['body'], $searchToken, $isPartySearch);
+                    if (count($found) > 0) {
+                        $lastHearingRows = $found;
+                    }
                 }
-                if (count($cells) >= 4 && !empty($cells[1])) {
-                    $matches[] = [
-                        'caseTitle' => $cells[1] ?? null,
-                        'petitionerVsRespondent' => $cells[2] ?? ($cells[1] ?? null),
-                        'benchJudge' => $cells[3] ?? null,
-                        'nextHearingDate' => $cells[4] ?? null,
-                        'caseStatus' => $cells[5] ?? 'Active / Listed on LHC Portal',
-                    ];
+                if (count($objectionRows) === 0 && !empty($regResponses["obj_{$rb}"]['ok'])) {
+                    $foundObj = lhc_parse_diary_objection_rows($regResponses["obj_{$rb}"]['body'], $diaryDigits, $benchLabels[$rb] ?? 'Lahore', $isPartySearch);
+                    if (count($foundObj) > 0) {
+                        $objectionRows = $foundObj;
+                    }
                 }
-            }
-
-            if (count($matches) > 0) {
-                $first = $matches[0];
-                $extras = [];
-                foreach (array_slice($matches, 1) as $m) {
-                    $extras[] = [
-                        'caseTitle' => (string)($m['caseTitle'] ?? "{$caseNumber}/{$caseYear}"),
-                        'petitionerVsRespondent' => (string)($m['petitionerVsRespondent'] ?? '—'),
-                        'benchJudge' => (string)($m['benchJudge'] ?? '—'),
-                        'hearingDate' => (string)($m['nextHearingDate'] ?? '—'),
-                        'caseStatus' => (string)($m['caseStatus'] ?? '—'),
-                        'location' => $catalog[$benchToCode[$bench]]['name'] ?? 'Lahore High Court',
-                    ];
-                }
-
-                return [
-                    'success' => true,
-                    'reason' => 'live_parsed',
-                    'officialPortalUrl' => $portalUrl,
-                    'data' => [
-                        'caseTitle' => sanitize_nullable($first['caseTitle'], 300),
-                        'petitionerVsRespondent' => sanitize_nullable($first['petitionerVsRespondent'], 320),
-                        'nextHearingDate' => sanitize_nullable($first['nextHearingDate'], 100),
-                        'benchJudge' => sanitize_nullable($first['benchJudge'], 200),
-                        'caseStatus' => sanitize_nullable($first['caseStatus'], 200),
-                        'resolvedCourtCode' => $benchToCode[$bench] ?? $courtCode,
-                        'additionalMatches' => count($extras) > 0 ? $extras : null,
-                    ],
-                ];
             }
         }
 
-        return ['success' => false, 'reason' => $lastReason, 'officialPortalUrl' => $portalUrl, 'data' => null];
+        // Priority order: Urgent > Supplementary > Regular > Diary Objection > Last Hearing
+        $causeListRows = array_merge($urgentRows, $supplyRows, $regularRows);
+        $merged = lhc_merge_all_results($lastHearingRows, $causeListRows, $objectionRows, $courtCode, $isPartySearch);
+
+        if ($merged !== null) {
+            return [
+                'success' => true,
+                'reason' => 'live_parsed',
+                'officialPortalUrl' => $merged['officialPortalUrl'] ?? $activePortalUrl,
+                'data' => $merged,
+            ];
+        }
+
+        return ['success' => false, 'reason' => 'case_not_found_in_html', 'officialPortalUrl' => $activePortalUrl, 'data' => null];
     }
 
-    // Supreme Court of Pakistan active cause list JSON in hidden input #MainContent_hfJsonData
+    // 2. Supreme Court of Pakistan active cause list JSON in hidden input #MainContent_hfJsonData
     if ($courtCode === 'SCP') {
-        $resp = http_fetch_court_portal('https://scp.gov.pk/CauseListSearch', null, 8);
+        $resp = http_fetch_court_portal('https://scp.gov.pk/CauseListSearch', null, 8, true);
         if (!$resp['ok']) {
             return ['success' => false, 'reason' => $resp['reason'], 'officialPortalUrl' => $portalUrl, 'data' => null];
         }
         if (preg_match('/id=["\']MainContent_hfJsonData["\'][^>]*value=["\']([^"\']+)["\']/i', $resp['body'], $m)) {
             $jsonStr = html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
             $decoded = json_decode($jsonStr, true);
-            if (is_array($decoded)) {
+            if (is_array($decoded) && isset($decoded['Groups']) && is_array($decoded['Groups'])) {
                 $needle = compact_token($caseNumber);
-                foreach ($decoded as $item) {
-                    if (!is_array($item)) continue;
-                    $cNo = compact_token((string)($item['CaseNo'] ?? $item['case_no'] ?? ''));
-                    if ($cNo !== '' && str_contains($cNo, $needle) && ($caseYear === '' || str_contains($cNo, $caseYear))) {
-                        return [
-                            'success' => true,
-                            'reason' => 'live_parsed',
-                            'officialPortalUrl' => $portalUrl,
-                            'data' => [
-                                'caseTitle' => sanitize_nullable((string)($item['CaseNo'] ?? $item['CaseTitle'] ?? ''), 300),
-                                'petitionerVsRespondent' => sanitize_nullable((string)($item['CaseTitle'] ?? $item['Parties'] ?? ''), 320),
-                                'nextHearingDate' => sanitize_nullable((string)($item['HearingDate'] ?? $item['FixationDate'] ?? ''), 100),
-                                'benchJudge' => sanitize_nullable((string)($item['Bench'] ?? $item['CourtRoom'] ?? ''), 200),
-                                'caseStatus' => sanitize_nullable((string)($item['Status'] ?? 'Fixed on Active SCP Cause List'), 200),
-                                'resolvedCourtCode' => 'SCP',
-                                'additionalMatches' => null,
-                            ],
-                        ];
+                foreach ($decoded['Groups'] as $group) {
+                    $benchHeader = sanitize_text(str_replace(["\r\n", "\n"], ' — ', (string)($group['Header'] ?? '')), 200);
+                    foreach ($group['SubGroups'] ?? [] as $sub) {
+                        $subLines = array_values(array_filter(array_map('trim', preg_split('/\r?\n/', (string)($sub['SubHeader'] ?? '')) ?: [])));
+                        $hDate = $subLines[0] ?? '';
+                        $listCode = $subLines[1] ?? '';
+                        foreach ($sub['Cases'] ?? [] as $item) {
+                            $cNoRaw = trim((string)preg_replace('/\s+/', ' ', (string)($item['CaseNo'] ?? '')));
+                            $cNo = compact_token($cNoRaw);
+                            if ($cNo !== '' && str_contains($cNo, $needle) && ($caseYear === '' || str_contains($cNo, $caseYear))) {
+                                $fixTime = trim((string)($item['FixTime'] ?? ''));
+                                $nextHearing = trim($hDate . ($fixTime !== '' ? " at {$fixTime}" : '') . ($listCode !== '' ? " ({$listCode})" : ''));
+                                $sr = trim((string)($item['SNoDisp'] ?? ''));
+                                return [
+                                    'success' => true,
+                                    'reason' => 'live_parsed',
+                                    'officialPortalUrl' => $portalUrl,
+                                    'data' => [
+                                        'caseTitle' => sanitize_nullable($cNoRaw, 300),
+                                        'petitionerVsRespondent' => sanitize_nullable((string)($item['PartiesName'] ?? ''), 320),
+                                        'nextHearingDate' => sanitize_nullable($nextHearing, 120),
+                                        'benchJudge' => sanitize_nullable($benchHeader ?: 'Supreme Court of Pakistan Bench', 240),
+                                        'caseStatus' => sanitize_nullable($sr !== '' ? "Fixed on Supreme Court Cause List (Sr. #{$sr})" : 'Fixed on Supreme Court Cause List', 240),
+                                        'resolvedCourtCode' => 'SCP',
+                                        'additionalMatches' => null,
+                                    ],
+                                ];
+                            }
+                        }
                     }
                 }
             }
@@ -710,6 +1351,10 @@ try {
         $input = $method === 'POST' ? read_json_body(8192) : $_GET;
         $selectedForum = trim((string)($input['court'] ?? 'RLA_CASES'));
         $rawCaseNumber = trim((string)($input['caseNumber'] ?? $input['query'] ?? ''));
+        $lhcListFilter = strtolower(trim((string)($input['lhcList'] ?? 'all')));
+        if (!in_array($lhcListFilter, ['all', 'urgent', 'supplementary', 'regular', 'diary_objection', 'last_hearing'], true)) {
+            $lhcListFilter = 'all';
+        }
 
         $catalog = get_courts_catalog();
         $isRlaForum = $selectedForum === 'RLA_CASES';
@@ -868,8 +1513,13 @@ try {
         $existingRla = $rlaMatch['matches'][0] ?? null;
         $bestDocketItem = $existingRla ? normalize_rla_to_tracker_item($existingRla) : null;
 
-        // Fresh 12-hour external cache hit
-        if ($existingTracked && $existingTracked['source_type'] === 'court_portal' && is_within_12h_cache($existingTracked['last_synced_at'])) {
+        // Fresh 12-hour external cache hit (bypassed when a specific LHC list filter is chosen so live list filtering is exact)
+        if (
+            $lhcListFilter === 'all' &&
+            $existingTracked &&
+            $existingTracked['source_type'] === 'court_portal' &&
+            is_within_12h_cache($existingTracked['last_synced_at'])
+        ) {
             $tItem = normalize_tracked_to_tracker_item($existingTracked);
             $detail = $bestDocketItem ? merge_rla_and_tracked_items($bestDocketItem, $tItem) : $tItem;
             json_response([
@@ -887,7 +1537,8 @@ try {
             ]);
         }
 
-        // Attempt live court lookup if numeric query & supported forum
+        // Attempt live court lookup (supports case numbers, CM/..., diary numbers, and LHC party names!)
+        $isLhcForum = in_array($courtCode, ['LHC', 'LHC_RAWALPINDI', 'LHC_MULTAN', 'LHC_BAHAWALPUR'], true);
         $parsedLookup = has_explicit_year_suffix($rawCaseNumber)
             ? parse_case_number_and_year($rawCaseNumber)
             : ($existingTracked
@@ -896,8 +1547,13 @@ try {
                     ? parse_case_number_and_year($bestDocketItem['caseNumber'] ?: $rawCaseNumber, $bestDocketItem['caseYear'])
                     : parse_case_number_and_year($rawCaseNumber)));
 
-        $liveResult = preg_match('/\d/', $rawCaseNumber)
-            ? attempt_live_court_lookup($courtCode, $parsedLookup['caseNumber'], $parsedLookup['caseYear'])
+        $rawLen = function_exists('mb_strlen') ? mb_strlen($rawCaseNumber, 'UTF-8') : strlen($rawCaseNumber);
+        $canRunLive = (bool)preg_match('/\d/', $rawCaseNumber) || ($isLhcForum && $rawLen >= 3);
+        $liveCaseInput = preg_match('/\d/', $rawCaseNumber) ? $parsedLookup['caseNumber'] : $rawCaseNumber;
+        $liveYearInput = preg_match('/\d/', $rawCaseNumber) ? $parsedLookup['caseYear'] : '';
+
+        $liveResult = $canRunLive
+            ? attempt_live_court_lookup($courtCode, $liveCaseInput, $liveYearInput, $lhcListFilter)
             : ['success' => false, 'reason' => 'not_case_number', 'officialPortalUrl' => $officialPortalUrl, 'data' => null];
 
         if ($liveResult['success'] && is_array($liveResult['data'])) {
@@ -906,24 +1562,50 @@ try {
             $targetCode = $liveResult['data']['resolvedCourtCode'] ?? $courtCode;
             $targetName = $catalog[$targetCode]['name'] ?? $courtMeta['name'];
 
-            $saved = upsert_tracked_case_record($pdo, [
-                'court_code' => $targetCode,
-                'court_name' => $targetName,
-                'case_number' => $parsedLookup['caseNumber'],
-                'case_year' => $parsedLookup['caseYear'],
-                'case_title' => $liveResult['data']['caseTitle'] ?? ($existingTracked['case_title'] ?? null),
-                'petitioner_vs_respondent' => $liveResult['data']['petitionerVsRespondent'] ?? ($existingTracked['petitioner_vs_respondent'] ?? null),
-                'next_hearing_date' => $liveResult['data']['nextHearingDate'] ?? ($existingTracked['next_hearing_date'] ?? null),
-                'bench_judge' => $liveResult['data']['benchJudge'] ?? ($existingTracked['bench_judge'] ?? null),
-                'case_status' => $liveResult['data']['caseStatus'] ?? ($existingTracked['case_status'] ?? null),
-                'source_type' => 'court_portal',
-                'source_portal_url' => $liveResult['officialPortalUrl'] ?: $officialPortalUrl,
-                'last_synced_at' => $nowMysql,
-                'updated_by' => null,
-            ]);
+            $shouldCacheInDb = $lhcListFilter === 'all' && preg_match('/\d/', $rawCaseNumber);
+            if ($shouldCacheInDb) {
+                $saved = upsert_tracked_case_record($pdo, [
+                    'court_code' => $targetCode,
+                    'court_name' => $targetName,
+                    'case_number' => $parsedLookup['caseNumber'],
+                    'case_year' => $parsedLookup['caseYear'],
+                    'case_title' => $liveResult['data']['caseTitle'] ?? ($existingTracked['case_title'] ?? null),
+                    'petitioner_vs_respondent' => $liveResult['data']['petitionerVsRespondent'] ?? ($existingTracked['petitioner_vs_respondent'] ?? null),
+                    'next_hearing_date' => $liveResult['data']['nextHearingDate'] ?? ($existingTracked['next_hearing_date'] ?? null),
+                    'bench_judge' => $liveResult['data']['benchJudge'] ?? ($existingTracked['bench_judge'] ?? null),
+                    'case_status' => $liveResult['data']['caseStatus'] ?? ($existingTracked['case_status'] ?? null),
+                    'source_type' => 'court_portal',
+                    'source_portal_url' => $liveResult['officialPortalUrl'] ?: $officialPortalUrl,
+                    'last_synced_at' => $nowMysql,
+                    'updated_by' => null,
+                ]);
+            } else {
+                $saved = [
+                    'id' => generate_uuid_v4(),
+                    'court_code' => $targetCode,
+                    'court_name' => $targetName,
+                    'case_number' => $liveCaseInput,
+                    'case_year' => $liveYearInput,
+                    'case_title' => $liveResult['data']['caseTitle'] ?? null,
+                    'petitioner_vs_respondent' => $liveResult['data']['petitionerVsRespondent'] ?? null,
+                    'next_hearing_date' => $liveResult['data']['nextHearingDate'] ?? null,
+                    'bench_judge' => $liveResult['data']['benchJudge'] ?? null,
+                    'case_status' => $liveResult['data']['caseStatus'] ?? null,
+                    'source_type' => 'court_portal',
+                    'source_portal_url' => $liveResult['officialPortalUrl'] ?: $officialPortalUrl,
+                    'clerk_notes' => null,
+                    'last_synced_at' => $nowIso,
+                    'updated_by' => null,
+                    'created_at' => $nowIso,
+                    'updated_at' => $nowIso,
+                ];
+            }
 
             $tItem = normalize_tracked_to_tracker_item($saved);
             $detail = $bestDocketItem ? merge_rla_and_tracked_items($bestDocketItem, $tItem) : $tItem;
+            $listNoticeSuffix = $lhcListFilter !== 'all'
+                ? ' (' . ucwords(str_replace('_', ' ', $lhcListFilter)) . ')'
+                : ' across Urgent, Supplementary, Regular, Diary Objections & Last Hearing Status';
 
             json_response([
                 'found' => true,
@@ -932,9 +1614,11 @@ try {
                 'source' => 'live_court_portal',
                 'liveVerificationAvailable' => true,
                 'isManualRecord' => false,
-                'cacheValidUntil' => compute_cache_valid_until($nowIso),
+                'cacheValidUntil' => $shouldCacheInDb ? compute_cache_valid_until($nowIso) : null,
                 'officialPortalUrl' => $saved['source_portal_url'] ?: $officialPortalUrl,
-                'notice' => "Live record retrieved from the official {$targetName} portal and cached for 12 hours.",
+                'notice' => $isLhcForum
+                    ? "Live record retrieved from the official {$targetName} portal{$listNoticeSuffix}."
+                    : "Live record retrieved from the official {$targetName} portal and cached for 12 hours.",
                 'record' => $saved,
                 'detailItem' => $detail,
                 'additionalMatches' => $liveResult['data']['additionalMatches'] ?? null,

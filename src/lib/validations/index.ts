@@ -141,6 +141,17 @@ export type AdminCreateInquiryInput = z.input<typeof adminCreateInquirySchema>;
 // ----------------------------------------------------------------------------
 // 2. COURT CASE TRACKER LOOKUP SCHEMA (POST /api/track-case)
 // ----------------------------------------------------------------------------
+export const LHC_LIST_FILTER_VALUES = [
+  "all",
+  "urgent",
+  "supplementary",
+  "regular",
+  "diary_objection",
+  "last_hearing",
+] as const;
+
+export type LhcListFilterValue = (typeof LHC_LIST_FILTER_VALUES)[number];
+
 export const trackCaseLookupSchema = z.object({
   court: z.enum(TRACKER_FORUM_CODES, {
     error: "Please select a supported court forum or RLA Cases.",
@@ -154,6 +165,7 @@ export const trackCaseLookupSchema = z.object({
       "Case number may only contain letters, digits, spaces, hyphens, slashes, and dots."
     )
     .optional(),
+  lhcList: z.enum(LHC_LIST_FILTER_VALUES).optional(),
 });
 
 export type TrackCaseLookupInput = z.infer<typeof trackCaseLookupSchema>;

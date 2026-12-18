@@ -241,6 +241,7 @@ export async function submitConsultationInquiry(
 export async function trackCasePublic(input: {
   court: string;
   caseNumber: string;
+  lhcList?: string;
 }): Promise<CaseTrackApiResponse> {
   return requestJson<CaseTrackApiResponse>("/cases.php?action=track", {
     method: "POST",
