@@ -115,6 +115,7 @@ export interface CaseTrackApiResponse {
     | "court_list"
     | "not_found";
   liveVerificationAvailable: boolean;
+  liveFailureReason?: string | null;
   isManualRecord: boolean;
   cacheValidUntil: string | null;
   officialPortalUrl: string | null;

@@ -54,10 +54,10 @@ export default defineConfig(({ command }) => {
       strictPort: false,
       proxy: {
         "/api": {
-          target: process.env.VITE_PHP_PROXY_TARGET || "http://127.0.0.1:8000",
+          target: process.env.VITE_PHP_PROXY_TARGET || "http://127.0.0.1:8787",
           changeOrigin: true,
-          timeout: 3000,
-          proxyTimeout: 3000,
+          timeout: 20000,
+          proxyTimeout: 20000,
           configure: (proxy) => {
             proxy.on("error", (_err, _req, res) => {
               if (res && !res.headersSent && typeof res.writeHead === "function") {
@@ -65,7 +65,7 @@ export default defineConfig(({ command }) => {
                 res.end(
                   JSON.stringify({
                     success: false,
-                    error: "Local PHP API server is not running on port 8000.",
+                    error: "Local PHP API server is not running on port 8787.",
                   })
                 );
               }
@@ -73,7 +73,7 @@ export default defineConfig(({ command }) => {
           },
         },
         "/uploads": {
-          target: process.env.VITE_PHP_PROXY_TARGET || "http://127.0.0.1:8000",
+          target: process.env.VITE_PHP_PROXY_TARGET || "http://127.0.0.1:8787",
           changeOrigin: true,
           timeout: 3000,
           proxyTimeout: 3000,

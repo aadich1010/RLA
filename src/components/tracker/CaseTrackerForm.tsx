@@ -18,6 +18,7 @@ import {
   ArrowLeft,
   Eye,
   X,
+  ChevronDown,
 } from "lucide-react";
 import { RLA_CASES_FORUM_CODE, TRACKER_FORUM_OPTIONS } from "@/config/courts";
 import {
@@ -204,33 +205,36 @@ export function CaseTrackerForm() {
           </p>
         </div>
 
-        <div className="grid gap-5 md:grid-cols-12">
+        <div className="grid gap-5 md:grid-cols-12 md:items-end">
           <div className="md:col-span-5">
             <label htmlFor="tracker-court" className="form-label">
               Court Forum <span className="text-red-800">*</span>
             </label>
-            <select
-              id="tracker-court"
-              className="form-input"
-              aria-invalid={Boolean(errors.court)}
-              {...register("court")}
-            >
-              {TRACKER_FORUM_OPTIONS.map((forum) => (
-                <option key={forum.code} value={forum.code}>
-                  {forum.name}
-                </option>
-              ))}
-            </select>
-            {errors.court && (
-              <p className="mt-1.5 text-xs text-red-800">{errors.court.message}</p>
-            )}
+            <div className="relative">
+              <select
+                id="tracker-court"
+                className="form-input h-[48px] appearance-none pr-10"
+                aria-invalid={Boolean(errors.court)}
+                {...register("court")}
+              >
+                {TRACKER_FORUM_OPTIONS.map((forum) => (
+                  <option key={forum.code} value={forum.code}>
+                    {forum.name}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-mutedslate"
+                aria-hidden="true"
+              />
+            </div>
           </div>
 
           <div className="md:col-span-7">
             <label htmlFor="tracker-case-number" className="form-label">
-              Case Number / Diary No. / Party Name{" "}
+              Case No. / Diary / Party{" "}
               <span className="font-normal normal-case tracking-normal text-mutedslate">
-                (Optional — leave blank for full list)
+                (Optional)
               </span>
             </label>
             <input
@@ -238,22 +242,28 @@ export function CaseTrackerForm() {
               type="text"
               placeholder={
                 isRlaSelected
-                  ? "e.g., 520/16, 1-85/2026, 84, or leave blank to show all RLA cases"
+                  ? "e.g., 520/16, 1-85/2026, or leave blank for all RLA cases"
                   : isLhcSelected
-                    ? "e.g., CM/1/44082/24, 78821/26, 68-B-25, Diary No., or Party Name"
-                    : "e.g., 62386/26, 74064, or leave blank to show all court cases"
+                    ? "e.g., CM/2/71336/26, 78821/26, 68-B-25, Party Name, or leave blank"
+                    : "e.g., 62386/26, 74064, or leave blank for full list"
               }
-              className="form-input font-data"
+              className="form-input h-[48px] font-data"
               aria-invalid={Boolean(errors.caseNumber)}
               {...register("caseNumber")}
             />
-            {errors.caseNumber && (
-              <p className="mt-1.5 text-xs text-red-800">
-                {errors.caseNumber.message}
-              </p>
-            )}
           </div>
         </div>
+
+        {(errors.court || errors.caseNumber) && (
+          <div className="mt-2 space-y-1">
+            {errors.court && (
+              <p className="text-xs text-red-800">{errors.court.message}</p>
+            )}
+            {errors.caseNumber && (
+              <p className="text-xs text-red-800">{errors.caseNumber.message}</p>
+            )}
+          </div>
+        )}
 
         <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-midnight/10 pt-5">
           <p className="text-xs text-mutedslate">
@@ -929,14 +939,26 @@ export function CaseTrackerForm() {
         </section>
       )}
 
-      {/* Not Found State */}
+      {/* Not Found / Portal Unreachable State */}
       {result && !result.found && (
         <div className="surface-card p-8 text-center">
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-sm border border-champagne/40 bg-ivory text-champagne">
-            <Info className="h-5 w-5" />
+          <div
+            className={
+              result.liveFailureReason
+                ? "mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-sm border border-amber-700/35 bg-amber-50 text-amber-800"
+                : "mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-sm border border-champagne/40 bg-ivory text-champagne"
+            }
+          >
+            {result.liveFailureReason ? (
+              <ShieldAlert className="h-5 w-5" />
+            ) : (
+              <Info className="h-5 w-5" />
+            )}
           </div>
           <h3 className="font-serif text-xl font-medium text-midnight">
-            No Matching Record Found
+            {result.liveFailureReason
+              ? "Live Court Portal Temporarily Unreachable"
+              : "No Matching Record Found"}
           </h3>
           <p className="mx-auto mt-2.5 max-w-xl text-sm leading-relaxed text-mutedslate">
             {result.notice}

@@ -67,6 +67,7 @@ if (!defined('UPLOAD_PUBLIC_PREFIX')) define('UPLOAD_PUBLIC_PREFIX', '/uploads')
 if (!defined('NOTIFICATION_ADMIN_EMAIL')) define('NOTIFICATION_ADMIN_EMAIL', getenv('RLA_NOTIFICATION_ADMIN_EMAIL') ?: '');
 if (!defined('NOTIFICATION_FROM_EMAIL')) define('NOTIFICATION_FROM_EMAIL', getenv('RLA_NOTIFICATION_FROM_EMAIL') ?: 'no-reply@rehmatlaw.pk');
 if (!defined('COURT_PORTAL_LIVE_ENABLED')) define('COURT_PORTAL_LIVE_ENABLED', true);
+if (!defined('COURT_SYNC_WORKER_KEY')) define('COURT_SYNC_WORKER_KEY', getenv('RLA_COURT_SYNC_WORKER_KEY') ?: '');
 
 // ----------------------------------------------------------------------------
 // 5. GLOBAL RUNTIME HARDENING
@@ -123,7 +124,7 @@ function apply_api_headers(bool $allowPublicCache = false): void
     }
 
     header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');
-    header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
+    header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-Sync-Worker-Key');
 
     if (strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'OPTIONS') {
         http_response_code(204);
@@ -199,6 +200,63 @@ function get_db(): PDO
     }
 
     return $pdo;
+}
+
+/**
+ * Returns the PDO connection if MySQL is available, or null when running in
+ * live-portal-only mode (e.g., local preview without MySQL or transient DB outage).
+ */
+function get_db_optional(): ?PDO
+{
+    static $attempted = false;
+    static $pdo = null;
+
+    if ($pdo instanceof PDO) {
+        return $pdo;
+    }
+    if ($attempted) {
+        return null;
+    }
+    $attempted = true;
+
+    $dsn = sprintf(
+        'mysql:host=%s;port=%s;dbname=%s;charset=%s',
+        DB_HOST,
+        DB_PORT,
+        DB_NAME,
+        DB_CHARSET
+    );
+
+    try {
+        $pdo = new PDO($dsn, DB_USER, DB_PASS, [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+            PDO::ATTR_EMULATE_PREPARES => false,
+            PDO::ATTR_TIMEOUT => 3,
+            PDO::MYSQL_ATTR_INIT_COMMAND => "SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci, time_zone = '+00:00'",
+        ]);
+        return $pdo;
+    } catch (Throwable $e) {
+        error_log('[RLA API] Optional DB connection unavailable: ' . $e->getMessage());
+        return null;
+    }
+}
+
+function get_court_sync_worker_key(): string
+{
+    if (defined('COURT_SYNC_WORKER_KEY') && trim((string)COURT_SYNC_WORKER_KEY) !== '') {
+        return trim((string)COURT_SYNC_WORKER_KEY);
+    }
+    return hash_hmac('sha256', 'rla-court-sync-worker-v1', JWT_SECRET);
+}
+
+function is_valid_sync_worker_request(): bool
+{
+    $provided = trim((string)($_SERVER['HTTP_X_SYNC_WORKER_KEY'] ?? ''));
+    if ($provided !== '' && hash_equals(get_court_sync_worker_key(), $provided)) {
+        return true;
+    }
+    return get_authenticated_admin() !== null;
 }
 
 // ----------------------------------------------------------------------------
