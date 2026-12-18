@@ -18,6 +18,7 @@ import { AlertTriangle, RefreshCw, Scale } from "lucide-react";
 
 import { SiteConfigProvider } from "@/contexts/SiteConfigContext";
 import { AdminAuthProvider } from "@/contexts/AdminAuthContext";
+import { PwaInstallProvider } from "@/contexts/PwaInstallContext";
 
 import { PublicLayout } from "@/pages/PublicLayout";
 import { HomePage } from "@/pages/HomePage";
@@ -191,8 +192,9 @@ export function App() {
   return (
     <BrowserRouter>
       <AppErrorBoundary>
-        <SiteConfigProvider>
-          <AdminAuthProvider>
+        <PwaInstallProvider>
+          <SiteConfigProvider>
+            <AdminAuthProvider>
             <ScrollManager />
             <Suspense fallback={<RouteLoadingFallback />}>
               <Routes>
@@ -248,8 +250,9 @@ export function App() {
                 className: "font-sans text-sm",
               }}
             />
-          </AdminAuthProvider>
-        </SiteConfigProvider>
+            </AdminAuthProvider>
+          </SiteConfigProvider>
+        </PwaInstallProvider>
       </AppErrorBoundary>
     </BrowserRouter>
   );

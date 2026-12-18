@@ -5,6 +5,10 @@
 
 Options -Indexes -MultiViews
 
+<IfModule mod_mime.c>
+    AddType application/manifest+json .webmanifest
+</IfModule>
+
 <IfModule mod_rewrite.c>
     RewriteEngine On
     RewriteBase /
@@ -26,10 +30,10 @@ Options -Indexes -MultiViews
     # 4. Exclude /api/ PHP REST endpoints and /uploads/ media directly from SPA routing
     RewriteRule ^(api|uploads)(/|$) - [L]
 
-    # 5. Resolve relative ./assets/, ./images/, and ./favicon.svg when refreshing nested SPA routes
+    # 5. Resolve relative ./assets/, ./images/, ./icons/, and PWA root assets on nested SPA routes
     #    (e.g., /admin/rla-cases -> ./assets/index-xxxx.js resolves cleanly to /assets/index-xxxx.js)
     RewriteCond %{REQUEST_FILENAME} !-f
-    RewriteRule ^.+/(assets/.+|images/.+|favicon\.svg)$ /$1 [L]
+    RewriteRule ^.+/(assets/.+|images/.+|icons/.+|favicon\.svg|manifest\.webmanifest|sw\.js)$ /$1 [L]
 
     # 6. Serve real static files and directories directly
     RewriteCond %{REQUEST_FILENAME} -f [OR]
@@ -67,9 +71,10 @@ Options -Indexes -MultiViews
     ExpiresActive On
     ExpiresDefault "access plus 1 week"
 
-    # Never cache SPA shell or API responses
+    # Never cache SPA shell, manifest, or API responses
     ExpiresByType text/html "access plus 0 seconds"
     ExpiresByType application/json "access plus 0 seconds"
+    ExpiresByType application/manifest+json "access plus 0 seconds"
 
     # Long cache for hashed Vite JS/CSS bundles and web fonts
     ExpiresByType text/css "access plus 1 year"
@@ -100,11 +105,15 @@ Options -Indexes -MultiViews
         Header set Cache-Control "public, max-age=31536000, immutable"
     </FilesMatch>
 
-    # Always revalidate SPA entry HTML so deployments appear immediately
-    <FilesMatch "^index\.html$">
+    # Always revalidate SPA entry HTML, Service Worker, and Web App Manifest
+    <FilesMatch "^(index\.html|sw\.js|manifest\.webmanifest)$">
         Header set Cache-Control "no-cache, no-store, must-revalidate"
         Header set Pragma "no-cache"
         Header set Expires "0"
+    </FilesMatch>
+
+    <FilesMatch "^sw\.js$">
+        Header set Service-Worker-Allowed "/"
     </FilesMatch>
 </IfModule>
 

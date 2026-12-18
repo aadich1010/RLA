@@ -1,6 +1,7 @@
 import { Outlet } from "react-router-dom";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
+import { InstallAppPrompt } from "@/components/layout/InstallAppPrompt";
 import { LegalNoticePopup } from "@/components/layout/LegalNoticePopup";
 import { LiveContentEditorProvider } from "@/components/editor/LiveContentEditorProvider";
 import { JsonLd } from "@/components/ui/JsonLd";
@@ -30,6 +31,7 @@ export function PublicLayout() {
           <Outlet />
         </main>
         <Footer config={firmConfig} />
+        <InstallAppPrompt />
       </div>
     </LiveContentEditorProvider>
   );

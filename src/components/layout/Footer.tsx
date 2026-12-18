@@ -1,7 +1,8 @@
 import { Link } from "react-router-dom";
-import { Scale, Phone, Mail, MapPin, Clock } from "lucide-react";
+import { Scale, Phone, Mail, MapPin, Clock, Smartphone } from "lucide-react";
 import { PUBLIC_NAV_ITEMS } from "@/config/site";
 import { PRACTICE_AREAS } from "@/config/practice-areas";
+import { usePwaInstall } from "@/contexts/PwaInstallContext";
 import { buildTelUrl } from "@/lib/utils/format";
 import type { ResolvedFirmConfig } from "@/types";
 
@@ -12,6 +13,7 @@ interface FooterProps {
 export function Footer({ config }: FooterProps) {
   const currentYear = new Date().getFullYear();
   const telHref = buildTelUrl(config.phone);
+  const { isInstalled, promptInstall } = usePwaInstall();
 
   return (
     <footer className="border-t border-champagne/25 bg-midnight text-ivory">
@@ -169,12 +171,23 @@ export function Footer({ config }: FooterProps) {
           </div>
         </div>
 
-        {/* Copyright */}
+        {/* Copyright & Install App Action */}
         <div className="mt-6 border-t border-white/10 pt-4">
-          <div className="flex items-center justify-center text-center text-xs text-ivory/55">
+          <div className="flex flex-col items-center justify-between gap-3 text-center text-xs text-ivory/55 sm:flex-row">
             <p>
               &copy; {currentYear} {config.firmName}. All rights reserved.
             </p>
+            {!isInstalled && (
+              <button
+                type="button"
+                data-rla-editor-ui="true"
+                onClick={() => void promptInstall()}
+                className="inline-flex items-center gap-1.5 rounded-sm border border-champagne/40 bg-champagne/10 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-champagne transition-colors hover:border-champagne hover:bg-champagne/20"
+              >
+                <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+                Install App on Mobile
+              </button>
+            )}
           </div>
         </div>
       </div>

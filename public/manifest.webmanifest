@@ -1,0 +1,57 @@
+{
+  "id": "/",
+  "name": "Rehmat Law Associates",
+  "short_name": "Rehmat Law",
+  "description": "Advocates & Corporate Legal Consultants in Lahore — Case Tracking, Cooperative Societies Registry, Legal Insights & Counsel Portal.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
+  "background_color": "#0A1128",
+  "theme_color": "#0A1128",
+  "categories": ["business", "productivity", "reference"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Case Tracking",
+      "short_name": "Track Case",
+      "description": "Look up live court hearing dates and RLA case docket",
+      "url": "/track-case",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Cooperative Societies",
+      "short_name": "Societies",
+      "description": "Search 250 Punjab Cooperative Housing Societies",
+      "url": "/cooperative-societies",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Free Consultation",
+      "short_name": "Contact",
+      "description": "Schedule a legal consultation with our chambers",
+      "url": "/contact",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

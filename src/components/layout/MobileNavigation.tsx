@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
-import { X, ArrowRight, Scale, ChevronDown, Pencil, UserPen } from "lucide-react";
+import { X, ArrowRight, Scale, ChevronDown, Pencil, UserPen, Smartphone } from "lucide-react";
 import { PUBLIC_HEADER_NAV_ITEMS } from "@/config/site";
 import { APP_VERSION_LABEL } from "@/config/version";
 import { cn } from "@/lib/utils/cn";
 import { useLiveContentEditor } from "@/components/editor/LiveContentEditorProvider";
+import { usePwaInstall } from "@/contexts/PwaInstallContext";
 import { AnimatedLockIcon } from "@/components/ui/AnimatedLockIcon";
 
 interface MobileNavigationProps {
@@ -22,6 +23,7 @@ export function MobileNavigation({
 }: MobileNavigationProps) {
   const { isAuthenticatedEditor, isEditMode, setIsEditMode } =
     useLiveContentEditor();
+  const { isInstalled, promptInstall } = usePwaInstall();
   const [expandedDropdowns, setExpandedDropdowns] = useState<
     Record<string, boolean>
   >({});
@@ -258,6 +260,20 @@ export function MobileNavigation({
               {APP_VERSION_LABEL}
             </span>
           </div>
+          {!isInstalled && (
+            <button
+              type="button"
+              data-rla-editor-ui="true"
+              onClick={() => {
+                handleClose();
+                void promptInstall();
+              }}
+              className="mb-3 flex w-full items-center justify-center gap-2 rounded-sm border border-champagne/45 bg-champagne/10 px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-champagne transition-colors hover:bg-champagne/20"
+            >
+              <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+              Install Mobile App
+            </button>
+          )}
           <Link
             to="/contact"
             onClick={handleClose}
