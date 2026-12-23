@@ -36,11 +36,6 @@ import { NotFoundPage } from "@/pages/NotFoundPage";
 const DownloadsPage = lazy(() =>
   import("@/pages/DownloadsPage").then((m) => ({ default: m.DownloadsPage }))
 );
-const DigitalChamberPage = lazy(() =>
-  import("@/pages/DigitalChamberPage").then((m) => ({
-    default: m.DigitalChamberPage,
-  }))
-);
 const MemberLoginPage = lazy(() =>
   import("@/pages/MemberLoginPage").then((m) => ({ default: m.MemberLoginPage }))
 );
@@ -242,7 +237,6 @@ export function App() {
                   <Route path="/" element={<HomePage />} />
                   <Route path="/about" element={<AboutPage />} />
                   <Route path="/services" element={<ServicesPage />} />
-                  <Route path="/ai-chamber" element={<DigitalChamberPage />} />
                   <Route path="/videos" element={<VideosPage />} />
                   <Route
                     path="/cooperative-societies"

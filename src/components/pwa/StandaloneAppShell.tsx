@@ -21,7 +21,6 @@ import type { ResolvedFirmConfig } from "@/types";
 const ROUTE_SCREEN_TITLES: Record<string, string> = {
   "/": "Rehmat Law Associates",
   "/services": "Practice Areas",
-  "/ai-chamber": "AI Digital Chamber",
   "/downloads": "Drafts & Downloads",
   "/track-case": "Court Case Tracking",
   "/cooperative-societies": "Cooperative Societies",
