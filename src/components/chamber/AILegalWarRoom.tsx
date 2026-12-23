@@ -654,6 +654,7 @@ export function AILegalWarRoom() {
                   <circle
                     r="4.2"
                     fill="#F5D78E"
+                    opacity="0"
                     filter="url(#rlaPacketGlow)"
                   >
                     <animateMotion
@@ -661,6 +662,14 @@ export function AILegalWarRoom() {
                       repeatCount="indefinite"
                       begin={seg.begin}
                       path={seg.d}
+                    />
+                    <animate
+                      attributeName="opacity"
+                      values="0;1;1;0"
+                      keyTimes="0;0.12;0.88;1"
+                      dur="1.6s"
+                      begin={seg.begin}
+                      repeatCount="indefinite"
                     />
                   </circle>
                   {/* Directional chevron arrow */}
