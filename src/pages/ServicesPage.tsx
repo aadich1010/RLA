@@ -11,15 +11,18 @@ export function ServicesPage() {
   const { firmConfig: config } = useSiteConfig();
 
   usePageMeta({
-    title: "Practice Areas & Legal Services",
+    fullTitle: "Legal Services in Lahore | Rehmat Law Associates",
     description:
-      "Explore Rehmat Law Associates' legal services in Lahore: corporate & commercial law, constitutional writ petitions, civil & property litigation, criminal defense, family law, taxation & customs (FBR), cooperative housing societies, revenue matters, service matters, legal advisory, drafting, vetting, and revocation.",
+      "Explore 12 practice areas in Lahore: corporate law, High Court writs, property, criminal bail, family, FBR tax & housing societies. Book a consult.",
+    path: "/services",
     firmName: config.firmName,
+    siteUrl: config.siteUrl,
   });
 
   return (
     <>
       <JsonLd
+        id="ld-breadcrumb"
         data={buildBreadcrumbJsonLd(config.siteUrl, [
           { name: "Home", path: "/" },
           { name: "Practice Areas", path: "/services" },
@@ -43,8 +46,9 @@ export function ServicesPage() {
       />
 
       {/* Quick Anchor Directory */}
-      <section
-        aria-label="Practice area navigation"
+      <nav
+        aria-label="Practice area quick navigation"
+        data-pwa-sticky-subnav="true"
         className="sticky top-[68px] z-30 border-b border-midnight/10 bg-white/95 py-3.5 backdrop-blur-md"
       >
         <div className="container flex gap-2 overflow-x-auto pb-1 sm:pb-0">
@@ -58,7 +62,7 @@ export function ServicesPage() {
             </a>
           ))}
         </div>
-      </section>
+      </nav>
 
       {/* Detailed Practice Area Sections */}
       <section className="bg-ivory py-16 lg:py-24">

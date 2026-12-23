@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.rehmatlawassociates.app",
+      "sha256_cert_fingerprints": [
+        "A6:18:AA:57:3D:A3:42:D0:AF:8E:13:5F:56:63:28:C7:12:8F:A1:5C:BE:2A:A3:2D:E0:D9:1C:CE:3B:77:D2:A6"
+      ]
+    }
+  }
+]

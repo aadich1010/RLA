@@ -44,15 +44,19 @@ export function AboutPage() {
   const { firmConfig: config } = useSiteConfig();
 
   usePageMeta({
-    title: "About the Firm",
+    fullTitle: "About Us & Legal Team Lahore | Rehmat Law Associates",
     description:
-      "Learn about Rehmat Law Associates in Lahore, Pakistan — our legal philosophy, institutional standards, client-first commitment, and representation forums.",
+      "Meet Rehmat Law Associates senior partners and Lahore High Court advocates. 25+ years in corporate advisory, litigation & writs. Schedule a visit.",
+    path: "/about",
     firmName: config.firmName,
+    siteUrl: config.siteUrl,
+    ogType: "profile",
   });
 
   return (
     <>
       <JsonLd
+        id="ld-breadcrumb"
         data={buildBreadcrumbJsonLd(config.siteUrl, [
           { name: "Home", path: "/" },
           { name: "About the Firm", path: "/about" },
@@ -152,7 +156,7 @@ export function AboutPage() {
             {PROFESSIONAL_STANDARDS.map((item) => {
               const Icon = item.icon;
               return (
-                <div key={item.title} className="surface-card p-7 sm:p-8">
+                <article key={item.title} className="surface-card p-7 sm:p-8">
                   <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-sm border border-champagne/60 bg-midnight text-champagne shadow-[0_2px_8px_-2px_rgba(10,17,40,0.3)]">
                     <Icon className="h-5 w-5" aria-hidden="true" />
                   </div>
@@ -162,7 +166,7 @@ export function AboutPage() {
                   <p className="mt-2.5 text-sm leading-relaxed text-mutedslate">
                     {item.text}
                   </p>
-                </div>
+                </article>
               );
             })}
           </div>

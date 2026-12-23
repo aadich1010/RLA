@@ -11,6 +11,7 @@ export function HeroSection() {
   return (
     <section
       aria-label="Rehmat Law Associates Hero"
+      data-pwa-hero-stage="true"
       className="relative w-full bg-midnight pt-[68px]"
     >
       {/* 1. FULL-BLEED PARTNERS & LAHORE HIGH COURT HERO WITH INTEGRATED LOWER-TABLE EDITORIAL OVERLAY */}
@@ -55,7 +56,7 @@ export function HeroSection() {
                 </p>
 
                 <h1 className="font-serif text-[1.75rem] font-medium leading-[1.12] tracking-tight text-ivory sm:text-[2.15rem] lg:text-[2.15rem] lg:[text-shadow:0_2px_18px_rgba(6,10,24,0.75)] xl:text-[2.4rem] 2xl:text-[2.65rem]">
-                  Strategic Legal Counsel.
+                  Strategic Legal Counsel.{" "}
                   <span className="block text-champagne">
                     Unwavering Commitment to Justice.
                   </span>
@@ -71,8 +72,8 @@ export function HeroSection() {
               </div>
 
               {/* Direct Conversion CTAs */}
-              <div className="lg:col-span-4">
-                <div className="flex flex-col gap-2.5 sm:flex-row lg:ml-auto lg:w-full lg:max-w-[295px] lg:flex-col">
+              <div className="lg:col-span-4 lg:pr-14 2xl:pr-0">
+                <div className="flex flex-col gap-2.5 sm:flex-row lg:ml-auto lg:w-full lg:max-w-[260px] lg:flex-col xl:max-w-[280px] 2xl:max-w-[295px]">
                   <Link
                     to="/contact"
                     className="btn-gold w-full justify-center px-6 py-3.5 shadow-[0_10px_28px_-10px_rgba(0,0,0,0.65)]"

@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { extractYouTubeId } from "@/lib/youtube";
 import {
+  isSafeGoogleMapsEmbedUrl,
+  normalizeExternalUrl,
+} from "@/lib/utils/sanitize";
+import {
   CASE_FOR_OPTIONS,
   COURT_CODES,
   COURT_NAME_LIST,
@@ -55,6 +59,20 @@ const optionalUrlString = z
       }
     },
     { message: "Please provide a valid http:// or https:// URL." }
+  );
+
+const optionalSocialUrlString = z
+  .string()
+  .trim()
+  .max(500, "URL must not exceed 500 characters.")
+  .optional()
+  .or(z.literal(""))
+  .refine(
+    (val) => {
+      if (!val || val.trim() === "") return true;
+      return normalizeExternalUrl(val) !== "";
+    },
+    { message: "Please enter a valid profile URL (e.g., https://facebook.com/yourpage)." }
   );
 
 // ----------------------------------------------------------------------------
@@ -330,15 +348,6 @@ export const siteSettingsSchema = z.object({
   firmName: z.string().trim().min(2, "Firm name is required.").max(140),
   tagline: z.string().trim().min(5, "Tagline is required.").max(260),
   phone: z.string().trim().max(40).optional().or(z.literal("")),
-  whatsappNumber: z
-    .string()
-    .trim()
-    .max(30)
-    .optional()
-    .or(z.literal(""))
-    .refine((val) => !val || /^[\d+\s()-]{10,30}$/.test(val), {
-      message: "Enter a valid WhatsApp number with country code (e.g., 923001234567).",
-    }),
   email: z
     .string()
     .trim()
@@ -348,11 +357,25 @@ export const siteSettingsSchema = z.object({
     .or(z.literal("")),
   officeAddress: z.string().trim().min(5, "Office address is required.").max(400),
   officeHours: z.string().trim().min(3, "Office hours are required.").max(160),
-  googleMapsEmbedUrl: optionalUrlString,
-  linkedinUrl: optionalUrlString,
-  facebookUrl: optionalUrlString,
-  xUrl: optionalUrlString,
-  youtubeChannelUrl: optionalUrlString,
+  googleMapsEmbedUrl: z
+    .string()
+    .trim()
+    .max(1000, "Google Maps URL is too long.")
+    .optional()
+    .or(z.literal(""))
+    .refine(
+      (val) => !val || val.trim() === "" || isSafeGoogleMapsEmbedUrl(val),
+      {
+        message:
+          "Please provide a valid https://www.google.com/maps/embed URL.",
+      }
+    ),
+  linkedinUrl: optionalSocialUrlString,
+  facebookUrl: optionalSocialUrlString,
+  xUrl: optionalSocialUrlString,
+  youtubeChannelUrl: optionalSocialUrlString,
+  instagramUrl: optionalSocialUrlString,
+  tiktokUrl: optionalSocialUrlString,
   seoDefaultTitle: z.string().trim().min(5).max(160),
   seoDefaultDescription: z.string().trim().min(20).max(320),
   verificationNotice: z.string().trim().max(400).optional().or(z.literal("")),
@@ -469,3 +492,107 @@ export const resetPageContentOverridesSchema = z.object({
       { message: "Invalid page path." }
     ),
 });
+
+// ----------------------------------------------------------------------------
+// 9. ENTERPRISE STRONG PASSWORD & PASSWORD RESET / CHANGE SCHEMAS
+// ----------------------------------------------------------------------------
+export interface PasswordStrengthCheck {
+  id: string;
+  label: string;
+  passed: boolean;
+}
+
+export function getPasswordStrengthChecks(password: string): PasswordStrengthCheck[] {
+  return [
+    {
+      id: "length",
+      label: "At least 8 characters (max 72)",
+      passed: password.length >= 8 && password.length <= 72,
+    },
+    {
+      id: "upper",
+      label: "One uppercase letter (A-Z)",
+      passed: /[A-Z]/.test(password),
+    },
+    {
+      id: "lower",
+      label: "One lowercase letter (a-z)",
+      passed: /[a-z]/.test(password),
+    },
+    {
+      id: "number",
+      label: "One number (0-9)",
+      passed: /[0-9]/.test(password),
+    },
+    {
+      id: "special",
+      label: "One special character (!@#$%^&*)",
+      passed: /[^A-Za-z0-9\s]/.test(password),
+    },
+  ];
+}
+
+export const strongPasswordSchema = z
+  .string()
+  .min(8, "Password must be at least 8 characters long.")
+  .max(72, "Password must not exceed 72 characters.")
+  .regex(/[A-Z]/, "Password must include at least one uppercase letter (A-Z).")
+  .regex(/[a-z]/, "Password must include at least one lowercase letter (a-z).")
+  .regex(/[0-9]/, "Password must include at least one number (0-9).")
+  .regex(
+    /[^A-Za-z0-9\s]/,
+    "Password must include at least one special character (e.g., !@#$%^&*)."
+  );
+
+export const forgotPasswordSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .min(3, "Please enter your account username or email address.")
+    .max(254, "Account identifier is too long.")
+    .refine(
+      (val) => {
+        const lower = val.toLowerCase();
+        if (lower.includes("@")) {
+          return z.string().email().safeParse(lower).success;
+        }
+        return /^[a-z0-9._-]{3,64}$/.test(lower);
+      },
+      { message: "Enter a valid username or email address." }
+    ),
+  scope: z.enum(["admin", "member"]),
+});
+
+export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
+
+export const resetPasswordSchema = z
+  .object({
+    newPassword: strongPasswordSchema,
+    confirmPassword: z.string().min(1, "Please confirm your new password."),
+  })
+  .refine((data) => data.newPassword === data.confirmPassword, {
+    message: "New password and confirmation do not match.",
+    path: ["confirmPassword"],
+  });
+
+export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
+
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z
+      .string()
+      .min(1, "Please enter your current password.")
+      .max(128, "Password is too long."),
+    newPassword: strongPasswordSchema,
+    confirmPassword: z.string().min(1, "Please confirm your new password."),
+  })
+  .refine((data) => data.newPassword === data.confirmPassword, {
+    message: "New password and confirmation do not match.",
+    path: ["confirmPassword"],
+  })
+  .refine((data) => data.currentPassword !== data.newPassword, {
+    message: "New password must be different from your current password.",
+    path: ["newPassword"],
+  });
+
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;

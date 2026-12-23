@@ -68,7 +68,12 @@ export function isTrackedSourcePath(posixRelPath) {
   if (normalized.startsWith("src/")) return true;
 
   if (normalized.startsWith("public/")) {
-    if (normalized === "public/api/config.local.php") return false;
+    if (
+      normalized === "public/api/config.local.php" ||
+      normalized === "public/api/.jwt_secret.php"
+    ) {
+      return false;
+    }
     if (normalized.startsWith("public/uploads/")) {
       return UPLOAD_KEEP_FILES.has(normalized);
     }

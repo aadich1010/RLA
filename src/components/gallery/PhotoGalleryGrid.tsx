@@ -99,6 +99,27 @@ export function PhotoGalleryGrid({ photos }: PhotoGalleryGridProps) {
       </div>
 
       {/* Responsive Editorial Photo Grid */}
+      {filteredPhotos.length === 0 ? (
+        <div className="surface-card flex flex-col items-center justify-center px-6 py-14 text-center">
+          <p className="font-serif text-lg font-medium text-midnight">
+            No Photographs in This Category
+          </p>
+          <p className="mt-1.5 max-w-md text-xs leading-relaxed text-mutedslate">
+            {activeCategory === "All"
+              ? "Photographs added through the Counsel Portal Gallery CMS will appear here automatically."
+              : `No published photographs are currently filed under "${activeCategory}".`}
+          </p>
+          {activeCategory !== "All" && (
+            <button
+              type="button"
+              onClick={() => setActiveCategory("All")}
+              className="btn-outline-navy mt-5 px-4 py-2 text-xs"
+            >
+              Show All Photographs
+            </button>
+          )}
+        </div>
+      ) : (
       <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
         {filteredPhotos.map((photo, index) => (
           <article key={photo.id} className="h-full">
@@ -111,7 +132,13 @@ export function PhotoGalleryGrid({ photos }: PhotoGalleryGridProps) {
               <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#07162E]">
                 <img
                   src={photo.src}
-                  alt={`${photo.title} — ${photo.subtitle}`}
+                  alt={
+                    photo.title.toLowerCase().includes("rehmat law")
+                      ? `${photo.title} — ${photo.subtitle}`
+                      : `${photo.title} — ${photo.subtitle} | Rehmat Law Associates, Lahore`
+                  }
+                  width={photo.width ?? 1200}
+                  height={photo.height ?? 900}
                   loading="lazy"
                   decoding="async"
                   style={{ objectPosition: photo.objectPosition || "50% 25%" }}
@@ -154,6 +181,7 @@ export function PhotoGalleryGrid({ photos }: PhotoGalleryGridProps) {
           </article>
         ))}
       </div>
+      )}
 
       {/* Fullscreen Lightbox Modal */}
       {activePhoto && activeIndex !== null && (
@@ -197,7 +225,13 @@ export function PhotoGalleryGrid({ photos }: PhotoGalleryGridProps) {
             <div className="relative aspect-[16/10] w-full overflow-hidden rounded-sm border border-champagne/35 bg-black shadow-2xl">
               <img
                 src={activePhoto.src}
-                alt={`${activePhoto.title} — ${activePhoto.subtitle}`}
+                alt={
+                  activePhoto.title.toLowerCase().includes("rehmat law")
+                    ? `${activePhoto.title} — ${activePhoto.subtitle}`
+                    : `${activePhoto.title} — ${activePhoto.subtitle} | Rehmat Law Associates, Lahore`
+                }
+                width={activePhoto.width ?? 1200}
+                height={activePhoto.height ?? 900}
                 decoding="async"
                 className="absolute inset-0 h-full w-full object-contain"
               />

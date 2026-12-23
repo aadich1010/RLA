@@ -1,5 +1,5 @@
-# Prevent directory listing and block execution of any script inside /uploads/
-Options -Indexes
+# Prevent directory listing and strictly block script/active-content execution inside /uploads/
+Options -Indexes -ExecCGI
 
 <IfModule mod_php.c>
   php_flag engine off
@@ -8,7 +8,7 @@ Options -Indexes
   php_flag engine off
 </IfModule>
 
-<FilesMatch "\.(php|phtml|php3|php4|php5|php7|php8|phar|cgi|pl|py|jsp|asp|aspx|sh|exe|htaccess)$">
+<FilesMatch "\.(php|phtml|php3|php4|php5|php7|php8|phar|cgi|pl|py|jsp|asp|aspx|sh|exe|svg|svgz|htm|xhtml|shtml|js|mjs|htaccess)$">
   <IfModule mod_authz_core.c>
     Require all denied
   </IfModule>
@@ -19,5 +19,7 @@ Options -Indexes
 </FilesMatch>
 
 <IfModule mod_headers.c>
-  Header set X-Content-Type-Options "nosniff"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Content-Security-Policy "default-src 'none'; img-src 'self'; media-src 'self'; object-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'"
 </IfModule>

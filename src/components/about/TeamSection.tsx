@@ -81,7 +81,9 @@ function LeadershipCard({ member }: { member: TeamMember }) {
           {member.photo ? (
             <img
               src={member.photo}
-              alt={`${member.name} — ${member.designation}`}
+              alt={`${member.name}, ${member.designation} at Rehmat Law Associates, Lahore`}
+              width={member.photoWidth ?? 1064}
+              height={member.photoHeight ?? 1280}
               loading="lazy"
               decoding="async"
               style={{ objectPosition: member.photoPosition || "50% 15%" }}
@@ -145,7 +147,9 @@ function PortraitCounselCard({ member }: { member: TeamMember }) {
             <>
               <img
                 src={member.photo}
-                alt={`${member.name} — ${member.designation}`}
+                alt={`${member.name}, ${member.designation} at Rehmat Law Associates, Lahore`}
+                width={member.photoWidth ?? 864}
+                height={member.photoHeight ?? 1152}
                 loading="lazy"
                 decoding="async"
                 style={{ objectPosition: member.photoPosition || "50% 15%" }}
@@ -238,9 +242,9 @@ export function TeamSection() {
         {counselMembers.length > 0 && (
           <div className="mt-12">
             <div className="mb-6 flex items-center gap-4">
-              <h3 className="text-[11px] font-semibold uppercase tracking-[0.22em] text-midnight/80">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-midnight/80">
                 Advocates &amp; Associate Counsel
-              </h3>
+              </p>
               <span
                 aria-hidden="true"
                 className="h-px flex-1 bg-midnight/10"

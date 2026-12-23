@@ -416,53 +416,57 @@ export function RlaCasesManager({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (saving) return;
     setSaving(true);
 
-    const formData = new FormData();
-    if (editing) formData.set("id", editing.id);
-    formData.set("caseNumber", caseNumber);
-    formData.set("petitionerName", petitionerName);
-    formData.set("respondentName", respondentName);
-    formData.set("petitionerBold", String(petitionerBold));
-    formData.set("respondentBold", String(respondentBold));
-    formData.set("referredByName", referredByName);
-    formData.set("referredByPhone", referredByPhone);
-    formData.set("courtName", courtName);
-    formData.set("location", location);
-    for (const dateVal of previousHearingDates) {
-      const trimmed = dateVal.trim();
-      if (trimmed) {
-        formData.append("previousHearingDates[]", trimmed);
+    try {
+      const formData = new FormData();
+      if (editing) formData.set("id", editing.id);
+      formData.set("caseNumber", caseNumber);
+      formData.set("petitionerName", petitionerName);
+      formData.set("respondentName", respondentName);
+      formData.set("petitionerBold", String(petitionerBold));
+      formData.set("respondentBold", String(respondentBold));
+      formData.set("referredByName", referredByName);
+      formData.set("referredByPhone", referredByPhone);
+      formData.set("courtName", courtName);
+      formData.set("location", location);
+      for (const dateVal of previousHearingDates) {
+        const trimmed = dateVal.trim();
+        if (trimmed) {
+          formData.append("previousHearingDates[]", trimmed);
+        }
       }
-    }
-    formData.set("currentHearingDate", currentHearingDate);
-    formData.set("nextHearingDate", nextHearingDate);
-    formData.set("caseFor", caseFor);
-    formData.set("category", category);
-    formData.set("year", year);
-    formData.set("summary", summary);
-    formData.set("outcome", outcome);
-    formData.set("isPublished", String(isPublished));
-    formData.set("removePdf", String(removePdf));
-    if (selectedPdf) {
-      formData.set("pdfFile", selectedPdf);
-    }
+      formData.set("currentHearingDate", currentHearingDate);
+      formData.set("nextHearingDate", nextHearingDate);
+      formData.set("caseFor", caseFor);
+      formData.set("category", category);
+      formData.set("year", year);
+      formData.set("summary", summary);
+      formData.set("outcome", outcome);
+      formData.set("isPublished", String(isPublished));
+      formData.set("removePdf", String(removePdf));
+      if (selectedPdf) {
+        formData.set("pdfFile", selectedPdf);
+      }
 
-    const res = await saveRlaCaseApi(formData);
-    setSaving(false);
+      const res = await saveRlaCaseApi(formData);
 
-    if (!res.success) {
-      toast.error(res.error || "Could not save RLA case record.");
-      return;
+      if (!res.success) {
+        toast.error(res.error || "Could not save RLA case record.");
+        return;
+      }
+
+      toast.success(
+        editing
+          ? `RLA Case Sr. No. ${res.data?.serial_number ?? editing.serial_number} updated successfully.`
+          : `New RLA case added (Sr. No. ${res.data?.serial_number ?? nextSerialNumber}).`
+      );
+      setModalOpen(false);
+      bumpDataRevision();
+    } finally {
+      setSaving(false);
     }
-
-    toast.success(
-      editing
-        ? `RLA Case Sr. No. ${res.data?.serial_number ?? editing.serial_number} updated successfully.`
-        : `New RLA case added (Sr. No. ${res.data?.serial_number ?? nextSerialNumber}).`
-    );
-    setModalOpen(false);
-    bumpDataRevision();
   }
 
   async function handleTogglePublish(item: RlaCaseRow) {
@@ -478,19 +482,22 @@ export function RlaCasesManager({
   }
 
   async function handleDelete(verifiedPassword: string) {
-    if (!deleteTarget) return;
+    if (!deleteTarget || deleting) return;
     setDeleting(true);
-    const res = await deleteRlaCaseApi(deleteTarget.id, verifiedPassword);
-    setDeleting(false);
+    try {
+      const res = await deleteRlaCaseApi(deleteTarget.id, verifiedPassword);
 
-    if (!res.success) {
-      toast.error(res.error || "Failed to delete RLA case.");
-      return;
+      if (!res.success) {
+        toast.error(res.error || "Failed to delete RLA case.");
+        return;
+      }
+      toast.success("RLA case moved to Deleted Cases folder.");
+      setDeleteTarget(null);
+      if (previewTarget?.id === deleteTarget.id) setPreviewTarget(null);
+      bumpDataRevision();
+    } finally {
+      setDeleting(false);
     }
-    toast.success("RLA case moved to Deleted Cases folder.");
-    setDeleteTarget(null);
-    if (previewTarget?.id === deleteTarget.id) setPreviewTarget(null);
-    bumpDataRevision();
   }
 
   function buildPageHref(page: number) {

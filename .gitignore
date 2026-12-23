@@ -10,12 +10,10 @@
 
 # Local Secrets & Untracked PHP Overrides
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-.env.worker
+.env.*
+!.env.example
 public/api/config.local.php
+public/api/.jwt_secret.php
 supabase_data_backup.sql
 HOSTINGER_COMPLETE_DB.sql
 

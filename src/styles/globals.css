@@ -107,6 +107,14 @@
   .form-label {
     @apply mb-1.5 block text-xs font-semibold uppercase tracking-[0.12em] text-midnight/85;
   }
+
+  .font-urdu {
+    font-family: "Noto Nastaliq Urdu", "Jameel Noori Nastaleeq", "Alvi Nastaleeq", "Nafees Nastaleeq", Tahoma, serif;
+    direction: rtl;
+    text-align: right;
+    line-height: 2.35;
+    word-spacing: 0.08em;
+  }
 }
 
 @keyframes lock-shackle-cycle {
@@ -152,6 +160,7 @@ html[data-rla-live-edit="true"] main span,
 html[data-rla-live-edit="true"] main strong,
 html[data-rla-live-edit="true"] main input,
 html[data-rla-live-edit="true"] main textarea,
+html[data-rla-live-edit="true"] footer h2,
 html[data-rla-live-edit="true"] footer h3,
 html[data-rla-live-edit="true"] footer p,
 html[data-rla-live-edit="true"] footer span,
@@ -172,4 +181,100 @@ html[data-rla-live-edit="true"] footer a {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* ============================================================================
+ * STANDALONE PWA & GOOGLE PLAY STORE TWA NATIVE MOBILE APP SHELL
+ * ============================================================================
+ * Activates automatically via CSS media query AND JS attribute when opened
+ * as an installed Home Screen / Play Store app — leaving desktop web intact.
+ */
+@media all and (display-mode: standalone) {
+  html,
+  body {
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  [data-web-only-chrome="true"] {
+    display: none !important;
+  }
+
+  header,
+  nav,
+  button,
+  a,
+  [role="button"],
+  [role="tab"] {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  input,
+  textarea {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
+  main[data-pwa-main="true"] {
+    padding-top: calc(3.5rem + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(4.25rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  [data-pwa-hero-stage="true"] {
+    padding-top: 0 !important;
+  }
+
+  [data-pwa-page-header="true"] {
+    padding-top: 1rem !important;
+  }
+
+  [data-pwa-sticky-subnav="true"] {
+    top: calc(3.5rem + env(safe-area-inset-top, 0px)) !important;
+  }
+}
+
+html[data-pwa-standalone="true"],
+html[data-pwa-standalone="true"] body {
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html[data-pwa-standalone="true"] [data-web-only-chrome="true"] {
+  display: none !important;
+}
+
+html[data-pwa-standalone="true"] header,
+html[data-pwa-standalone="true"] nav,
+html[data-pwa-standalone="true"] button,
+html[data-pwa-standalone="true"] a,
+html[data-pwa-standalone="true"] [role="button"],
+html[data-pwa-standalone="true"] [role="tab"] {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+html[data-pwa-standalone="true"] input,
+html[data-pwa-standalone="true"] textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+html[data-pwa-standalone="true"] main[data-pwa-main="true"] {
+  padding-top: calc(3.5rem + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(4.25rem + env(safe-area-inset-bottom, 0px));
+}
+
+html[data-pwa-standalone="true"] [data-pwa-hero-stage="true"] {
+  padding-top: 0 !important;
+}
+
+html[data-pwa-standalone="true"] [data-pwa-page-header="true"] {
+  padding-top: 1rem !important;
+}
+
+html[data-pwa-standalone="true"] [data-pwa-sticky-subnav="true"] {
+  top: calc(3.5rem + env(safe-area-inset-top, 0px)) !important;
 }

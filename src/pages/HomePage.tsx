@@ -20,6 +20,8 @@ import {
 } from "lucide-react";
 import { HeroSection } from "@/components/home/HeroSection";
 import { VideoGallerySection } from "@/components/videos/VideoGallerySection";
+import { HomeSocialSection } from "@/components/social/SocialProfiles";
+import { AndroidAppBanner } from "@/components/pwa/AndroidAppBanner";
 import { PRACTICE_AREAS } from "@/config/practice-areas";
 import { REPRESENTATION_FORUMS } from "@/config/site";
 import {
@@ -51,9 +53,12 @@ export function HomePage() {
   const { firmConfig, latestVideos } = useSiteConfig();
 
   usePageMeta({
-    title: "Advocates & Corporate Legal Consultants in Lahore",
-    description: firmConfig.seoDefaultDescription,
+    fullTitle: "Rehmat Law Associates | Corporate & Civil Lawyers Lahore",
+    description:
+      "Trusted advocates & corporate legal consultants in Lahore. High Court writs, civil, property, family & tax law. Book a confidential consultation today.",
+    path: "/",
     firmName: firmConfig.firmName,
+    siteUrl: firmConfig.siteUrl,
   });
 
   const galleryVideos: GalleryVideoItem[] =
@@ -112,7 +117,7 @@ export function HomePage() {
               const indexLabel = String(index + 1).padStart(2, "0");
 
               return (
-                <div
+                <article
                   key={forum.name}
                   className="group relative flex h-full flex-col rounded-sm border border-midnight/10 border-t-2 border-t-champagne/60 bg-ivory/60 p-5 shadow-editorial transition-all duration-300 hover:-translate-y-0.5 hover:border-champagne/45 hover:border-t-champagne hover:bg-white hover:shadow-editorial-lg"
                 >
@@ -135,7 +140,7 @@ export function HomePage() {
                   <p className="mt-1.5 text-xs leading-relaxed text-mutedslate">
                     {forum.subtitle}
                   </p>
-                </div>
+                </article>
               );
             })}
           </div>
@@ -250,6 +255,12 @@ export function HomePage() {
 
       {/* 5. RESPONSIVE 3-COLUMN VIDEO GALLERY SECTION (#videos-section) */}
       <VideoGallerySection videos={galleryVideos} viewAllHref="/videos" />
+
+      {/* 6. OFFICIAL SOCIAL MEDIA CHANNELS (AUTO-LINKED FROM SITE SETTINGS) */}
+      <HomeSocialSection config={firmConfig} />
+
+      {/* 7. OFFICIAL ANDROID APK & MOBILE APP DOWNLOAD BANNER */}
+      <AndroidAppBanner firmName={firmConfig.firmName} />
     </>
   );
 }

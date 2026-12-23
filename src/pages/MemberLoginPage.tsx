@@ -83,8 +83,8 @@ export function MemberLoginPage() {
             <div className="flex items-start gap-2">
               <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-champagne" />
               <p>
-                Strictly restricted to authorized Live Website Editor accounts (
-                <code className="font-data">member_users</code>).
+                Strictly restricted to authorized Live Website Editor accounts
+                with brute-force lockout protection and CSRF verification.
               </p>
             </div>
           </div>

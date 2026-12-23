@@ -33,8 +33,21 @@ import { NotFoundPage } from "@/pages/NotFoundPage";
 
 // Lazy-loaded Counsel Portal & DevOps Editor routes so public visitors
 // never download Admin CMS, Recharts, or jsPDF bundles.
+const DownloadsPage = lazy(() =>
+  import("@/pages/DownloadsPage").then((m) => ({ default: m.DownloadsPage }))
+);
 const MemberLoginPage = lazy(() =>
   import("@/pages/MemberLoginPage").then((m) => ({ default: m.MemberLoginPage }))
+);
+const ForgotPasswordPage = lazy(() =>
+  import("@/pages/ForgotPasswordPage").then((m) => ({
+    default: m.ForgotPasswordPage,
+  }))
+);
+const ResetPasswordPage = lazy(() =>
+  import("@/pages/ResetPasswordPage").then((m) => ({
+    default: m.ResetPasswordPage,
+  }))
 );
 const AdminLoginPage = lazy(() =>
   import("@/pages/admin/AdminLoginPage").then((m) => ({
@@ -71,6 +84,16 @@ const AdminVideosPage = lazy(() =>
     default: m.AdminVideosPage,
   }))
 );
+const AdminDownloadsPage = lazy(() =>
+  import("@/pages/admin/AdminDownloadsPage").then((m) => ({
+    default: m.AdminDownloadsPage,
+  }))
+);
+const AdminGalleryPage = lazy(() =>
+  import("@/pages/admin/AdminGalleryPage").then((m) => ({
+    default: m.AdminGalleryPage,
+  }))
+);
 const AdminSocietiesPage = lazy(() =>
   import("@/pages/admin/AdminSocietiesPage").then((m) => ({
     default: m.AdminSocietiesPage,
@@ -101,16 +124,22 @@ function RouteLoadingFallback() {
 }
 
 class AppErrorBoundary extends Component<
-  { children: ReactNode },
+  { children: ReactNode; resetKey?: string },
   { hasError: boolean }
 > {
-  constructor(props: { children: ReactNode }) {
+  constructor(props: { children: ReactNode; resetKey?: string }) {
     super(props);
     this.state = { hasError: false };
   }
 
   static getDerivedStateFromError(): { hasError: boolean } {
     return { hasError: true };
+  }
+
+  override componentDidUpdate(prevProps: { resetKey?: string }) {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false });
+    }
   }
 
   override componentDidCatch(error: Error, info: ErrorInfo) {
@@ -188,10 +217,15 @@ function ScrollManager() {
   return null;
 }
 
+function RouteAwareErrorBoundary({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  return <AppErrorBoundary resetKey={pathname}>{children}</AppErrorBoundary>;
+}
+
 export function App() {
   return (
     <BrowserRouter>
-      <AppErrorBoundary>
+      <RouteAwareErrorBoundary>
         <PwaInstallProvider>
           <SiteConfigProvider>
             <AdminAuthProvider>
@@ -209,12 +243,17 @@ export function App() {
                     element={<CooperativeSocietiesPage />}
                   />
                   <Route path="/track-case" element={<TrackCasePage />} />
+                  <Route path="/downloads" element={<DownloadsPage />} />
                   <Route path="/gallery" element={<GalleryPage />} />
                   <Route path="/contact" element={<ContactPage />} />
                 </Route>
 
                 {/* DevOps Live Website Editor Sign-In */}
                 <Route path="/member/login" element={<MemberLoginPage />} />
+
+                {/* Password Recovery Routes (Counsel Portal & DevOps Editor) */}
+                <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                <Route path="/reset-password" element={<ResetPasswordPage />} />
 
                 {/* Counsel Portal / Admin CMS Sign-In */}
                 <Route path="/admin/login" element={<AdminLoginPage />} />
@@ -225,7 +264,9 @@ export function App() {
                   <Route path="rla-cases" element={<AdminRlaCasesPage />} />
                   <Route path="tracker" element={<AdminTrackerPage />} />
                   <Route path="inquiries" element={<AdminInquiriesPage />} />
+                  <Route path="downloads" element={<AdminDownloadsPage />} />
                   <Route path="videos" element={<AdminVideosPage />} />
+                  <Route path="gallery" element={<AdminGalleryPage />} />
                   <Route
                     path="cooperative-societies"
                     element={<AdminSocietiesPage />}
@@ -253,7 +294,7 @@ export function App() {
             </AdminAuthProvider>
           </SiteConfigProvider>
         </PwaInstallProvider>
-      </AppErrorBoundary>
+      </RouteAwareErrorBoundary>
     </BrowserRouter>
   );
 }

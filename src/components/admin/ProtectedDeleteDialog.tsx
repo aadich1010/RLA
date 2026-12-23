@@ -45,6 +45,7 @@ function ProtectedDeleteDialogBody({
 
   async function handleVerifyPassword(e: React.FormEvent) {
     e.preventDefault();
+    if (verifying || isLoading) return;
     if (!password.trim()) {
       setPasswordError("Please enter your administrator password.");
       return;
@@ -52,18 +53,20 @@ function ProtectedDeleteDialogBody({
 
     setVerifying(true);
     setPasswordError(null);
-    const res = await verifyAdminPasswordApi(password);
-    setVerifying(false);
-
-    if (!res.success) {
-      setPasswordError(res.error || "Incorrect administrator password.");
-      return;
+    try {
+      const res = await verifyAdminPasswordApi(password);
+      if (!res.success) {
+        setPasswordError(res.error || "Incorrect administrator password.");
+        return;
+      }
+      setStep(3);
+    } finally {
+      setVerifying(false);
     }
-
-    setStep(3);
   }
 
   async function handleFinalConfirm() {
+    if (verifying || isLoading) return;
     await onConfirmDelete(password);
   }
 

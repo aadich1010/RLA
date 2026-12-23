@@ -73,7 +73,9 @@ export function VideoCard({ video }: VideoCardProps) {
             {thumbnailUrl ? (
               <img
                 src={thumbnailUrl}
-                alt={displayTitle}
+                alt={`${displayTitle} — Legal insight video by Rehmat Law Associates, Lahore`}
+                width={480}
+                height={360}
                 loading="lazy"
                 decoding="async"
                 className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
@@ -113,9 +115,9 @@ export function VideoCard({ video }: VideoCardProps) {
             </span>
           </div>
 
-          <h3 className="font-serif text-lg font-medium leading-snug text-midnight">
+          <h2 className="font-serif text-lg font-medium leading-snug text-midnight">
             {displayTitle}
-          </h3>
+          </h2>
 
           {video.description && (
             <p className="mt-2.5 line-clamp-3 text-sm leading-relaxed text-mutedslate">

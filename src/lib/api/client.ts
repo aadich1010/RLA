@@ -30,12 +30,55 @@ import type {
   BackupRestoreResponse,
   ChambersBackupPayload,
 } from "@/lib/backup/types";
-import type { GalleryPhotoItem } from "@/config/gallery";
+import type { GalleryCategory, GalleryPhotoItem } from "@/config/gallery";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/+$/, "");
 
-const ADMIN_TOKEN_KEY = "rla_admin_token";
-const MEMBER_TOKEN_KEY = "rla_member_token";
+const LEGACY_ADMIN_TOKEN_KEY = "rla_admin_token";
+const LEGACY_MEMBER_TOKEN_KEY = "rla_member_token";
+const CSRF_COOKIE_NAME = "rla_csrf_token";
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code?: string;
+  readonly retryAfterSeconds?: number;
+  readonly lockedUntil?: string;
+  readonly remainingAttempts?: number;
+  readonly passwordErrors?: string[];
+
+  constructor(
+    message: string,
+    status: number,
+    meta?: {
+      code?: string;
+      retryAfterSeconds?: number;
+      lockedUntil?: string;
+      remainingAttempts?: number;
+      passwordErrors?: string[];
+    }
+  ) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = meta?.code;
+    this.retryAfterSeconds = meta?.retryAfterSeconds;
+    this.lockedUntil = meta?.lockedUntil;
+    this.remainingAttempts = meta?.remainingAttempts;
+    this.passwordErrors = meta?.passwordErrors;
+  }
+}
+
+// Clear any legacy sessionStorage JWT keys immediately on module load
+// (sessions now rely strictly on HttpOnly; Secure; SameSite=Strict cookies).
+try {
+  if (typeof window !== "undefined" && window.sessionStorage) {
+    window.sessionStorage.removeItem(LEGACY_ADMIN_TOKEN_KEY);
+    window.sessionStorage.removeItem(LEGACY_MEMBER_TOKEN_KEY);
+  }
+} catch {
+  // Ignore restricted storage contexts
+}
 
 export interface AdminUserProfile {
   id: string;
@@ -58,33 +101,80 @@ export interface AdminLiveLookupResult {
   additionalMatches?: AdditionalTrackedMatch[];
 }
 
-export function getStoredToken(scope: "admin" | "member"): string | null {
-  try {
-    return window.sessionStorage.getItem(
-      scope === "admin" ? ADMIN_TOKEN_KEY : MEMBER_TOKEN_KEY
-    );
-  } catch {
-    return null;
-  }
+export interface RateLimitedActionMeta {
+  retryAfterSeconds?: number;
+  lockedUntil?: string;
+  remainingAttempts?: number;
 }
 
-export function setStoredToken(scope: "admin" | "member", token: string | null): void {
-  try {
-    const key = scope === "admin" ? ADMIN_TOKEN_KEY : MEMBER_TOKEN_KEY;
-    if (token) {
-      window.sessionStorage.setItem(key, token);
-    } else {
-      window.sessionStorage.removeItem(key);
+let inMemoryCsrfToken: string | null = null;
+let csrfBootstrapPromise: Promise<string | null> | null = null;
+
+function readCookieValue(name: string): string | null {
+  if (typeof document === "undefined" || !document.cookie) return null;
+  const prefix = `${name}=`;
+  const parts = document.cookie.split(";");
+  for (const part of parts) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      return decodeURIComponent(trimmed.slice(prefix.length));
     }
-  } catch {
-    // Ignore storage restriction errors; HttpOnly cookie remains active
   }
+  return null;
 }
 
-function authHeaders(scope?: "admin" | "member"): Record<string, string> {
-  if (!scope) return {};
-  const token = getStoredToken(scope);
-  return token ? { Authorization: `Bearer ${token}` } : {};
+function getCurrentCsrfToken(): string | null {
+  return readCookieValue(CSRF_COOKIE_NAME) || inMemoryCsrfToken;
+}
+
+export async function ensureCsrfToken(forceRefresh = false): Promise<string | null> {
+  if (!forceRefresh) {
+    const existing = getCurrentCsrfToken();
+    if (existing && /^[a-f0-9]{64}$/.test(existing)) {
+      return existing;
+    }
+  }
+  if (csrfBootstrapPromise) {
+    return csrfBootstrapPromise;
+  }
+  csrfBootstrapPromise = (async () => {
+    try {
+      const res = await fetch(`${API_BASE}/auth.php?action=csrf`, {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        credentials: "include",
+        cache: "no-store",
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as { csrfToken?: string };
+      if (data?.csrfToken) {
+        inMemoryCsrfToken = data.csrfToken;
+        return data.csrfToken;
+      }
+      return readCookieValue(CSRF_COOKIE_NAME);
+    } catch {
+      return null;
+    } finally {
+      csrfBootstrapPromise = null;
+    }
+  })();
+  return csrfBootstrapPromise;
+}
+
+/**
+ * Legacy compatibility no-ops (tokens are strictly stored in HttpOnly cookies, never JS storage).
+ */
+export function getStoredToken(_scope: "admin" | "member"): string | null {
+  return null;
+}
+
+export function setStoredToken(_scope: "admin" | "member", _token: string | null): void {
+  try {
+    window.sessionStorage.removeItem(LEGACY_ADMIN_TOKEN_KEY);
+    window.sessionStorage.removeItem(LEGACY_MEMBER_TOKEN_KEY);
+  } catch {
+    // Ignore
+  }
 }
 
 async function requestJson<T>(
@@ -94,12 +184,21 @@ async function requestJson<T>(
     body?: unknown;
     formData?: FormData;
     auth?: "admin" | "member";
+    _csrfRetried?: boolean;
   } = {}
 ): Promise<T> {
+  const method = (options.method ?? "GET").toUpperCase();
   const headers: Record<string, string> = {
     Accept: "application/json",
-    ...authHeaders(options.auth),
+    "X-Requested-With": "XMLHttpRequest",
   };
+
+  if (MUTATING_METHODS.has(method)) {
+    const csrfToken = await ensureCsrfToken(Boolean(options._csrfRetried));
+    if (csrfToken) {
+      headers["X-CSRF-Token"] = csrfToken;
+    }
+  }
 
   let fetchBody: BodyInit | undefined;
   if (options.formData) {
@@ -110,7 +209,7 @@ async function requestJson<T>(
   }
 
   const res = await fetch(`${API_BASE}${path}`, {
-    method: options.method ?? "GET",
+    method,
     headers,
     body: fetchBody,
     credentials: "include",
@@ -122,16 +221,74 @@ async function requestJson<T>(
   try {
     parsed = text ? JSON.parse(text) : {};
   } catch {
-    throw new Error(
-      res.ok
-        ? "Server returned an unexpected response."
-        : `Server error (${res.status}). Check PHP API deployment.`
-    );
+    if (res.ok) {
+      throw new ApiError("Server returned an unexpected response.", res.status);
+    }
+    if (res.status === 504) {
+      throw new ApiError(
+        "The server timed out while contacting the live court portal (504). Please try again in a moment.",
+        504
+      );
+    }
+    if (res.status === 502 || res.status === 503) {
+      throw new ApiError(
+        `The server is temporarily unavailable (${res.status}). Please try again shortly.`,
+        res.status
+      );
+    }
+    throw new ApiError(`Server error (${res.status}). Please try again shortly.`, res.status);
   }
 
   if (!res.ok) {
-    const errObj = parsed as { error?: string; message?: string };
-    throw new Error(errObj.error || errObj.message || `Request failed (${res.status}).`);
+    const errObj = parsed as {
+      error?: string;
+      message?: string;
+      code?: string;
+      retryAfterSeconds?: number;
+      lockedUntil?: string;
+      remainingAttempts?: number;
+      passwordErrors?: string[];
+    };
+
+    // Transparent one-time retry if CSRF cookie was rotated in another tab
+    if (
+      res.status === 403 &&
+      errObj.code === "CSRF_INVALID" &&
+      MUTATING_METHODS.has(method) &&
+      !options._csrfRetried
+    ) {
+      inMemoryCsrfToken = null;
+      return requestJson<T>(path, { ...options, _csrfRetried: true });
+    }
+
+    const retryHeader = res.headers.get("Retry-After");
+    const retryAfterSeconds =
+      typeof errObj.retryAfterSeconds === "number"
+        ? errObj.retryAfterSeconds
+        : retryHeader && /^\d+$/.test(retryHeader)
+          ? Number(retryHeader)
+          : undefined;
+
+    throw new ApiError(
+      errObj.error || errObj.message || `Request failed (${res.status}).`,
+      res.status,
+      {
+        code: errObj.code,
+        retryAfterSeconds,
+        lockedUntil: errObj.lockedUntil,
+        remainingAttempts: errObj.remainingAttempts,
+        passwordErrors: errObj.passwordErrors,
+      }
+    );
+  }
+
+  const parsedObj = parsed as {
+    csrfToken?: string;
+    data?: { csrfToken?: string };
+  };
+  const nextCsrf = parsedObj?.csrfToken ?? parsedObj?.data?.csrfToken;
+  if (typeof nextCsrf === "string" && /^[a-f0-9]{64}$/.test(nextCsrf)) {
+    inMemoryCsrfToken = nextCsrf;
   }
 
   return parsed as T;
@@ -146,9 +303,14 @@ export interface PublicBootstrapData {
   latestVideos: LegalVideoRow[];
 }
 
-export async function fetchPublicBootstrap(): Promise<PublicBootstrapData> {
+export async function fetchPublicBootstrap(
+  bustCache = false
+): Promise<PublicBootstrapData> {
+  const qs = bustCache
+    ? `/content.php?resource=bootstrap&_t=${Date.now()}`
+    : "/content.php?resource=bootstrap";
   const res = await requestJson<{ success: boolean; data: PublicBootstrapData }>(
-    "/content.php?resource=bootstrap"
+    qs
   );
   return res.data;
 }
@@ -265,26 +427,42 @@ export async function adminLoginApi(input: {
   email: string;
   password: string;
   redirectTo?: string;
-}): Promise<ActionResult<{ redirectUrl: string; user: AdminUserProfile }>> {
+}): Promise<
+  ActionResult<{
+    redirectUrl: string;
+    user: AdminUserProfile;
+    weakPasswordWarning?: boolean;
+  }> &
+    RateLimitedActionMeta
+> {
   try {
     const res = await requestJson<{
       success: boolean;
-      data: { token: string; redirectUrl: string; user: AdminUserProfile };
+      data: {
+        redirectUrl: string;
+        user: AdminUserProfile;
+        weakPasswordWarning?: boolean;
+      };
     }>("/auth.php?action=login", {
       method: "POST",
       body: input,
     });
-    if (res.data?.token) {
-      setStoredToken("admin", res.data.token);
-    }
     return {
       success: true,
-      data: { redirectUrl: res.data.redirectUrl, user: res.data.user },
+      data: {
+        redirectUrl: res.data.redirectUrl,
+        user: res.data.user,
+        weakPasswordWarning: Boolean(res.data.weakPasswordWarning),
+      },
     };
   } catch (err) {
+    const apiErr = err instanceof ApiError ? err : null;
     return {
       success: false,
       error: err instanceof Error ? err.message : "Invalid administrator credentials.",
+      retryAfterSeconds: apiErr?.retryAfterSeconds,
+      lockedUntil: apiErr?.lockedUntil,
+      remainingAttempts: apiErr?.remainingAttempts,
     };
   }
 }
@@ -297,7 +475,9 @@ export async function adminLogoutApi(): Promise<void> {
   }
 }
 
-export async function verifyAdminPasswordApi(password: string): Promise<ActionResult> {
+export async function verifyAdminPasswordApi(
+  password: string
+): Promise<ActionResult & RateLimitedActionMeta> {
   try {
     await requestJson("/auth.php?action=verify-password", {
       method: "POST",
@@ -306,9 +486,134 @@ export async function verifyAdminPasswordApi(password: string): Promise<ActionRe
     });
     return { success: true };
   } catch (err) {
+    const apiErr = err instanceof ApiError ? err : null;
     return {
       success: false,
       error: err instanceof Error ? err.message : "Incorrect administrator password.",
+      retryAfterSeconds: apiErr?.retryAfterSeconds,
+      lockedUntil: apiErr?.lockedUntil,
+    };
+  }
+}
+
+export async function changeAdminPasswordApi(input: {
+  currentPassword: string;
+  newPassword: string;
+}): Promise<ActionResult<{ message: string }> & RateLimitedActionMeta> {
+  try {
+    const res = await requestJson<{ success: boolean; message?: string }>(
+      "/auth.php?action=change-password",
+      {
+        method: "POST",
+        body: input,
+        auth: "admin",
+      }
+    );
+    return {
+      success: true,
+      data: {
+        message: res.message || "Administrator password updated successfully.",
+      },
+    };
+  } catch (err) {
+    const apiErr = err instanceof ApiError ? err : null;
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Unable to update password.",
+      retryAfterSeconds: apiErr?.retryAfterSeconds,
+      lockedUntil: apiErr?.lockedUntil,
+    };
+  }
+}
+
+export async function requestPasswordResetApi(input: {
+  email: string;
+  scope: "admin" | "member";
+}): Promise<ActionResult<{ message: string }> & RateLimitedActionMeta> {
+  try {
+    const res = await requestJson<{ success: boolean; message?: string }>(
+      "/auth.php?action=forgot-password",
+      {
+        method: "POST",
+        body: input,
+      }
+    );
+    return {
+      success: true,
+      data: {
+        message:
+          res.message ||
+          "If an active account matches that email, a password reset link has been sent.",
+      },
+    };
+  } catch (err) {
+    const apiErr = err instanceof ApiError ? err : null;
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Unable to process password reset request.",
+      retryAfterSeconds: apiErr?.retryAfterSeconds,
+      lockedUntil: apiErr?.lockedUntil,
+    };
+  }
+}
+
+export async function verifyResetTokenApi(token: string): Promise<{
+  valid: boolean;
+  scope?: "admin" | "member";
+  maskedEmail?: string;
+  expiresAt?: string | null;
+  error?: string;
+}> {
+  try {
+    const qs = new URLSearchParams({ action: "verify-reset-token", token });
+    return await requestJson(`/auth.php?${qs.toString()}`);
+  } catch (err) {
+    return {
+      valid: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Unable to verify password reset link.",
+    };
+  }
+}
+
+export async function completePasswordResetApi(input: {
+  token: string;
+  newPassword: string;
+  confirmPassword: string;
+}): Promise<
+  ActionResult<{ message: string; redirectUrl: string; scope: "admin" | "member" }> &
+    RateLimitedActionMeta
+> {
+  try {
+    const res = await requestJson<{
+      success: boolean;
+      message?: string;
+      redirectUrl?: string;
+      scope?: "admin" | "member";
+    }>("/auth.php?action=reset-password", {
+      method: "POST",
+      body: input,
+    });
+    return {
+      success: true,
+      data: {
+        message: res.message || "Password reset successfully.",
+        redirectUrl: res.redirectUrl || "/admin/login",
+        scope: res.scope || "admin",
+      },
+    };
+  } catch (err) {
+    const apiErr = err instanceof ApiError ? err : null;
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Unable to reset password.",
+      retryAfterSeconds: apiErr?.retryAfterSeconds,
+      lockedUntil: apiErr?.lockedUntil,
     };
   }
 }
@@ -671,6 +976,78 @@ export async function deleteLegalVideoApi(
   }
 }
 
+// ============================================================================
+// ADMIN GALLERY CMS API
+// ============================================================================
+export interface AdminGalleryPhotoItem extends GalleryPhotoItem {
+  sortOrder: number;
+  isPublished: boolean;
+}
+
+export interface SaveGalleryPhotoInput {
+  id?: string;
+  title: string;
+  subtitle?: string;
+  category: GalleryCategory;
+  src: string;
+  objectPosition?: string;
+  objectFit?: "cover" | "contain";
+  aspect?: "landscape" | "portrait";
+  sortOrder?: number;
+  isPublished?: boolean;
+}
+
+export async function fetchAdminGallery(): Promise<AdminGalleryPhotoItem[]> {
+  const res = await requestJson<{
+    success: boolean;
+    data: AdminGalleryPhotoItem[];
+  }>("/content.php?resource=gallery&scope=admin", { auth: "admin" });
+  return Array.isArray(res.data) ? res.data : [];
+}
+
+export async function saveGalleryPhotoApi(
+  input: SaveGalleryPhotoInput
+): Promise<ActionResult<AdminGalleryPhotoItem>> {
+  try {
+    const res = await requestJson<{
+      success: boolean;
+      data: AdminGalleryPhotoItem;
+    }>("/content.php?resource=gallery", {
+      method: input.id ? "PUT" : "POST",
+      body: input,
+      auth: "admin",
+    });
+    return { success: true, data: res.data };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Unable to save gallery photograph.",
+    };
+  }
+}
+
+export async function deleteGalleryPhotoApi(id: string): Promise<ActionResult> {
+  try {
+    await requestJson("/content.php?resource=gallery", {
+      method: "DELETE",
+      body: { id },
+      auth: "admin",
+    });
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Unable to delete gallery photograph.",
+    };
+  }
+}
+
 export async function fetchAdminDeletedRecords(params: {
   source?: DeletedRecordSourceTable | "all";
   page?: number;
@@ -878,7 +1255,7 @@ export async function downloadBackupBlob(format: "json" | "excel"): Promise<{
     `${API_BASE}/backup.php?format=${format}&download=1`,
     {
       method: "GET",
-      headers: authHeaders("admin"),
+      headers: { "X-Requested-With": "XMLHttpRequest" },
       credentials: "include",
       cache: "no-store",
     }
@@ -935,23 +1312,63 @@ export async function memberLoginApi(input: {
   email: string;
   password: string;
   redirectTo?: string;
-}): Promise<ActionResult<{ redirectUrl: string }>> {
+}): Promise<
+  ActionResult<{ redirectUrl: string; weakPasswordWarning?: boolean }> &
+    RateLimitedActionMeta
+> {
   try {
     const res = await requestJson<{
       success: boolean;
-      data: { token: string; redirectUrl: string };
+      data: { redirectUrl: string; weakPasswordWarning?: boolean };
     }>("/auth.php?action=member-login", {
       method: "POST",
       body: input,
     });
-    if (res.data?.token) {
-      setStoredToken("member", res.data.token);
-    }
-    return { success: true, data: { redirectUrl: res.data.redirectUrl } };
+    return {
+      success: true,
+      data: {
+        redirectUrl: res.data.redirectUrl,
+        weakPasswordWarning: Boolean(res.data.weakPasswordWarning),
+      },
+    };
   } catch (err) {
+    const apiErr = err instanceof ApiError ? err : null;
     return {
       success: false,
       error: err instanceof Error ? err.message : "Sign in failed.",
+      retryAfterSeconds: apiErr?.retryAfterSeconds,
+      lockedUntil: apiErr?.lockedUntil,
+      remainingAttempts: apiErr?.remainingAttempts,
+    };
+  }
+}
+
+export async function changeMemberPasswordApi(input: {
+  currentPassword: string;
+  newPassword: string;
+}): Promise<ActionResult<{ message: string }> & RateLimitedActionMeta> {
+  try {
+    const res = await requestJson<{ success: boolean; message?: string }>(
+      "/auth.php?action=member-change-password",
+      {
+        method: "POST",
+        body: input,
+        auth: "member",
+      }
+    );
+    return {
+      success: true,
+      data: {
+        message: res.message || "DevOps editor password updated successfully.",
+      },
+    };
+  } catch (err) {
+    const apiErr = err instanceof ApiError ? err : null;
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Unable to update password.",
+      retryAfterSeconds: apiErr?.retryAfterSeconds,
+      lockedUntil: apiErr?.lockedUntil,
     };
   }
 }

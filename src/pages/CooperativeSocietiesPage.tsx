@@ -134,10 +134,12 @@ export function CooperativeSocietiesPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   usePageMeta({
-    title: "Cooperative Societies Directory",
+    fullTitle: "Cooperative Societies Lahore | Rehmat Law Associates",
     description:
-      "Searchable Punjab Cooperative Housing Societies directory with society names, registration numbers, divisions, districts, tehsils, addresses, and legal status.",
+      "Search registered Punjab cooperative housing societies by district, tehsil & legal status. Consult our Lahore housing society lawyers for plot disputes.",
+    path: "/cooperative-societies",
     firmName: config.firmName,
+    siteUrl: config.siteUrl,
   });
 
   useEffect(() => {
@@ -401,6 +403,7 @@ export function CooperativeSocietiesPage() {
   return (
     <>
       <JsonLd
+        id="ld-breadcrumb"
         data={buildBreadcrumbJsonLd(config.siteUrl, [
           { name: "Home", path: "/" },
           { name: "About", path: "/about" },

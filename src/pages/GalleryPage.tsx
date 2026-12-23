@@ -15,22 +15,28 @@ export function GalleryPage() {
   const [photos, setPhotos] = useState<GalleryPhotoItem[]>(GALLERY_PHOTOS);
 
   usePageMeta({
-    title: "Chambers Gallery",
+    fullTitle: "Lahore Chambers Gallery | Rehmat Law Associates",
     description:
-      "Explore photographs of Rehmat Law Associates chambers, leadership, and legal counsel in Lahore, Pakistan.",
+      "View photos of Rehmat Law Associates Lahore chambers, senior partners, and legal counsel team. Connect with our advocates for confidential consultation.",
+    path: "/gallery",
     firmName: config.firmName,
+    siteUrl: config.siteUrl,
+    ogImage: "/images/hero-chambers.jpg",
+    ogImageAlt: "Rehmat Law Associates Chambers and Advocates in Lahore, Pakistan",
+    ogImageWidth: 1376,
+    ogImageHeight: 768,
   });
 
   useEffect(() => {
     let cancelled = false;
     fetchPublicGallery()
       .then((items) => {
-        if (!cancelled && items.length > 0) {
+        if (!cancelled) {
           setPhotos(items);
         }
       })
       .catch(() => {
-        // Fallback smoothly to bundled GALLERY_PHOTOS
+        // Fallback smoothly to bundled GALLERY_PHOTOS when PHP API is unavailable
       });
     return () => {
       cancelled = true;
@@ -40,6 +46,7 @@ export function GalleryPage() {
   return (
     <>
       <JsonLd
+        id="ld-breadcrumb"
         data={buildBreadcrumbJsonLd(config.siteUrl, [
           { name: "Home", path: "/" },
           { name: "Gallery", path: "/gallery" },

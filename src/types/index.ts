@@ -146,7 +146,6 @@ export interface ResolvedFirmConfig {
   firmName: string;
   tagline: string;
   phone: string;
-  whatsappNumber: string;
   email: string;
   officeAddress: string;
   officeHours: string;
@@ -155,6 +154,8 @@ export interface ResolvedFirmConfig {
   facebookUrl: string;
   xUrl: string;
   youtubeChannelUrl: string;
+  instagramUrl: string;
+  tiktokUrl: string;
   seoDefaultTitle: string;
   seoDefaultDescription: string;
   verificationNotice: string;

@@ -1,8 +1,10 @@
 import { Link } from "react-router-dom";
 import { Scale, Phone, Mail, MapPin, Clock, Smartphone } from "lucide-react";
 import { PUBLIC_NAV_ITEMS } from "@/config/site";
+import { APP_VERSION_LABEL } from "@/config/version";
 import { PRACTICE_AREAS } from "@/config/practice-areas";
 import { usePwaInstall } from "@/contexts/PwaInstallContext";
+import { FooterSocialIcons } from "@/components/social/SocialProfiles";
 import { buildTelUrl } from "@/lib/utils/format";
 import type { ResolvedFirmConfig } from "@/types";
 
@@ -16,7 +18,10 @@ export function Footer({ config }: FooterProps) {
   const { isInstalled, promptInstall } = usePwaInstall();
 
   return (
-    <footer className="border-t border-champagne/25 bg-midnight text-ivory">
+    <footer
+      data-web-only-chrome="true"
+      className="border-t border-champagne/25 bg-midnight text-ivory"
+    >
       <div className="container py-8 lg:py-9">
         <div className="grid gap-7 md:grid-cols-2 lg:grid-cols-12 lg:gap-6">
           {/* Brand Column */}
@@ -40,60 +45,14 @@ export function Footer({ config }: FooterProps) {
               and corporate counsel across Pakistan.
             </p>
 
-            {(config.linkedinUrl ||
-              config.youtubeChannelUrl ||
-              config.facebookUrl ||
-              config.xUrl) && (
-              <div className="mt-3 flex flex-wrap gap-2 text-[11px]">
-                {config.linkedinUrl && (
-                  <a
-                    href={config.linkedinUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="rounded-sm border border-white/15 px-2.5 py-1 text-ivory/75 transition-colors hover:border-champagne hover:text-champagne"
-                  >
-                    LinkedIn
-                  </a>
-                )}
-                {config.youtubeChannelUrl && (
-                  <a
-                    href={config.youtubeChannelUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="rounded-sm border border-white/15 px-2.5 py-1 text-ivory/75 transition-colors hover:border-champagne hover:text-champagne"
-                  >
-                    YouTube
-                  </a>
-                )}
-                {config.facebookUrl && (
-                  <a
-                    href={config.facebookUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="rounded-sm border border-white/15 px-2.5 py-1 text-ivory/75 transition-colors hover:border-champagne hover:text-champagne"
-                  >
-                    Facebook
-                  </a>
-                )}
-                {config.xUrl && (
-                  <a
-                    href={config.xUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="rounded-sm border border-white/15 px-2.5 py-1 text-ivory/75 transition-colors hover:border-champagne hover:text-champagne"
-                  >
-                    X
-                  </a>
-                )}
-              </div>
-            )}
+            <FooterSocialIcons config={config} />
           </div>
 
           {/* Navigation Column (Balanced 2-Column Grid) */}
-          <div className="lg:col-span-3">
-            <h3 className="font-sans text-[11px] font-semibold uppercase tracking-[0.2em] text-champagne">
+          <nav aria-label="Firm Directory" className="lg:col-span-3">
+            <h2 className="font-sans text-[11px] font-semibold uppercase tracking-[0.2em] text-champagne">
               Firm Directory
-            </h3>
+            </h2>
             <ul className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
               {PUBLIC_NAV_ITEMS.map((item) => (
                 <li key={item.href}>
@@ -106,13 +65,13 @@ export function Footer({ config }: FooterProps) {
                 </li>
               ))}
             </ul>
-          </div>
+          </nav>
 
           {/* Practice Areas Column (Balanced 2-Column Grid) */}
-          <div className="lg:col-span-3">
-            <h3 className="font-sans text-[11px] font-semibold uppercase tracking-[0.2em] text-champagne">
+          <nav aria-label="Practice Areas Directory" className="lg:col-span-3">
+            <h2 className="font-sans text-[11px] font-semibold uppercase tracking-[0.2em] text-champagne">
               Practice Areas
-            </h3>
+            </h2>
             <ul className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
               {PRACTICE_AREAS.slice(0, 8).map((area) => (
                 <li key={area.slug}>
@@ -125,25 +84,25 @@ export function Footer({ config }: FooterProps) {
                 </li>
               ))}
             </ul>
-          </div>
+          </nav>
 
           {/* Chambers Contact Column */}
-          <div className="lg:col-span-3">
-            <h3 className="font-sans text-[11px] font-semibold uppercase tracking-[0.2em] text-champagne">
+          <address className="not-italic lg:col-span-3">
+            <h2 className="font-sans text-[11px] font-semibold uppercase tracking-[0.2em] text-champagne">
               Chambers &amp; Contact
-            </h3>
+            </h2>
             <ul className="mt-3 space-y-2 text-xs text-ivory/75">
               <li className="flex items-start gap-2">
-                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-champagne" />
+                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-champagne" aria-hidden="true" />
                 <span>{config.officeAddress}</span>
               </li>
               <li className="flex items-start gap-2">
-                <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-champagne" />
+                <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-champagne" aria-hidden="true" />
                 <span>{config.officeHours}</span>
               </li>
               {config.phone && (
                 <li className="flex items-center gap-2">
-                  <Phone className="h-3.5 w-3.5 shrink-0 text-champagne" />
+                  <Phone className="h-3.5 w-3.5 shrink-0 text-champagne" aria-hidden="true" />
                   {telHref ? (
                     <a
                       href={telHref}
@@ -158,7 +117,7 @@ export function Footer({ config }: FooterProps) {
               )}
               {config.email && (
                 <li className="flex items-center gap-2">
-                  <Mail className="h-3.5 w-3.5 shrink-0 text-champagne" />
+                  <Mail className="h-3.5 w-3.5 shrink-0 text-champagne" aria-hidden="true" />
                   <a
                     href={`mailto:${config.email}`}
                     className="transition-colors hover:text-champagne"
@@ -168,14 +127,22 @@ export function Footer({ config }: FooterProps) {
                 </li>
               )}
             </ul>
-          </div>
+          </address>
         </div>
 
         {/* Copyright & Install App Action */}
         <div className="mt-6 border-t border-white/10 pt-4">
-          <div className="flex flex-col items-center justify-between gap-3 text-center text-xs text-ivory/55 sm:flex-row">
-            <p>
-              &copy; {currentYear} {config.firmName}. All rights reserved.
+          <div className="flex flex-col items-center justify-between gap-3 text-center text-xs text-ivory/55 sm:flex-row sm:pr-14 2xl:pr-0">
+            <p className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+              <span>
+                &copy; {currentYear} {config.firmName}. All rights reserved.
+              </span>
+              <span
+                data-rla-editor-ui="true"
+                className="rounded-sm border border-champagne/30 bg-champagne/10 px-1.5 py-0.5 font-data text-[9.5px] font-semibold uppercase tracking-[0.1em] text-champagne/90"
+              >
+                {APP_VERSION_LABEL}
+              </span>
             </p>
             {!isInstalled && (
               <button

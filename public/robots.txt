@@ -1,0 +1,12 @@
+# Robots.txt for Rehmat Law Associates (https://rehmatlawassociates.com)
+User-agent: *
+Allow: /
+
+# Block private Counsel Portal, DevOps Live Editor, and internal PHP API endpoints
+Disallow: /admin
+Disallow: /admin/
+Disallow: /member/
+Disallow: /api/
+
+# Canonical XML Sitemap
+Sitemap: https://rehmatlawassociates.com/sitemap.xml

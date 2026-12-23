@@ -1,21 +1,30 @@
 import type { ResolvedFirmConfig, SiteSettingsRow } from "@/types";
+import { normalizeExternalUrl } from "@/lib/utils/sanitize";
+
+export const CANONICAL_SITE_URL = "https://rehmatlawassociates.com";
+export const DEFAULT_OG_IMAGE_PATH = "/images/hero-partners-uhd.jpg";
+export const ANDROID_APK_DOWNLOAD_URL = "/app/Rehmat-Law-Associates.apk";
+export const ANDROID_APK_FILENAME = "Rehmat-Law-Associates.apk";
 
 function normalizeSiteUrl(raw: string | undefined): string {
   const trimmed = raw?.trim();
   if (!trimmed) {
-    if (typeof window !== "undefined" && window.location?.origin) {
-      return window.location.origin.replace(/\/+$/, "");
-    }
-    return "https://rehmatlaw.pk";
+    return CANONICAL_SITE_URL;
   }
   const withProtocol = /^https?:\/\//i.test(trimmed)
     ? trimmed
     : `https://${trimmed}`;
   try {
     const parsed = new URL(withProtocol);
+    if (
+      parsed.hostname.toLowerCase() === "www.rehmatlawassociates.com" ||
+      parsed.hostname.toLowerCase() === "rehmatlawassociates.com"
+    ) {
+      return CANONICAL_SITE_URL;
+    }
     return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "");
   } catch {
-    return "https://rehmatlaw.pk";
+    return CANONICAL_SITE_URL;
   }
 }
 
@@ -23,23 +32,24 @@ export const DEFAULT_FIRM_CONFIG: ResolvedFirmConfig = {
   firmName: "Rehmat Law Associates",
   tagline: "Strategic Legal Counsel. Unwavering Commitment to Justice.",
   phone: import.meta.env.VITE_FIRM_PHONE?.trim() || "",
-  whatsappNumber: import.meta.env.VITE_WHATSAPP_NUMBER?.trim() || "",
   email: import.meta.env.VITE_FIRM_EMAIL?.trim() || "",
   officeAddress:
     import.meta.env.VITE_FIRM_ADDRESS?.trim() ||
-    "Lahore, Punjab, Pakistan (Chamber address configurable via Admin Settings)",
+    "Lahore, Punjab, Pakistan",
   officeHours: "Monday – Saturday: 9:00 AM – 6:00 PM (PKT)",
   googleMapsEmbedUrl: import.meta.env.VITE_GOOGLE_MAPS_EMBED_URL?.trim() || "",
   linkedinUrl: "",
   facebookUrl: "",
   xUrl: "",
   youtubeChannelUrl: "",
+  instagramUrl: "",
+  tiktokUrl: "",
   seoDefaultTitle:
-    "Rehmat Law Associates | Advocates & Corporate Legal Consultants in Lahore",
+    "Rehmat Law Associates | Corporate & Civil Lawyers Lahore",
   seoDefaultDescription:
-    "Rehmat Law Associates provides strategic legal representation, corporate and commercial advisory, constitutional litigation, civil and property disputes, and tax counsel in Lahore, Pakistan.",
+    "Trusted advocates & corporate legal consultants in Lahore. High Court writs, civil, property, family & tax law. Book a confidential consultation today.",
   verificationNotice:
-    "Office coordinates, court enrollment particulars, and published details are maintained through verified administrative configuration.",
+    "Advocates & Corporate Legal Consultants — Lahore High Court, Supreme Court of Pakistan & District Courts, Lahore.",
   siteUrl: normalizeSiteUrl(import.meta.env.VITE_SITE_URL),
 };
 
@@ -55,8 +65,6 @@ export function mergeFirmConfig(
     firmName: dbSettings.firm_name?.trim() || DEFAULT_FIRM_CONFIG.firmName,
     tagline: dbSettings.tagline?.trim() || DEFAULT_FIRM_CONFIG.tagline,
     phone: dbSettings.phone?.trim() || DEFAULT_FIRM_CONFIG.phone,
-    whatsappNumber:
-      dbSettings.whatsapp_number?.trim() || DEFAULT_FIRM_CONFIG.whatsappNumber,
     email: dbSettings.email?.trim() || DEFAULT_FIRM_CONFIG.email,
     officeAddress:
       dbSettings.office_address?.trim() || DEFAULT_FIRM_CONFIG.officeAddress,
@@ -65,10 +73,12 @@ export function mergeFirmConfig(
     googleMapsEmbedUrl:
       dbSettings.google_maps_embed_url?.trim() ||
       DEFAULT_FIRM_CONFIG.googleMapsEmbedUrl,
-    linkedinUrl: dbSettings.linkedin_url?.trim() || "",
-    facebookUrl: dbSettings.facebook_url?.trim() || "",
-    xUrl: dbSettings.x_url?.trim() || "",
-    youtubeChannelUrl: dbSettings.youtube_channel_url?.trim() || "",
+    linkedinUrl: normalizeExternalUrl(dbSettings.linkedin_url),
+    facebookUrl: normalizeExternalUrl(dbSettings.facebook_url),
+    xUrl: normalizeExternalUrl(dbSettings.x_url),
+    youtubeChannelUrl: normalizeExternalUrl(dbSettings.youtube_channel_url),
+    instagramUrl: normalizeExternalUrl(dbSettings.instagram_url),
+    tiktokUrl: normalizeExternalUrl(dbSettings.tiktok_url),
     seoDefaultTitle:
       dbSettings.seo_default_title?.trim() ||
       DEFAULT_FIRM_CONFIG.seoDefaultTitle,
@@ -99,8 +109,8 @@ export const PUBLIC_NAV_ITEMS: readonly NavLinkItem[] = [
   { label: "About", href: "/about" },
   { label: "Practice Areas", href: "/services" },
   { label: "Legal Insights", href: "/videos" },
-  { label: "Videos", href: "/#videos-section" },
   { label: "Cooperative Societies", href: "/cooperative-societies" },
+  { label: "Downloads", href: "/downloads" },
   { label: "Case Tracking", href: "/track-case" },
   { label: "Gallery", href: "/gallery" },
   { label: "Contact", href: "/contact" },
@@ -114,10 +124,10 @@ export const PUBLIC_HEADER_NAV_ITEMS: readonly HeaderNavItem[] = [
       { label: "About Us", href: "/about" },
       { label: "Practice Areas", href: "/services" },
       { label: "Legal Insights", href: "/videos" },
-      { label: "Videos", href: "/#videos-section" },
       { label: "Cooperative Societies", href: "/cooperative-societies" },
     ],
   },
+  { label: "Downloads", href: "/downloads" },
   { label: "Case Tracking", href: "/track-case" },
   { label: "Gallery", href: "/gallery" },
   { label: "Contact", href: "/contact" },

@@ -20,7 +20,7 @@ interface SiteConfigContextValue {
   overrides: SiteContentOverrideRow[];
   latestVideos: LegalVideoRow[];
   loaded: boolean;
-  refreshSiteData: () => Promise<void>;
+  refreshSiteData: (bustCache?: boolean) => Promise<void>;
 }
 
 const SiteConfigContext = createContext<SiteConfigContextValue>({
@@ -43,9 +43,9 @@ export function SiteConfigProvider({ children }: { children: ReactNode }) {
   const [latestVideos, setLatestVideos] = useState<LegalVideoRow[]>([]);
   const [loaded, setLoaded] = useState(false);
 
-  const refreshSiteData = useCallback(async () => {
+  const refreshSiteData = useCallback(async (bustCache = false) => {
     try {
-      const data = await fetchPublicBootstrap();
+      const data = await fetchPublicBootstrap(bustCache);
       setFirmConfig(mergeFirmConfig(data.settings));
       setOverrides(Array.isArray(data.overrides) ? data.overrides : []);
       setLatestVideos(Array.isArray(data.latestVideos) ? data.latestVideos : []);

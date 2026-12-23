@@ -37,6 +37,8 @@ import {
 } from "@/lib/utils/format";
 import { normalizePreviousHearingDates } from "@/lib/utils/rla-case";
 import { CaseTitleText } from "@/components/ui/CaseTitleText";
+import { LhcDirectPortalViewer } from "@/components/tracker/LhcDirectPortalViewer";
+import { isLhcForumCode } from "@/lib/utils/lhc-portal";
 import { trackCasePublic } from "@/lib/api/client";
 
 function formatHearingValue(value: string | null | undefined): string {
@@ -81,15 +83,13 @@ function fallbackLegacyRowToItem(row: TrackedCaseRow): TrackedCaseListItem {
   };
 }
 
-const LHC_FORUM_CODES = new Set([
-  "LHC",
-  "LHC_MULTAN",
-  "LHC_RAWALPINDI",
-  "LHC_BAHAWALPUR",
-]);
-
 export function CaseTrackerForm() {
   const [result, setResult] = useState<CaseTrackApiResponse | null>(null);
+  const [submittedQuery, setSubmittedQuery] = useState<{
+    court: string;
+    caseNumber: string;
+  } | null>(null);
+  const [showLiveEmbedOnRecord, setShowLiveEmbedOnRecord] = useState(false);
   const [selectedListItem, setSelectedListItem] =
     useState<TrackedCaseListItem | null>(null);
   const [listFilter, setListFilter] = useState("");
@@ -112,19 +112,22 @@ export function CaseTrackerForm() {
 
   const selectedCourt = useWatch({ control, name: "court" });
   const isRlaSelected = selectedCourt === RLA_CASES_FORUM_CODE;
-  const isLhcSelected = LHC_FORUM_CODES.has(selectedCourt);
+  const isLhcSelected = isLhcForumCode(selectedCourt);
 
   async function onSubmit(values: TrackCaseLookupInput) {
+    const cleanedCase = values.caseNumber?.trim() ?? "";
     setApiError(null);
     setResult(null);
     setSelectedListItem(null);
+    setShowLiveEmbedOnRecord(false);
     setListFilter("");
+    setSubmittedQuery({ court: values.court, caseNumber: cleanedCase });
 
     try {
       const payload = await trackCasePublic({
         court: values.court,
-        caseNumber: values.caseNumber?.trim() ?? "",
-        lhcList: LHC_FORUM_CODES.has(values.court) ? "all" : undefined,
+        caseNumber: cleanedCase,
+        lhcList: isLhcForumCode(values.court) ? "all" : undefined,
       });
       setResult(payload);
     } catch (err) {
@@ -183,6 +186,23 @@ export function CaseTrackerForm() {
       result.records &&
       result.records.length > 0 &&
       !selectedListItem
+  );
+  const showAutoDirectLhcViewer = Boolean(
+    result &&
+      !result.found &&
+      result.liveFailureReason &&
+      submittedQuery &&
+      isLhcForumCode(submittedQuery.court) &&
+      submittedQuery.caseNumber.length > 0
+  );
+  const canToggleLiveLhcOnRecord = Boolean(
+    activeSingleItem &&
+      result &&
+      !isViewingListDetail &&
+      submittedQuery &&
+      isLhcForumCode(submittedQuery.court) &&
+      submittedQuery.caseNumber.length > 0 &&
+      result.source !== "live_court_portal"
   );
 
   return (
@@ -410,21 +430,34 @@ export function CaseTrackerForm() {
                       : `Displaying tracked record details for ${activeSingleItem.courtName}.`
                     : result.notice}
                 </p>
-                {(activeSingleItem.sourcePortalUrl || result.officialPortalUrl) && (
-                  <a
-                    href={
-                      activeSingleItem.sourcePortalUrl ||
-                      result.officialPortalUrl ||
-                      "#"
-                    }
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex shrink-0 items-center gap-1 font-semibold underline underline-offset-4 hover:opacity-80"
-                  >
-                    Official Court Portal
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </a>
-                )}
+                <div className="flex shrink-0 flex-wrap items-center gap-3">
+                  {canToggleLiveLhcOnRecord && (
+                    <button
+                      type="button"
+                      onClick={() => setShowLiveEmbedOnRecord((v) => !v)}
+                      className="inline-flex items-center gap-1 rounded-sm border border-midnight/20 bg-white px-2.5 py-1 font-semibold text-midnight transition-colors hover:border-champagne hover:bg-midnight hover:text-ivory"
+                    >
+                      {showLiveEmbedOnRecord
+                        ? "Hide Live LHC Feed"
+                        : "Check Live LHC Portal"}
+                    </button>
+                  )}
+                  {(activeSingleItem.sourcePortalUrl || result.officialPortalUrl) && (
+                    <a
+                      href={
+                        activeSingleItem.sourcePortalUrl ||
+                        result.officialPortalUrl ||
+                        "#"
+                      }
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex shrink-0 items-center gap-1 font-semibold underline underline-offset-4 hover:opacity-80"
+                    >
+                      Official Court Portal
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -676,6 +709,14 @@ export function CaseTrackerForm() {
                 </div>
               )}
           </div>
+
+          {canToggleLiveLhcOnRecord && showLiveEmbedOnRecord && submittedQuery && (
+            <LhcDirectPortalViewer
+              courtCode={submittedQuery.court}
+              courtName={result.forumLabel}
+              query={submittedQuery.caseNumber}
+            />
+          )}
         </section>
       )}
 
@@ -939,8 +980,17 @@ export function CaseTrackerForm() {
         </section>
       )}
 
+      {/* Direct Browser Live LHC Portal Viewer (automatic fallback when overseas server IP is blocked by LHC) */}
+      {showAutoDirectLhcViewer && result && submittedQuery && (
+        <LhcDirectPortalViewer
+          courtCode={submittedQuery.court}
+          courtName={result.forumLabel}
+          query={submittedQuery.caseNumber}
+        />
+      )}
+
       {/* Not Found / Portal Unreachable State */}
-      {result && !result.found && (
+      {result && !result.found && !showAutoDirectLhcViewer && (
         <div className="surface-card p-8 text-center">
           <div
             className={

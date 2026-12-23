@@ -208,8 +208,8 @@ export function openPrintDocument(
 </head>
 <body>
   <div class="screen-toolbar">
-    <button type="button" class="toolbar-btn secondary" onclick="window.close()">Close</button>
-    <button type="button" class="toolbar-btn" onclick="window.print()">Print Document</button>
+    <button type="button" id="rla-print-close-btn" class="toolbar-btn secondary">Close</button>
+    <button type="button" id="rla-print-run-btn" class="toolbar-btn">Print Document</button>
   </div>
   <div class="page-sheet">
     <div class="header">
@@ -224,15 +224,28 @@ export function openPrintDocument(
     </div>
     ${bodyHtml}
   </div>
-  <script>
-    window.onload = function() {
-      window.focus();
-      window.print();
-    };
-  </script>
 </body>
 </html>`);
   win.document.close();
+
+  // Bind toolbar actions and trigger print programmatically without inline scripts (CSP script-src 'self' compliant)
+  const closeBtn = win.document.getElementById("rla-print-close-btn");
+  const printBtn = win.document.getElementById("rla-print-run-btn");
+  closeBtn?.addEventListener("click", () => win.close());
+  printBtn?.addEventListener("click", () => win.print());
+
+  try {
+    win.opener = null;
+  } catch {
+    // Ignore read-only opener environments
+  }
+
+  window.setTimeout(() => {
+    if (!win.closed) {
+      win.focus();
+      win.print();
+    }
+  }, 150);
 }
 
 export function printDetailSheet(params: {

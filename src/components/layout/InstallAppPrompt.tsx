@@ -1,5 +1,9 @@
 import { useEffect, useState } from "react";
 import { Download, MoreVertical, PlusSquare, Share, Smartphone, X } from "lucide-react";
+import {
+  ANDROID_APK_DOWNLOAD_URL,
+  ANDROID_APK_FILENAME,
+} from "@/config/site";
 import { usePwaInstall } from "@/contexts/PwaInstallContext";
 
 const DISMISS_STORAGE_KEY = "rla_pwa_banner_dismissed_at";
@@ -71,9 +75,11 @@ export function InstallAppPrompt() {
           <div className="flex items-center gap-3">
             <img
               src="/icons/icon-192.png"
-              alt="Rehmat Law Associates"
+              alt="Rehmat Law Associates Lahore mobile app icon"
               width={44}
               height={44}
+              loading="lazy"
+              decoding="async"
               className="h-11 w-11 shrink-0 rounded-sm border border-champagne/40"
             />
             <div className="min-w-0 flex-1">
@@ -123,9 +129,11 @@ export function InstallAppPrompt() {
               <div className="flex items-center gap-3">
                 <img
                   src="/icons/icon-192.png"
-                  alt="Rehmat Law Associates"
+                  alt="Rehmat Law Associates Lahore mobile app icon"
                   width={44}
                   height={44}
+                  loading="lazy"
+                  decoding="async"
                   className="h-11 w-11 shrink-0 rounded-sm border border-champagne/40"
                 />
                 <div>
@@ -195,8 +203,17 @@ export function InstallAppPrompt() {
               </div>
             ) : (
               <div className="mt-4 space-y-3 text-sm text-ivory/85">
+                <a
+                  href={ANDROID_APK_DOWNLOAD_URL}
+                  download={ANDROID_APK_FILENAME}
+                  onClick={closeGuide}
+                  className="btn-gold w-full justify-center py-2.5 text-xs"
+                >
+                  <Download className="h-4 w-4" aria-hidden="true" />
+                  Download Android App (.APK)
+                </a>
                 <p className="text-xs leading-relaxed text-ivory/75">
-                  To install this app on Android (Chrome / Edge) or Desktop:
+                  Or install directly from Chrome / Edge:
                 </p>
                 <ol className="space-y-2.5 text-xs">
                   <li className="flex items-start gap-2.5 rounded-sm border border-white/10 bg-navy/70 p-3">

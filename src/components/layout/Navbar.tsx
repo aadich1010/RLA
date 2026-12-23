@@ -6,8 +6,12 @@ import {
   type MouseEvent,
 } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { ChevronDown, Menu, Pencil, Scale, UserPen } from "lucide-react";
-import { PUBLIC_HEADER_NAV_ITEMS } from "@/config/site";
+import { ChevronDown, Download, Menu, Pencil, Scale, UserPen } from "lucide-react";
+import {
+  ANDROID_APK_DOWNLOAD_URL,
+  ANDROID_APK_FILENAME,
+  PUBLIC_HEADER_NAV_ITEMS,
+} from "@/config/site";
 import { APP_VERSION_LABEL } from "@/config/version";
 import { cn } from "@/lib/utils/cn";
 import { useLiveContentEditor } from "@/components/editor/LiveContentEditorProvider";
@@ -34,17 +38,7 @@ export function Navbar({ firmName }: NavbarProps) {
   useEffect(() => {
     const syncScrollState = () => {
       setScrolled(window.scrollY > 24);
-
-      if (pathname === "/") {
-        const videosEl = document.getElementById("videos-section");
-        if (videosEl) {
-          const rect = videosEl.getBoundingClientRect();
-          const inView = rect.top <= 140 && rect.bottom >= 140;
-          setActiveHash(inView ? "#videos-section" : "");
-          return;
-        }
-      }
-      setActiveHash("");
+      setActiveHash(window.location.hash || "");
     };
 
     syncScrollState();
@@ -88,7 +82,7 @@ export function Navbar({ firmName }: NavbarProps) {
       return pathname === "/" && activeHash === href.slice(1);
     }
     if (href === "/") {
-      return pathname === "/" && activeHash !== "#videos-section";
+      return pathname === "/";
     }
     return pathname === href || pathname.startsWith(`${href}/`);
   };
@@ -124,6 +118,7 @@ export function Navbar({ firmName }: NavbarProps) {
   return (
     <>
       <header
+        data-web-only-chrome="true"
         className={cn(
           "fixed inset-x-0 top-0 z-40 border-b py-3.5 transition-all duration-300",
           scrolled
@@ -131,7 +126,7 @@ export function Navbar({ firmName }: NavbarProps) {
             : "border-champagne/25 bg-midnight/95 backdrop-blur-sm"
         )}
       >
-        <div className="mx-auto flex w-full max-w-[1500px] items-center justify-between gap-2 px-5 sm:px-6 lg:px-4 xl:gap-3 xl:px-5 2xl:gap-4 2xl:px-6">
+        <div className="mx-auto flex w-full max-w-[1500px] items-center justify-between gap-2 px-5 sm:px-6 lg:px-4 xl:gap-2.5 xl:px-4 2xl:gap-4 2xl:px-6">
           {/* Brand Crest */}
           <Link
             to="/"
@@ -147,6 +142,12 @@ export function Navbar({ firmName }: NavbarProps) {
               <span className="block whitespace-nowrap text-[9px] font-medium uppercase tracking-[0.16em] text-champagne/90 lg:text-[7px] lg:tracking-[0.06em] xl:text-[8px] xl:tracking-[0.13em] 2xl:text-[8.5px] 2xl:tracking-[0.16em]">
                 Advocates &amp; Legal Consultants
               </span>
+              <span
+                data-rla-editor-ui="true"
+                className="mt-0.5 block whitespace-nowrap font-data text-[8px] font-normal uppercase leading-none tracking-[0.14em] text-ivory/60 lg:text-[6.5px] lg:tracking-[0.08em] xl:text-[7.5px] xl:tracking-[0.12em] 2xl:text-[8px] 2xl:tracking-[0.14em]"
+              >
+                {APP_VERSION_LABEL}
+              </span>
             </div>
           </Link>
 
@@ -154,7 +155,7 @@ export function Navbar({ firmName }: NavbarProps) {
           <nav
             ref={navRef}
             aria-label="Primary Navigation"
-            className="hidden items-center gap-3 lg:flex xl:gap-4 2xl:gap-6"
+            className="hidden items-center gap-2.5 lg:flex xl:gap-3 2xl:gap-6"
           >
             {PUBLIC_HEADER_NAV_ITEMS.map((item) => {
               if ("children" in item) {
@@ -267,6 +268,22 @@ export function Navbar({ firmName }: NavbarProps) {
                             </li>
                           );
                         })}
+                        {item.label === "About" && (
+                          <li className="border-t border-champagne/25 bg-champagne/[0.06]">
+                            <a
+                              href={ANDROID_APK_DOWNLOAD_URL}
+                              download={ANDROID_APK_FILENAME}
+                              onClick={() => setOpenDropdown(null)}
+                              className="flex items-center justify-between gap-2 px-4 py-2.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-champagne transition-colors hover:bg-champagne/15 hover:text-imperial"
+                            >
+                              <span>Download Android APK</span>
+                              <Download
+                                className="h-3.5 w-3.5 shrink-0"
+                                aria-hidden="true"
+                              />
+                            </a>
+                          </li>
+                        )}
                       </ul>
                     </div>
                   </div>
@@ -360,14 +377,18 @@ export function Navbar({ firmName }: NavbarProps) {
             )}
           </nav>
 
-          {/* Application Version Badge */}
-          <span
+          {/* Direct Android APK Download Button (Positioned in Header Version Slot) */}
+          <a
+            href={ANDROID_APK_DOWNLOAD_URL}
+            download={ANDROID_APK_FILENAME}
             data-rla-editor-ui="true"
-            title={`${firmName} — ${APP_VERSION_LABEL}`}
-            className="hidden shrink-0 select-none whitespace-nowrap rounded-sm border border-champagne/40 bg-champagne/10 px-2 py-1 text-center font-data text-[8.5px] font-semibold uppercase leading-none tracking-[0.08em] text-champagne lg:inline-flex lg:items-center xl:px-2.5 xl:text-[9.5px] xl:tracking-[0.1em] 2xl:text-[10px]"
+            title={`Download ${firmName} Android App (.APK) — ${APP_VERSION_LABEL}`}
+            className="hidden shrink-0 whitespace-nowrap rounded-sm bg-champagne px-2 py-2 text-[8.5px] font-semibold uppercase leading-none tracking-[0.04em] text-midnight shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-imperial lg:inline-flex lg:items-center lg:gap-1 xl:gap-1.5 xl:px-2.5 xl:py-2 xl:text-[9.5px] xl:tracking-[0.07em] 2xl:px-3.5 2xl:py-2.5 2xl:text-[10.5px] 2xl:tracking-[0.09em]"
           >
-            {APP_VERSION_LABEL}
-          </span>
+            <Download className="h-3 w-3 shrink-0 xl:h-3.5 xl:w-3.5" aria-hidden="true" />
+            <span className="hidden xl:inline">Download Android APK</span>
+            <span className="xl:hidden">Android APK</span>
+          </a>
 
           {/* Primary CTA & Mobile Trigger */}
           <div className="flex shrink-0 items-center gap-3">

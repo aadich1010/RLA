@@ -1,6 +1,6 @@
-import { MapPin, Phone, Mail, Clock, MessageCircle, Info } from "lucide-react";
+import { MapPin, Phone, Mail, Clock, Info } from "lucide-react";
 import type { ResolvedFirmConfig } from "@/types";
-import { buildTelUrl, buildWhatsAppUrl } from "@/lib/utils/format";
+import { buildTelUrl } from "@/lib/utils/format";
 import { isSafeGoogleMapsEmbedUrl } from "@/lib/utils/sanitize";
 
 interface ContactInfoProps {
@@ -8,11 +8,9 @@ interface ContactInfoProps {
 }
 
 export function ContactInfo({ config }: ContactInfoProps) {
-  const telUrl = buildTelUrl(config.phone);
-  const whatsappUrl = buildWhatsAppUrl(
-    config.whatsappNumber,
-    `Assalam-o-Alaikum ${config.firmName}, I would like to schedule a confidential consultation.`
-  );
+  const displayPhone = config.phone?.trim() || "+92-300-4580897";
+  const displayEmail = config.email?.trim() || "javediqbalm591@gmail.com";
+  const telUrl = buildTelUrl(displayPhone);
   const safeMapUrl = isSafeGoogleMapsEmbedUrl(config.googleMapsEmbedUrl)
     ? config.googleMapsEmbedUrl
     : null;
@@ -62,17 +60,15 @@ export function ContactInfo({ config }: ContactInfoProps) {
               <p className="text-[11px] font-semibold uppercase tracking-[0.15em] text-champagne">
                 Direct Telephone
               </p>
-              {config.phone && telUrl ? (
+              {telUrl ? (
                 <a
                   href={telUrl}
                   className="mt-1 inline-block font-data text-ivory transition-colors hover:text-champagne"
                 >
-                  {config.phone}
+                  {displayPhone}
                 </a>
               ) : (
-                <p className="mt-1 text-xs text-ivory/60">
-                  Direct phone number configurable in Admin Settings
-                </p>
+                <p className="mt-1 font-data text-ivory/85">{displayPhone}</p>
               )}
             </div>
           </li>
@@ -85,41 +81,24 @@ export function ContactInfo({ config }: ContactInfoProps) {
               <p className="text-[11px] font-semibold uppercase tracking-[0.15em] text-champagne">
                 Official Email
               </p>
-              {config.email ? (
-                <a
-                  href={`mailto:${config.email}`}
-                  className="mt-1 inline-block text-ivory transition-colors hover:text-champagne"
-                >
-                  {config.email}
-                </a>
-              ) : (
-                <p className="mt-1 text-xs text-ivory/60">
-                  Official email address configurable in Admin Settings
-                </p>
-              )}
+              <a
+                href={`mailto:${displayEmail}`}
+                className="mt-1 inline-block text-ivory transition-colors hover:text-champagne"
+              >
+                {displayEmail}
+              </a>
             </div>
           </li>
         </ul>
 
-        <div className="mt-8 flex flex-col gap-3 border-t border-white/10 pt-6">
-          {whatsappUrl && (
-            <a
-              href={whatsappUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-2 rounded-sm bg-[#1F8A4C] px-5 py-3 text-xs font-semibold uppercase tracking-[0.15em] text-white transition-colors hover:bg-[#19723E]"
-            >
-              <MessageCircle className="h-4 w-4" />
-              WhatsApp Consultation
-            </a>
-          )}
-          {telUrl && (
-            <a href={telUrl} className="btn-outline-light justify-center py-3">
-              <Phone className="h-4 w-4 text-champagne" />
+        {telUrl && (
+          <div className="mt-8 flex flex-col gap-3 border-t border-white/10 pt-6">
+            <a href={telUrl} className="btn-gold justify-center py-3">
+              <Phone className="h-4 w-4" aria-hidden="true" />
               Call Chambers Directly
             </a>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Google Maps Embed (renders verified iframe URL when configured) */}
@@ -146,8 +125,8 @@ export function ContactInfo({ config }: ContactInfoProps) {
               Lahore, Punjab, Pakistan
             </p>
             <p className="mt-1 max-w-xs text-xs leading-relaxed text-mutedslate">
-              Add your verified Google Maps Embed URL in Counsel Portal Settings
-              to display an interactive location map here.
+              In-person chambers appointments in Lahore and scheduled video
+              consultations are available Monday – Saturday.
             </p>
           </div>
         )}

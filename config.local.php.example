@@ -1,0 +1,57 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * ============================================================================
+ * REHMAT LAW ASSOCIATES — HOSTINGER PRODUCTION SECRETS TEMPLATE
+ * ============================================================================
+ * Copy this file on your Hostinger server to:
+ *     public_html/api/config.local.php
+ *
+ * This file is automatically loaded by `api/config.php` and blocked from
+ * direct HTTP access via both `.htaccess` and PHP guards.
+ * NEVER commit `public/api/config.local.php` to Git.
+ * ============================================================================
+ */
+
+// 1. Hostinger MySQL / MariaDB Credentials (use a least-privilege DB user)
+define('DB_HOST', 'localhost');
+define('DB_PORT', '3306');
+define('DB_NAME', 'u000000000_rehmatlaw');
+define('DB_USER', 'u000000000_rlauser');
+define('DB_PASS', 'REPLACE_WITH_YOUR_HOSTINGER_DB_PASSWORD');
+
+// 2. Cryptographic JWT Signing Secret (REQUIRED in production — 64-char random hex)
+// Generate with: php -r "echo bin2hex(random_bytes(32));"
+define('JWT_SECRET', 'REPLACE_WITH_64_CHAR_RANDOM_HEX_SECRET');
+define('JWT_TTL_SECONDS', 60 * 60 * 8); // 8 hours
+define('PASSWORD_RESET_TTL_SECONDS', 60 * 20); // 20 minutes
+
+// 3. Canonical Production Site URL & Strict CORS Origins
+define('SITE_URL', 'https://rehmatlawassociates.com');
+define('ALLOWED_ORIGINS', 'https://rehmatlawassociates.com');
+// Enable ONLY if Cloudflare or another trusted reverse proxy sits in front of Hostinger
+define('TRUST_PROXY_HEADERS', false);
+
+// 4. Transactional Email (Required for Forgot Password & Consultation Alerts)
+// Driver: 'auto' (tries Resend -> SMTP -> PHP mail), 'resend', 'smtp', or 'mail'
+define('MAIL_DRIVER', 'auto');
+define('NOTIFICATION_FROM_EMAIL', 'no-reply@rehmatlawassociates.com');
+define('NOTIFICATION_FROM_NAME', 'Rehmat Law Associates');
+define('NOTIFICATION_ADMIN_EMAIL', 'counsel@rehmatlawassociates.com');
+
+// Option A: Resend API (Recommended)
+define('RESEND_API_KEY', '');
+
+// Option B: Hostinger / Custom SMTP (e.g., smtp.hostinger.com on port 465 ssl or 587 tls)
+define('SMTP_HOST', '');
+define('SMTP_PORT', 587);
+define('SMTP_USER', '');
+define('SMTP_PASS', '');
+define('SMTP_ENCRYPTION', 'tls'); // 'tls' (587) or 'ssl' (465)
+
+// 5. Optional: Pakistan Chambers Court Sync Worker / Relay Keys
+define('COURT_SYNC_WORKER_KEY', '');
+define('COURT_RELAY_URL', '');
+define('COURT_RELAY_KEY', '');
+define('COURT_PROXY_URL', '');

@@ -30,6 +30,7 @@ import {
   resetPageContentOverridesApi,
   saveSiteContentOverrideApi,
 } from "@/lib/api/client";
+import { isSafeHttpUrl } from "@/lib/utils/sanitize";
 import type { SiteContentOverrideRow } from "@/types";
 import {
   applyOverridesToDom,
@@ -680,16 +681,16 @@ export function LiveContentEditorProvider({
 
             <div className="flex shrink-0 items-center gap-1">
               {activeTarget.href &&
-                !activeTarget.href.startsWith("mailto:") &&
-                !activeTarget.href.startsWith("tel:") && (
+                isSafeHttpUrl(activeTarget.href) && (
                   <button
                     type="button"
                     onClick={() => {
                       const dest = activeTarget.href!;
+                      if (!isSafeHttpUrl(dest)) return;
                       revertAndCloseEditor();
-                      if (dest.startsWith("http")) {
+                      if (/^https?:\/\//i.test(dest)) {
                         window.open(dest, "_blank", "noopener,noreferrer");
-                      } else {
+                      } else if (dest.startsWith("/") && !dest.startsWith("//")) {
                         navigate(dest);
                       }
                     }}

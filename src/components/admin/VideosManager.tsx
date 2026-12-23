@@ -202,6 +202,7 @@ export function VideosManager({ data, initialSearch }: VideosManagerProps) {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (saving || uploading) return;
 
     if (youtubeUrl.trim().length > 0 && !extractedId) {
       toast.error(
@@ -262,27 +263,30 @@ export function VideosManager({ data, initialSearch }: VideosManagerProps) {
     }
 
     setSaving(true);
-    const res = await saveLegalVideoApi({
-      id: editing?.id,
-      title,
-      youtubeUrl,
-      videoUrl: uploadedVideoUrl,
-      videoStoragePath: uploadedVideoStoragePath,
-      removeUploadedVideo: !selectedFile && removeUploadedVideo,
-      category,
-      description,
-      isPublished,
-    });
-    setSaving(false);
+    try {
+      const res = await saveLegalVideoApi({
+        id: editing?.id,
+        title,
+        youtubeUrl,
+        videoUrl: uploadedVideoUrl,
+        videoStoragePath: uploadedVideoStoragePath,
+        removeUploadedVideo: !selectedFile && removeUploadedVideo,
+        category,
+        description,
+        isPublished,
+      });
 
-    if (!res.success) {
-      toast.error(res.error || "Could not save legal video.");
-      return;
+      if (!res.success) {
+        toast.error(res.error || "Could not save legal video.");
+        return;
+      }
+
+      toast.success(editing ? "Video updated." : "Legal video published.");
+      closeModal();
+      bumpDataRevision();
+    } finally {
+      setSaving(false);
     }
-
-    toast.success(editing ? "Video updated." : "Legal video published.");
-    closeModal();
-    bumpDataRevision();
   }
 
   function printVideo(row: LegalVideoRow) {
@@ -358,8 +362,11 @@ export function VideosManager({ data, initialSearch }: VideosManagerProps) {
               {validYtId ? (
                 <img
                   src={getYouTubeThumbnailUrl(validYtId, "mqdefault")}
-                  alt={displayTitle}
+                  alt={`${displayTitle} video thumbnail`}
+                  width={320}
+                  height={180}
                   loading="lazy"
+                  decoding="async"
                   className="absolute inset-0 h-full w-full object-cover"
                 />
               ) : uploadedUrl ? (
@@ -719,8 +726,11 @@ export function VideosManager({ data, initialSearch }: VideosManagerProps) {
                       <div className="relative h-full w-full">
                         <img
                           src={getYouTubeThumbnailUrl(extractedId, "hqdefault")}
-                          alt="Extracted YouTube thumbnail preview"
+                          alt="Extracted YouTube video thumbnail preview"
+                          width={480}
+                          height={360}
                           loading="lazy"
+                          decoding="async"
                           className="absolute inset-0 h-full w-full object-cover"
                         />
                         <div className="absolute inset-0 flex items-center justify-center bg-midnight/35">

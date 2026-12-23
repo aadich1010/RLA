@@ -74,26 +74,30 @@ export function InquiriesManager({
 
   async function handleCreateSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (creating) return;
     setCreating(true);
-    const res = await createInquiryApi({
-      fullName: newFullName,
-      phone: newPhone,
-      email: newEmail,
-      practiceArea: newPracticeArea,
-      status: newStatus,
-      message: newMessage,
-      internalNotes: newInternalNotes,
-    });
-    setCreating(false);
+    try {
+      const res = await createInquiryApi({
+        fullName: newFullName,
+        phone: newPhone,
+        email: newEmail,
+        practiceArea: newPracticeArea,
+        status: newStatus,
+        message: newMessage,
+        internalNotes: newInternalNotes,
+      });
 
-    if (!res.success) {
-      toast.error(res.error || "Failed to add inquiry.");
-      return;
+      if (!res.success) {
+        toast.error(res.error || "Failed to add inquiry.");
+        return;
+      }
+
+      toast.success("Consultation inquiry added successfully.");
+      setCreateOpen(false);
+      bumpDataRevision();
+    } finally {
+      setCreating(false);
     }
-
-    toast.success("Consultation inquiry added successfully.");
-    setCreateOpen(false);
-    bumpDataRevision();
   }
 
   function navigate(nextSearch: string, nextStatus: InquiryStatus | "all") {
@@ -121,23 +125,26 @@ export function InquiriesManager({
   }
 
   async function handleSaveStatus() {
-    if (!selected) return;
+    if (!selected || saving) return;
     setSaving(true);
-    const res = await updateInquiryStatusApi({
-      id: selected.id,
-      status: editStatus,
-      internalNotes: editNotes,
-    });
-    setSaving(false);
+    try {
+      const res = await updateInquiryStatusApi({
+        id: selected.id,
+        status: editStatus,
+        internalNotes: editNotes,
+      });
 
-    if (!res.success) {
-      toast.error(res.error || "Failed to update inquiry.");
-      return;
+      if (!res.success) {
+        toast.error(res.error || "Failed to update inquiry.");
+        return;
+      }
+
+      toast.success("Inquiry updated.");
+      setSelected(null);
+      bumpDataRevision();
+    } finally {
+      setSaving(false);
     }
-
-    toast.success("Inquiry updated.");
-    setSelected(null);
-    bumpDataRevision();
   }
 
   function printInquiry(row: InquiryRow) {
@@ -147,7 +154,7 @@ export function InquiriesManager({
       docketLabel: "Client Inquiries",
       rows: [
         { label: "Client Name", value: row.full_name },
-        { label: "Phone / WhatsApp", value: row.phone },
+        { label: "Phone", value: row.phone },
         { label: "Email Address", value: row.email || "Not provided" },
         { label: "Practice Area", value: row.practice_area || "General Inquiry" },
         { label: "Status", value: row.status.toUpperCase() },
@@ -381,7 +388,7 @@ export function InquiriesManager({
 
                 <div>
                   <label htmlFor="new-inq-phone" className="form-label">
-                    Phone / WhatsApp Number
+                    Phone Number
                   </label>
                   <input
                     id="new-inq-phone"

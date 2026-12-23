@@ -18,8 +18,15 @@ interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
 }
 
+declare global {
+  interface Window {
+    __rlaDeferredInstallPrompt?: BeforeInstallPromptEvent | null;
+  }
+}
+
 interface PwaInstallContextValue {
   isInstalled: boolean;
+  isStandalone: boolean;
   isIos: boolean;
   isMobile: boolean;
   hasNativePrompt: boolean;
@@ -32,6 +39,7 @@ interface PwaInstallContextValue {
 
 const PwaInstallContext = createContext<PwaInstallContextValue>({
   isInstalled: false,
+  isStandalone: false,
   isIos: false,
   isMobile: false,
   hasNativePrompt: false,
@@ -46,15 +54,40 @@ export function usePwaInstall(): PwaInstallContextValue {
   return useContext(PwaInstallContext);
 }
 
+const PWA_SESSION_KEY = "rla_pwa_session";
+
 function detectStandalone(): boolean {
   if (typeof window === "undefined") return false;
   const mediaStandalone =
     window.matchMedia?.("(display-mode: standalone)").matches ||
+    window.matchMedia?.("(display-mode: fullscreen)").matches ||
     window.matchMedia?.("(display-mode: minimal-ui)").matches;
   const iosStandalone =
     (window.navigator as Navigator & { standalone?: boolean }).standalone ===
     true;
-  return Boolean(mediaStandalone || iosStandalone);
+  const twaReferrer = document.referrer?.startsWith("android-app://") ?? false;
+
+  // Fallback for OEM Android launchers (MIUI, ColorOS, Samsung) that launch
+  // manifest start_url ("/?source=pwa") in shortcut mode on mobile screens.
+  let pwaMobileSession = false;
+  const isMobileViewport = window.innerWidth <= 1024;
+  if (isMobileViewport) {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("source") === "pwa") {
+        window.sessionStorage.setItem(PWA_SESSION_KEY, "1");
+        pwaMobileSession = true;
+      } else if (window.sessionStorage.getItem(PWA_SESSION_KEY) === "1") {
+        pwaMobileSession = true;
+      }
+    } catch {
+      // Ignore restricted sessionStorage environments
+    }
+  }
+
+  return Boolean(
+    mediaStandalone || iosStandalone || twaReferrer || pwaMobileSession
+  );
 }
 
 function detectIos(): boolean {
@@ -70,13 +103,23 @@ function detectMobile(): boolean {
   if (typeof navigator === "undefined") return false;
   return (
     detectIos() ||
-    /android|webos|blackberry|iemobile|opera mini/i.test(navigator.userAgent || "")
+    /android|webos|blackberry|iemobile|opera mini/i.test(
+      navigator.userAgent || ""
+    )
   );
 }
 
 export function PwaInstallProvider({ children }: { children: ReactNode }) {
   const [deferredPrompt, setDeferredPrompt] =
-    useState<BeforeInstallPromptEvent | null>(null);
+    useState<BeforeInstallPromptEvent | null>(() => {
+      if (typeof window !== "undefined" && window.__rlaDeferredInstallPrompt) {
+        return window.__rlaDeferredInstallPrompt;
+      }
+      return null;
+    });
+  const [isStandalone, setIsStandalone] = useState<boolean>(() =>
+    detectStandalone()
+  );
   const [isInstalled, setIsInstalled] = useState<boolean>(() =>
     detectStandalone()
   );
@@ -84,7 +127,17 @@ export function PwaInstallProvider({ children }: { children: ReactNode }) {
   const [isMobile] = useState<boolean>(() => detectMobile());
   const [guideOpen, setGuideOpen] = useState(false);
 
-  // Register Service Worker for native mobile PWA installability & offline shell
+  // Sync HTML standalone data attribute so CSS rules apply consistently across iOS, Android WebAPK, and Play Store TWA
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    if (isStandalone) {
+      document.documentElement.setAttribute("data-pwa-standalone", "true");
+    } else {
+      document.documentElement.removeAttribute("data-pwa-standalone");
+    }
+  }, [isStandalone]);
+
+  // Register Service Worker for native mobile PWA / WebAPK installability & offline shell
   useEffect(() => {
     if (typeof window === "undefined" || !("serviceWorker" in navigator)) {
       return;
@@ -129,72 +182,96 @@ export function PwaInstallProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Listen for Chrome/Edge/Android native installability events
+  // Listen for Chrome/Edge/Android native installability and standalone display-mode changes
   useEffect(() => {
     if (typeof window === "undefined") return;
 
+    if (window.__rlaDeferredInstallPrompt) {
+      setDeferredPrompt(window.__rlaDeferredInstallPrompt);
+    }
+
     const handleBeforeInstall = (event: Event) => {
       event.preventDefault();
-      setDeferredPrompt(event as BeforeInstallPromptEvent);
+      const promptEvent = event as BeforeInstallPromptEvent;
+      window.__rlaDeferredInstallPrompt = promptEvent;
+      setDeferredPrompt(promptEvent);
     };
 
     const handleAppInstalled = () => {
+      window.__rlaDeferredInstallPrompt = null;
       setDeferredPrompt(null);
       setIsInstalled(true);
       setGuideOpen(false);
       toast.success("Rehmat Law Associates has been installed on your device.");
     };
 
-    const mediaQuery = window.matchMedia?.("(display-mode: standalone)");
+    const standaloneQuery = window.matchMedia?.("(display-mode: standalone)");
+    const fullscreenQuery = window.matchMedia?.("(display-mode: fullscreen)");
+    const minimalQuery = window.matchMedia?.("(display-mode: minimal-ui)");
     const handleDisplayModeChange = () => {
-      setIsInstalled(detectStandalone());
+      const nextStandalone = detectStandalone();
+      setIsStandalone(nextStandalone);
+      if (nextStandalone) {
+        setIsInstalled(true);
+      }
     };
 
     window.addEventListener("beforeinstallprompt", handleBeforeInstall);
     window.addEventListener("appinstalled", handleAppInstalled);
-    mediaQuery?.addEventListener?.("change", handleDisplayModeChange);
+    window.addEventListener("resize", handleDisplayModeChange);
+    standaloneQuery?.addEventListener?.("change", handleDisplayModeChange);
+    fullscreenQuery?.addEventListener?.("change", handleDisplayModeChange);
+    minimalQuery?.addEventListener?.("change", handleDisplayModeChange);
 
     return () => {
       window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
       window.removeEventListener("appinstalled", handleAppInstalled);
-      mediaQuery?.removeEventListener?.("change", handleDisplayModeChange);
+      window.removeEventListener("resize", handleDisplayModeChange);
+      standaloneQuery?.removeEventListener?.("change", handleDisplayModeChange);
+      fullscreenQuery?.removeEventListener?.("change", handleDisplayModeChange);
+      minimalQuery?.removeEventListener?.("change", handleDisplayModeChange);
     };
   }, []);
 
   const promptInstall = useCallback(async () => {
-    if (isInstalled) {
+    if (isInstalled || isStandalone) {
       toast.info("Rehmat Law Associates is already installed.");
       return;
     }
 
-    if (deferredPrompt) {
+    const activePrompt = deferredPrompt ?? window.__rlaDeferredInstallPrompt ?? null;
+    if (activePrompt) {
       try {
-        await deferredPrompt.prompt();
-        const choice = await deferredPrompt.userChoice;
+        await activePrompt.prompt();
+        const choice = await activePrompt.userChoice;
+        window.__rlaDeferredInstallPrompt = null;
         setDeferredPrompt(null);
         if (choice.outcome === "accepted") {
           setIsInstalled(true);
         }
         return;
       } catch {
+        window.__rlaDeferredInstallPrompt = null;
         setDeferredPrompt(null);
       }
     }
 
     // Fallback: open clear iOS / Android step-by-step install guide modal
     setGuideOpen(true);
-  }, [deferredPrompt, isInstalled]);
+  }, [deferredPrompt, isInstalled, isStandalone]);
 
   const openGuide = useCallback(() => setGuideOpen(true), []);
   const closeGuide = useCallback(() => setGuideOpen(false), []);
 
   const value = useMemo<PwaInstallContextValue>(
     () => ({
-      isInstalled,
+      isInstalled: isInstalled || isStandalone,
+      isStandalone,
       isIos,
       isMobile,
       hasNativePrompt: deferredPrompt !== null,
-      canShowInstallAction: !isInstalled && (deferredPrompt !== null || isMobile),
+      canShowInstallAction:
+        !isInstalled && !isStandalone && (deferredPrompt !== null || isMobile),
       guideOpen,
       openGuide,
       closeGuide,
@@ -202,6 +279,7 @@ export function PwaInstallProvider({ children }: { children: ReactNode }) {
     }),
     [
       isInstalled,
+      isStandalone,
       isIos,
       isMobile,
       deferredPrompt,

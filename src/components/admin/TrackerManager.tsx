@@ -25,6 +25,8 @@ import { Pagination } from "@/components/ui/Pagination";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { RowActionMatrix } from "@/components/admin/RowActionMatrix";
 import { ProtectedDeleteDialog } from "@/components/admin/ProtectedDeleteDialog";
+import { LhcDirectPortalViewer } from "@/components/tracker/LhcDirectPortalViewer";
+import { isLhcForumCode } from "@/lib/utils/lhc-portal";
 import {
   deleteTrackedCaseApi,
   lookupAndTrackCourtCaseApi,
@@ -64,6 +66,10 @@ export function TrackerManager({
   const [courtFilter, setCourtFilter] = useState(initialCourt);
   const [fetchingLive, setFetchingLive] = useState(false);
   const [liveResult, setLiveResult] = useState<AdminLiveLookupResult | null>(null);
+  const [liveLookupContext, setLiveLookupContext] = useState<{
+    courtCode: CourtCode;
+    query: string;
+  } | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<TrackedCaseRow | null>(null);
@@ -150,30 +156,43 @@ export function TrackerManager({
       setCourtFilter("LHC");
     }
 
+    if (fetchingLive) return;
     setFetchingLive(true);
     setLiveResult(null);
+    setLiveLookupContext({ courtCode: selectedCourt, query: queryValue });
 
-    const res = await lookupAndTrackCourtCaseApi({
-      courtCode: selectedCourt,
-      caseNumber: queryValue,
-      autoSave: true,
-    });
+    try {
+      const res = await lookupAndTrackCourtCaseApi({
+        courtCode: selectedCourt,
+        caseNumber: queryValue,
+        autoSave: true,
+      });
 
-    setFetchingLive(false);
+      if (!res.success || !res.data) {
+        toast.error(res.error || "Failed to fetch live court data.");
+        return;
+      }
 
-    if (!res.success || !res.data) {
-      toast.error(res.error || "Failed to fetch live court data.");
-      return;
-    }
+      setLiveResult(res.data);
 
-    setLiveResult(res.data);
-
-    if (res.data.found && res.data.record) {
-      toast.success(res.data.message);
-      applyFilter(res.data.parsedCaseNumber, selectedCourt);
-      bumpDataRevision();
-    } else {
-      toast.info(res.data.message);
+      if (res.data.found && res.data.record) {
+        toast.success(res.data.message);
+        applyFilter(res.data.parsedCaseNumber, selectedCourt);
+        bumpDataRevision();
+      } else if (
+        isLhcForumCode(selectedCourt) &&
+        ["timeout", "http_error", "host_geo_blocked", "captcha_or_blocked"].includes(
+          res.data.reason
+        )
+      ) {
+        toast.info(
+          "Hosting server could not reach LHC directly — loading live LHC portal via your browser."
+        );
+      } else {
+        toast.info(res.data.message);
+      }
+    } finally {
+      setFetchingLive(false);
     }
   }
 
@@ -198,41 +217,45 @@ export function TrackerManager({
       return;
     }
 
+    if (modalFetching) return;
     setModalFetching(true);
-    const res = await lookupAndTrackCourtCaseApi({
-      courtCode,
-      caseNumber,
-      caseYear,
-      autoSave: false,
-    });
-    setModalFetching(false);
+    try {
+      const res = await lookupAndTrackCourtCaseApi({
+        courtCode,
+        caseNumber,
+        caseYear,
+        autoSave: false,
+      });
 
-    if (!res.success || !res.data) {
-      toast.error(res.error || "Live lookup failed.");
-      return;
-    }
+      if (!res.success || !res.data) {
+        toast.error(res.error || "Live lookup failed.");
+        return;
+      }
 
-    if (res.data.found && res.data.record) {
-      setCaseNumber(res.data.parsedCaseNumber);
-      setCaseYear(res.data.parsedYear);
-      if (res.data.record.case_title) setCaseTitle(res.data.record.case_title);
-      if (res.data.record.petitioner_vs_respondent) {
-        setParties(res.data.record.petitioner_vs_respondent);
+      if (res.data.found && res.data.record) {
+        setCaseNumber(res.data.parsedCaseNumber);
+        setCaseYear(res.data.parsedYear);
+        if (res.data.record.case_title) setCaseTitle(res.data.record.case_title);
+        if (res.data.record.petitioner_vs_respondent) {
+          setParties(res.data.record.petitioner_vs_respondent);
+        }
+        if (res.data.record.next_hearing_date) {
+          setNextHearingDate(res.data.record.next_hearing_date);
+        }
+        if (res.data.record.bench_judge) setBenchJudge(res.data.record.bench_judge);
+        if (res.data.record.case_status) setCaseStatus(res.data.record.case_status);
+        if (res.data.officialPortalUrl) {
+          setSourcePortalUrl(res.data.officialPortalUrl);
+        }
+        toast.success(res.data.message);
+      } else {
+        toast.info(res.data.message);
+        if (res.data.officialPortalUrl && !sourcePortalUrl) {
+          setSourcePortalUrl(res.data.officialPortalUrl);
+        }
       }
-      if (res.data.record.next_hearing_date) {
-        setNextHearingDate(res.data.record.next_hearing_date);
-      }
-      if (res.data.record.bench_judge) setBenchJudge(res.data.record.bench_judge);
-      if (res.data.record.case_status) setCaseStatus(res.data.record.case_status);
-      if (res.data.officialPortalUrl) {
-        setSourcePortalUrl(res.data.officialPortalUrl);
-      }
-      toast.success(res.data.message);
-    } else {
-      toast.info(res.data.message);
-      if (res.data.officialPortalUrl && !sourcePortalUrl) {
-        setSourcePortalUrl(res.data.officialPortalUrl);
-      }
+    } finally {
+      setModalFetching(false);
     }
   }
 
@@ -784,8 +807,45 @@ export function TrackerManager({
         </div>
       )}
 
+      {/* Direct Browser Live LHC Portal Viewer for Admin when Hostinger IP is geo-blocked */}
+      {liveResult &&
+        !liveResult.found &&
+        liveLookupContext &&
+        isLhcForumCode(liveLookupContext.courtCode) &&
+        ["timeout", "http_error", "host_geo_blocked", "captcha_or_blocked"].includes(
+          liveResult.reason
+        ) && (
+          <LhcDirectPortalViewer
+            compact
+            courtCode={liveLookupContext.courtCode}
+            courtName={
+              COURTS.find((c) => c.code === liveLookupContext.courtCode)?.name ??
+              "Lahore High Court"
+            }
+            query={liveLookupContext.query}
+            fallbackYear={liveResult.parsedYear}
+            onAddManually={() =>
+              openCreate({
+                court: liveLookupContext.courtCode,
+                number: liveResult.parsedCaseNumber,
+                year: liveResult.parsedYear,
+                portalUrl: liveResult.officialPortalUrl,
+              })
+            }
+            onDismiss={() => setLiveResult(null)}
+          />
+        )}
+
       {/* Live Court Lookup Not-Found / CAPTCHA Notice */}
-      {liveResult && !liveResult.found && (
+      {liveResult &&
+        !liveResult.found &&
+        !(
+          liveLookupContext &&
+          isLhcForumCode(liveLookupContext.courtCode) &&
+          ["timeout", "http_error", "host_geo_blocked", "captcha_or_blocked"].includes(
+            liveResult.reason
+          )
+        ) && (
         <div className="surface-card flex flex-col gap-4 border-amber-700/25 bg-amber-50/70 p-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3">
             <Info className="mt-0.5 h-5 w-5 shrink-0 text-amber-800" />

@@ -9,6 +9,7 @@ import {
   Building2,
   SearchCheck,
   Video,
+  Images,
   Settings,
   FolderX,
   LogOut,
@@ -43,7 +44,9 @@ export const RLA_DROPDOWN_ITEMS = [
   { label: "RLA Cases", href: "/admin/rla-cases", icon: Briefcase, exact: false },
   { label: "Case Tracker", href: "/admin/tracker", icon: SearchCheck, exact: false },
   { label: "Inquiries", href: "/admin/inquiries", icon: Inbox, exact: false },
+  { label: "Legal Drafts", href: "/admin/downloads", icon: FileText, exact: false },
   { label: "Legal Videos", href: "/admin/videos", icon: Video, exact: false },
+  { label: "Gallery", href: "/admin/gallery", icon: Images, exact: false },
   {
     label: "Cooperative Societies",
     href: "/admin/cooperative-societies",
@@ -83,9 +86,12 @@ export function AdminSidebar({
 }: AdminSidebarProps) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const { logout, bumpDataRevision } = useAdminAuth();
+  const { admin, logout, bumpDataRevision } = useAdminAuth();
+  const canManageBackups =
+    admin?.role === "super_admin" || admin?.role === "admin";
 
   const [openFlyout, setOpenFlyout] = useState<FlyoutKind | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
   const [flyoutPos, setFlyoutPos] = useState<FlyoutPosition>({ top: 120, left: 266 });
 
   // Backup export & restore states
@@ -147,7 +153,7 @@ export function AdminSidebar({
 
     const rect = triggerEl.getBoundingClientRect();
     const menuWidth = kind === "backup" ? 296 : 256;
-    const estimatedHeight = kind === "backup" ? 268 : 340;
+    const estimatedHeight = kind === "backup" ? 268 : 436;
     const viewportW = window.innerWidth;
     const viewportH = window.innerHeight;
 
@@ -262,8 +268,14 @@ export function AdminSidebar({
   }
 
   async function handleSignOut() {
-    await logout();
-    navigate("/admin/login", { replace: true });
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await logout();
+      navigate("/admin/login", { replace: true });
+    } finally {
+      setSigningOut(false);
+    }
   }
 
   function renderContent(isCompact: boolean, isMobileDrawer: boolean) {
@@ -418,7 +430,8 @@ export function AdminSidebar({
               </button>
             </li>
 
-            {/* 3. Backup (Opens Right-Side Flyout Dropdown with JSON, Excel, PDF + Cloud Download/Upload Pills) */}
+            {/* 3. Backup (Restricted by RBAC to Admin / Super Admin) */}
+            {canManageBackups && (
             <li>
               <button
                 type="button"
@@ -454,6 +467,7 @@ export function AdminSidebar({
                 )}
               </button>
             </li>
+            )}
 
             {/* 4. Settings */}
             <li>
@@ -507,16 +521,17 @@ export function AdminSidebar({
 
           <button
             type="button"
+            disabled={signingOut}
             onClick={() => void handleSignOut()}
             title={isCompact ? "Sign Out" : undefined}
             aria-label={isCompact ? "Sign Out" : undefined}
             className={cn(
-              "flex w-full items-center rounded-sm border border-transparent py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-red-300 transition-all duration-200 hover:border-red-400/40 hover:bg-red-950/75 hover:text-red-100",
+              "flex w-full items-center rounded-sm border border-transparent py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-red-300 transition-all duration-200 hover:border-red-400/40 hover:bg-red-950/75 hover:text-red-100 disabled:opacity-50",
               isCompact ? "justify-center px-2" : "gap-2.5 px-3.5"
             )}
           >
             <LogOut className="h-4 w-4 shrink-0" />
-            {!isCompact && <span>Sign Out</span>}
+            {!isCompact && <span>{signingOut ? "Signing Out..." : "Sign Out"}</span>}
           </button>
         </div>
       </div>
@@ -641,7 +656,7 @@ export function AdminSidebar({
         </div>
       )}
 
-      {openFlyout === "backup" && (
+      {canManageBackups && openFlyout === "backup" && (
         <div
           ref={flyoutRef}
           role="menu"

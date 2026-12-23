@@ -9,7 +9,9 @@ const ROUTE_TITLES: Record<string, string> = {
   "/admin/inquiries": "Client Consultation Inquiries",
   "/admin/rla-cases": "RLA Cases — Rehmat Law Associates",
   "/admin/tracker": "Court Case Tracker CMS",
+  "/admin/downloads": "Legal Drafts & Templates Library",
   "/admin/videos": "Legal Insights Video Library",
+  "/admin/gallery": "Chambers Photo Gallery CMS",
   "/admin/cooperative-societies": "Cooperative Societies Directory",
   "/admin/deleted-cases": "Deleted Cases Folder",
   "/admin/settings": "Firm Configuration & SEO Settings",
@@ -34,11 +36,18 @@ export function AdminTopbar({
   const navigate = useNavigate();
   const { logout } = useAdminAuth();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
 
   async function handleSignOut() {
+    if (signingOut) return;
+    setSigningOut(true);
     setMenuOpen(false);
-    await logout();
-    navigate("/admin/login", { replace: true });
+    try {
+      await logout();
+      navigate("/admin/login", { replace: true });
+    } finally {
+      setSigningOut(false);
+    }
   }
 
   const pageTitle = ROUTE_TITLES[pathname] ?? "Admin CMS";
@@ -127,11 +136,12 @@ export function AdminTopbar({
                   </Link>
                   <button
                     type="button"
+                    disabled={signingOut}
                     onClick={() => void handleSignOut()}
-                    className="flex w-full items-center gap-2 rounded-sm px-3 py-2 text-xs font-medium text-red-800 hover:bg-red-50"
+                    className="flex w-full items-center gap-2 rounded-sm px-3 py-2 text-xs font-medium text-red-800 hover:bg-red-50 disabled:opacity-50"
                   >
                     <LogOut className="h-3.5 w-3.5" />
-                    Sign Out
+                    {signingOut ? "Signing Out..." : "Sign Out"}
                   </button>
                 </div>
               </div>

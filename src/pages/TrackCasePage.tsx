@@ -10,15 +10,18 @@ export function TrackCasePage() {
   const { firmConfig: config } = useSiteConfig();
 
   usePageMeta({
-    title: "Court Case Tracking System",
+    fullTitle: "Lahore Court Case Tracking | Rehmat Law Associates",
     description:
-      "Track active court case status, next hearing dates, and bench assignments for matters before the Lahore High Court, Supreme Court of Pakistan, and District & Sessions Courts Lahore.",
+      "Track active Lahore High Court, Supreme Court & District Court hearing dates and case status online. Reach our chambers for immediate legal assistance.",
+    path: "/track-case",
     firmName: config.firmName,
+    siteUrl: config.siteUrl,
   });
 
   return (
     <>
       <JsonLd
+        id="ld-breadcrumb"
         data={buildBreadcrumbJsonLd(config.siteUrl, [
           { name: "Home", path: "/" },
           { name: "Case Tracking", path: "/track-case" },

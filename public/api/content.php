@@ -67,10 +67,12 @@ function format_settings_row(?array $row): ?array
         'office_address' => (string)$row['office_address'],
         'office_hours' => (string)$row['office_hours'],
         'google_maps_embed_url' => (string)$row['google_maps_embed_url'],
-        'linkedin_url' => (string)$row['linkedin_url'],
-        'facebook_url' => (string)$row['facebook_url'],
-        'x_url' => (string)$row['x_url'],
-        'youtube_channel_url' => (string)$row['youtube_channel_url'],
+        'linkedin_url' => (string)($row['linkedin_url'] ?? ''),
+        'facebook_url' => (string)($row['facebook_url'] ?? ''),
+        'x_url' => (string)($row['x_url'] ?? ''),
+        'youtube_channel_url' => (string)($row['youtube_channel_url'] ?? ''),
+        'instagram_url' => (string)($row['instagram_url'] ?? ''),
+        'tiktok_url' => (string)($row['tiktok_url'] ?? ''),
         'seo_default_title' => (string)$row['seo_default_title'],
         'seo_default_description' => (string)$row['seo_default_description'],
         'verification_notice' => (string)$row['verification_notice'],
@@ -145,6 +147,43 @@ function format_society_row(array $row): array
     ];
 }
 
+function ensure_gallery_items_table(PDO $pdo): void
+{
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS `gallery_items` (
+          `id` VARCHAR(100) NOT NULL,
+          `title` VARCHAR(240) NOT NULL,
+          `subtitle` VARCHAR(400) NOT NULL DEFAULT '',
+          `category` ENUM('Tribute', 'Chambers', 'Leadership', 'Counsel') NOT NULL DEFAULT 'Chambers',
+          `src` VARCHAR(1000) NOT NULL,
+          `object_position` VARCHAR(40) NOT NULL DEFAULT '50% 25%',
+          `object_fit` ENUM('cover', 'contain') NOT NULL DEFAULT 'cover',
+          `aspect` ENUM('landscape', 'portrait') NOT NULL DEFAULT 'landscape',
+          `sort_order` INT UNSIGNED NOT NULL DEFAULT 0,
+          `is_published` TINYINT(1) NOT NULL DEFAULT 1,
+          `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (`id`),
+          KEY `idx_gallery_items_order` (`is_published`, `sort_order`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
+}
+
+function extract_uploaded_image_storage_path(?string $src): ?string
+{
+    if ($src === null) return null;
+    $trimmed = trim($src);
+    $prefix = rtrim(UPLOAD_PUBLIC_PREFIX, '/') . '/images/';
+    if (!str_starts_with($trimmed, $prefix)) {
+        return null;
+    }
+    $relative = 'images/' . ltrim(substr($trimmed, strlen($prefix)), '/');
+    if (str_contains($relative, '..') || str_contains($relative, '\\')) {
+        return null;
+    }
+    return $relative;
+}
+
 function ensure_cooperative_societies_table(PDO $pdo): void
 {
     $pdo->exec(
@@ -188,6 +227,124 @@ function ensure_cooperative_societies_table(PDO $pdo): void
     }
 }
 
+function normalize_social_url(?string $raw): string
+{
+    if ($raw === null) return '';
+    $trimmed = trim($raw);
+    if ($trimmed === '') return '';
+    if (str_starts_with($trimmed, '//') || preg_match('/\s/', $trimmed)) {
+        return '';
+    }
+    $candidate = preg_match('/^[a-zA-Z][a-zA-Z0-9+.-]*:/', $trimmed)
+        ? $trimmed
+        : ('https://' . $trimmed);
+    $scheme = strtolower((string)parse_url($candidate, PHP_URL_SCHEME));
+    $host = (string)parse_url($candidate, PHP_URL_HOST);
+    if (!in_array($scheme, ['http', 'https'], true) || $host === '' || !str_contains($host, '.')) {
+        return '';
+    }
+    return substr($candidate, 0, 500);
+}
+
+function ensure_site_settings_social_columns(PDO $pdo): array
+{
+    $available = ['instagram_url' => false, 'tiktok_url' => false];
+    try {
+        $cols = $pdo->query('SHOW COLUMNS FROM `site_settings`')->fetchAll(PDO::FETCH_COLUMN);
+        $existing = array_flip(array_map('strtolower', array_map('strval', $cols)));
+
+        if (!isset($existing['instagram_url'])) {
+            $pdo->exec("ALTER TABLE `site_settings` ADD COLUMN `instagram_url` VARCHAR(500) NOT NULL DEFAULT '' AFTER `youtube_channel_url`");
+            $existing['instagram_url'] = true;
+        }
+        if (!isset($existing['tiktok_url'])) {
+            $afterCol = isset($existing['instagram_url']) ? 'instagram_url' : 'youtube_channel_url';
+            $pdo->exec("ALTER TABLE `site_settings` ADD COLUMN `tiktok_url` VARCHAR(500) NOT NULL DEFAULT '' AFTER `{$afterCol}`");
+            $existing['tiktok_url'] = true;
+        }
+
+        $available['instagram_url'] = isset($existing['instagram_url']);
+        $available['tiktok_url'] = isset($existing['tiktok_url']);
+    } catch (Throwable $e) {
+        error_log('[RLA API] Unable to auto-migrate site_settings social columns: ' . $e->getMessage());
+    }
+    return $available;
+}
+
+const DEFAULT_SEO_TITLE_V2 = 'Rehmat Law Associates | Corporate & Civil Lawyers Lahore';
+const DEFAULT_SEO_DESC_V2 = 'Trusted advocates & corporate legal consultants in Lahore. High Court writs, civil, property, family & tax law. Book a confidential consultation today.';
+const DEFAULT_VERIFICATION_NOTICE_V2 = 'Advocates & Corporate Legal Consultants — Lahore High Court, Supreme Court of Pakistan & District Courts, Lahore.';
+const DEFAULT_OFFICE_ADDRESS_V2 = 'Lahore, Punjab, Pakistan';
+
+function sync_site_settings_defaults(PDO $pdo, ?array $row): ?array
+{
+    if (!$row) {
+        return null;
+    }
+
+    ensure_site_settings_social_columns($pdo);
+
+    $updates = [];
+    $params = [];
+
+    $legacyTitles = [
+        '',
+        'Rehmat Law Associates | Advocates & Corporate Legal Consultants in Lahore',
+    ];
+    $currentTitle = trim((string)($row['seo_default_title'] ?? ''));
+    if (in_array($currentTitle, $legacyTitles, true)) {
+        $updates[] = 'seo_default_title = :seo_title';
+        $params[':seo_title'] = DEFAULT_SEO_TITLE_V2;
+        $row['seo_default_title'] = DEFAULT_SEO_TITLE_V2;
+    }
+
+    $legacyDescs = [
+        '',
+        'Rehmat Law Associates delivers strategic legal representation, corporate advisory, constitutional litigation, and tax counsel in Lahore, Pakistan.',
+        'Rehmat Law Associates provides strategic legal representation, corporate and commercial advisory, constitutional litigation, civil and property disputes, and tax counsel in Lahore, Pakistan.',
+    ];
+    $currentDesc = trim((string)($row['seo_default_description'] ?? ''));
+    if (in_array($currentDesc, $legacyDescs, true)) {
+        $updates[] = 'seo_default_description = :seo_desc';
+        $params[':seo_desc'] = DEFAULT_SEO_DESC_V2;
+        $row['seo_default_description'] = DEFAULT_SEO_DESC_V2;
+    }
+
+    $currentNotice = trim((string)($row['verification_notice'] ?? ''));
+    $isLegacyNotice =
+        $currentNotice === '' ||
+        stripos($currentNotice, 'confirmed via Admin Settings') !== false ||
+        $currentNotice === 'Office coordinates, court enrollment particulars, and published details are maintained through verified administrative configuration.';
+    if ($isLegacyNotice) {
+        $updates[] = 'verification_notice = :notice';
+        $params[':notice'] = DEFAULT_VERIFICATION_NOTICE_V2;
+        $row['verification_notice'] = DEFAULT_VERIFICATION_NOTICE_V2;
+    }
+
+    $currentAddress = trim((string)($row['office_address'] ?? ''));
+    if (
+        $currentAddress === '' ||
+        stripos($currentAddress, 'Pending Verification') !== false ||
+        stripos($currentAddress, 'configurable via Admin Settings') !== false
+    ) {
+        $updates[] = 'office_address = :office_address';
+        $params[':office_address'] = DEFAULT_OFFICE_ADDRESS_V2;
+        $row['office_address'] = DEFAULT_OFFICE_ADDRESS_V2;
+    }
+
+    if (count($updates) > 0) {
+        try {
+            $sql = 'UPDATE site_settings SET ' . implode(', ', $updates) . " WHERE id = 'default'";
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($params);
+        } catch (Throwable $e) {
+            error_log('[RLA API] Unable to auto-sync site_settings SEO defaults: ' . $e->getMessage());
+        }
+    }
+
+    return $row;
+}
+
 function is_safe_video_storage_path(?string $path): bool
 {
     if ($path === null || trim($path) === '') return false;
@@ -205,8 +362,10 @@ try {
     // 1. BOOTSTRAP (Settings + Live Overrides + Latest 3 Videos)
     // ========================================================================
     if ($resource === 'bootstrap' && $method === 'GET') {
+        ensure_csrf_cookie(false);
         $settingsStmt = $pdo->query("SELECT * FROM site_settings WHERE id = 'default' LIMIT 1");
-        $settings = format_settings_row($settingsStmt->fetch() ?: null);
+        $rawSettings = sync_site_settings_defaults($pdo, $settingsStmt->fetch() ?: null);
+        $settings = format_settings_row($rawSettings);
 
         $overridesStmt = $pdo->query('SELECT * FROM site_content_overrides ORDER BY updated_at DESC LIMIT 2000');
         $overrides = array_map('format_override_row', $overridesStmt->fetchAll());
@@ -233,26 +392,28 @@ try {
                 require_admin();
             }
             $stmt = $pdo->query("SELECT * FROM site_settings WHERE id = 'default' LIMIT 1");
-            $row = $stmt->fetch() ?: null;
+            $row = sync_site_settings_defaults($pdo, $stmt->fetch() ?: null);
             json_response(['success' => true, 'data' => format_settings_row($row)]);
         }
 
         if ($method === 'PUT' || $method === 'POST' || $method === 'PATCH') {
-            $admin = require_admin();
+            $admin = require_admin_role(['super_admin', 'admin'], true);
             $body = read_json_body(32768);
 
             $firmName = sanitize_text((string)($body['firmName'] ?? ''), 140);
             $tagline = sanitize_text((string)($body['tagline'] ?? ''), 260);
             $phone = sanitize_text((string)($body['phone'] ?? ''), 40);
-            $whatsapp = sanitize_text((string)($body['whatsappNumber'] ?? ''), 30);
+            $whatsapp = '';
             $email = sanitize_text((string)($body['email'] ?? ''), 254);
             $officeAddress = sanitize_text((string)($body['officeAddress'] ?? ''), 400);
             $officeHours = sanitize_text((string)($body['officeHours'] ?? ''), 160);
             $mapsUrl = trim((string)($body['googleMapsEmbedUrl'] ?? ''));
-            $linkedinUrl = trim((string)($body['linkedinUrl'] ?? ''));
-            $facebookUrl = trim((string)($body['facebookUrl'] ?? ''));
-            $xUrl = trim((string)($body['xUrl'] ?? ''));
-            $youtubeUrl = trim((string)($body['youtubeChannelUrl'] ?? ''));
+            $rawLinkedinUrl = trim((string)($body['linkedinUrl'] ?? ''));
+            $rawFacebookUrl = trim((string)($body['facebookUrl'] ?? ''));
+            $rawXUrl = trim((string)($body['xUrl'] ?? ''));
+            $rawYoutubeUrl = trim((string)($body['youtubeChannelUrl'] ?? ''));
+            $rawInstagramUrl = trim((string)($body['instagramUrl'] ?? ''));
+            $rawTiktokUrl = trim((string)($body['tiktokUrl'] ?? ''));
             $seoTitle = sanitize_text((string)($body['seoDefaultTitle'] ?? ''), 160);
             $seoDesc = sanitize_text((string)($body['seoDefaultDescription'] ?? ''), 320);
             $verificationNotice = sanitize_text((string)($body['verificationNotice'] ?? ''), 400);
@@ -260,66 +421,140 @@ try {
             if (mb_strlen($firmName) < 2) json_error('Firm name is required.', 400);
             if (mb_strlen($tagline) < 5) json_error('Brand tagline is required.', 400);
             if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) json_error('Please enter a valid email address.', 400);
-            if ($whatsapp !== '' && !preg_match('/^[\d+\s()-]{10,30}$/', $whatsapp)) {
-                json_error('Enter a valid WhatsApp number with country code (e.g., 923001234567).', 400);
-            }
             if (mb_strlen($officeAddress) < 5) json_error('Office address is required.', 400);
             if (mb_strlen($officeHours) < 3) json_error('Office hours are required.', 400);
             if (mb_strlen($seoTitle) < 5) json_error('Default SEO title is required.', 400);
             if (mb_strlen($seoDesc) < 20) json_error('Default SEO description must be at least 20 characters.', 400);
 
-            foreach ([$mapsUrl, $linkedinUrl, $facebookUrl, $xUrl, $youtubeUrl] as $u) {
-                if ($u !== '' && !is_safe_url($u)) {
-                    json_error('Please provide valid http:// or https:// URLs.', 400);
+            if ($mapsUrl !== '' && !is_safe_google_maps_embed_url($mapsUrl)) {
+                json_error('Please provide a valid https://www.google.com/maps/embed URL.', 400);
+            }
+
+            $linkedinUrl = $rawLinkedinUrl !== '' ? normalize_social_url($rawLinkedinUrl) : '';
+            $facebookUrl = $rawFacebookUrl !== '' ? normalize_social_url($rawFacebookUrl) : '';
+            $xUrl = $rawXUrl !== '' ? normalize_social_url($rawXUrl) : '';
+            $youtubeUrl = $rawYoutubeUrl !== '' ? normalize_social_url($rawYoutubeUrl) : '';
+            $instagramUrl = $rawInstagramUrl !== '' ? normalize_social_url($rawInstagramUrl) : '';
+            $tiktokUrl = $rawTiktokUrl !== '' ? normalize_social_url($rawTiktokUrl) : '';
+
+            $socialChecks = [
+                'LinkedIn' => [$rawLinkedinUrl, $linkedinUrl],
+                'Facebook' => [$rawFacebookUrl, $facebookUrl],
+                'X (Twitter)' => [$rawXUrl, $xUrl],
+                'YouTube' => [$rawYoutubeUrl, $youtubeUrl],
+                'Instagram' => [$rawInstagramUrl, $instagramUrl],
+                'TikTok' => [$rawTiktokUrl, $tiktokUrl],
+            ];
+            foreach ($socialChecks as $platformLabel => [$rawVal, $normalizedVal]) {
+                if ($rawVal !== '' && $normalizedVal === '') {
+                    json_error("Please provide a valid {$platformLabel} profile URL (e.g., https://...).", 400);
                 }
             }
 
-            $stmt = $pdo->prepare(
-                "INSERT INTO site_settings
-                 (id, firm_name, tagline, phone, whatsapp_number, email, office_address, office_hours,
-                  google_maps_embed_url, linkedin_url, facebook_url, x_url, youtube_channel_url,
-                  seo_default_title, seo_default_description, verification_notice, updated_by)
-                 VALUES
-                 ('default', :firm_name, :tagline, :phone, :whatsapp, :email, :office_address, :office_hours,
-                  :maps_url, :linkedin_url, :facebook_url, :x_url, :youtube_url,
-                  :seo_title, :seo_desc, :notice, :uid)
-                 ON DUPLICATE KEY UPDATE
-                  firm_name = VALUES(firm_name),
-                  tagline = VALUES(tagline),
-                  phone = VALUES(phone),
-                  whatsapp_number = VALUES(whatsapp_number),
-                  email = VALUES(email),
-                  office_address = VALUES(office_address),
-                  office_hours = VALUES(office_hours),
-                  google_maps_embed_url = VALUES(google_maps_embed_url),
-                  linkedin_url = VALUES(linkedin_url),
-                  facebook_url = VALUES(facebook_url),
-                  x_url = VALUES(x_url),
-                  youtube_channel_url = VALUES(youtube_channel_url),
-                  seo_default_title = VALUES(seo_default_title),
-                  seo_default_description = VALUES(seo_default_description),
-                  verification_notice = VALUES(verification_notice),
-                  updated_by = VALUES(updated_by)"
-            );
-            $stmt->execute([
-                ':firm_name' => $firmName,
-                ':tagline' => $tagline,
-                ':phone' => $phone,
-                ':whatsapp' => $whatsapp,
-                ':email' => $email,
-                ':office_address' => $officeAddress,
-                ':office_hours' => $officeHours,
-                ':maps_url' => substr($mapsUrl, 0, 1000),
-                ':linkedin_url' => substr($linkedinUrl, 0, 500),
-                ':facebook_url' => substr($facebookUrl, 0, 500),
-                ':x_url' => substr($xUrl, 0, 500),
-                ':youtube_url' => substr($youtubeUrl, 0, 500),
-                ':seo_title' => $seoTitle,
-                ':seo_desc' => $seoDesc,
-                ':notice' => $verificationNotice,
-                ':uid' => $admin['user_id'],
-            ]);
+            $socialCols = ensure_site_settings_social_columns($pdo);
+            $hasExtendedSocial = $socialCols['instagram_url'] && $socialCols['tiktok_url'];
 
+            if ($hasExtendedSocial) {
+                $stmt = $pdo->prepare(
+                    "INSERT INTO site_settings
+                     (id, firm_name, tagline, phone, whatsapp_number, email, office_address, office_hours,
+                      google_maps_embed_url, linkedin_url, facebook_url, x_url, youtube_channel_url,
+                      instagram_url, tiktok_url,
+                      seo_default_title, seo_default_description, verification_notice, updated_by)
+                     VALUES
+                     ('default', :firm_name, :tagline, :phone, :whatsapp, :email, :office_address, :office_hours,
+                      :maps_url, :linkedin_url, :facebook_url, :x_url, :youtube_url,
+                      :instagram_url, :tiktok_url,
+                      :seo_title, :seo_desc, :notice, :uid)
+                     ON DUPLICATE KEY UPDATE
+                      firm_name = VALUES(firm_name),
+                      tagline = VALUES(tagline),
+                      phone = VALUES(phone),
+                      whatsapp_number = VALUES(whatsapp_number),
+                      email = VALUES(email),
+                      office_address = VALUES(office_address),
+                      office_hours = VALUES(office_hours),
+                      google_maps_embed_url = VALUES(google_maps_embed_url),
+                      linkedin_url = VALUES(linkedin_url),
+                      facebook_url = VALUES(facebook_url),
+                      x_url = VALUES(x_url),
+                      youtube_channel_url = VALUES(youtube_channel_url),
+                      instagram_url = VALUES(instagram_url),
+                      tiktok_url = VALUES(tiktok_url),
+                      seo_default_title = VALUES(seo_default_title),
+                      seo_default_description = VALUES(seo_default_description),
+                      verification_notice = VALUES(verification_notice),
+                      updated_by = VALUES(updated_by)"
+                );
+                $stmt->execute([
+                    ':firm_name' => $firmName,
+                    ':tagline' => $tagline,
+                    ':phone' => $phone,
+                    ':whatsapp' => $whatsapp,
+                    ':email' => $email,
+                    ':office_address' => $officeAddress,
+                    ':office_hours' => $officeHours,
+                    ':maps_url' => substr($mapsUrl, 0, 1000),
+                    ':linkedin_url' => $linkedinUrl,
+                    ':facebook_url' => $facebookUrl,
+                    ':x_url' => $xUrl,
+                    ':youtube_url' => $youtubeUrl,
+                    ':instagram_url' => $instagramUrl,
+                    ':tiktok_url' => $tiktokUrl,
+                    ':seo_title' => $seoTitle,
+                    ':seo_desc' => $seoDesc,
+                    ':notice' => $verificationNotice,
+                    ':uid' => $admin['user_id'],
+                ]);
+            } else {
+                $stmt = $pdo->prepare(
+                    "INSERT INTO site_settings
+                     (id, firm_name, tagline, phone, whatsapp_number, email, office_address, office_hours,
+                      google_maps_embed_url, linkedin_url, facebook_url, x_url, youtube_channel_url,
+                      seo_default_title, seo_default_description, verification_notice, updated_by)
+                     VALUES
+                     ('default', :firm_name, :tagline, :phone, :whatsapp, :email, :office_address, :office_hours,
+                      :maps_url, :linkedin_url, :facebook_url, :x_url, :youtube_url,
+                      :seo_title, :seo_desc, :notice, :uid)
+                     ON DUPLICATE KEY UPDATE
+                      firm_name = VALUES(firm_name),
+                      tagline = VALUES(tagline),
+                      phone = VALUES(phone),
+                      whatsapp_number = VALUES(whatsapp_number),
+                      email = VALUES(email),
+                      office_address = VALUES(office_address),
+                      office_hours = VALUES(office_hours),
+                      google_maps_embed_url = VALUES(google_maps_embed_url),
+                      linkedin_url = VALUES(linkedin_url),
+                      facebook_url = VALUES(facebook_url),
+                      x_url = VALUES(x_url),
+                      youtube_channel_url = VALUES(youtube_channel_url),
+                      seo_default_title = VALUES(seo_default_title),
+                      seo_default_description = VALUES(seo_default_description),
+                      verification_notice = VALUES(verification_notice),
+                      updated_by = VALUES(updated_by)"
+                );
+                $stmt->execute([
+                    ':firm_name' => $firmName,
+                    ':tagline' => $tagline,
+                    ':phone' => $phone,
+                    ':whatsapp' => $whatsapp,
+                    ':email' => $email,
+                    ':office_address' => $officeAddress,
+                    ':office_hours' => $officeHours,
+                    ':maps_url' => substr($mapsUrl, 0, 1000),
+                    ':linkedin_url' => $linkedinUrl,
+                    ':facebook_url' => $facebookUrl,
+                    ':x_url' => $xUrl,
+                    ':youtube_url' => $youtubeUrl,
+                    ':seo_title' => $seoTitle,
+                    ':seo_desc' => $seoDesc,
+                    ':notice' => $verificationNotice,
+                    ':uid' => $admin['user_id'],
+                ]);
+            }
+
+            log_security_event('site_settings_updated', 'admin', $admin['user_id'], $admin['email']);
             json_response(['success' => true]);
         }
 
@@ -353,7 +588,7 @@ try {
                 $params[':cat'] = $category;
             }
             if ($search !== '') {
-                $like = '%' . str_replace(['%', '_'], ['\\%', '\\_'], $search) . '%';
+                $like = '%' . escape_like_pattern($search) . '%';
                 $where[] = '(title LIKE :s1 OR description LIKE :s2 OR category LIKE :s3 OR youtube_video_id LIKE :s4)';
                 $params[':s1'] = $like;
                 $params[':s2'] = $like;
@@ -517,7 +752,16 @@ try {
         }
 
         if ($method === 'DELETE') {
-            $admin = require_admin();
+            $admin = require_admin_role(['super_admin', 'admin'], true);
+            $pwBucket = 'admin-verify-pw:' . $admin['user_id'] . ':' . extract_client_ip();
+            $pwRate = check_rate_limit($pwBucket, 5, 900, false);
+            if (!$pwRate['allowed']) {
+                header('Retry-After: ' . (int)$pwRate['retryAfterSeconds']);
+                json_error('Too many incorrect password attempts. Please wait before retrying.', 429, [
+                    'retryAfterSeconds' => (int)$pwRate['retryAfterSeconds'],
+                ]);
+            }
+
             $body = read_json_body(8192);
             $id = trim((string)($body['id'] ?? $_GET['id'] ?? ''));
             $adminPassword = (string)($body['adminPassword'] ?? '');
@@ -526,8 +770,10 @@ try {
                 json_error('Invalid video identifier.', 400);
             }
             if (!verify_admin_password_for_user($admin['user_id'], $adminPassword)) {
+                check_rate_limit($pwBucket, 5, 900, true);
                 json_error('Incorrect administrator password. Delete cancelled.', 403);
             }
+            clear_rate_limit($pwBucket);
 
             $stmt = $pdo->prepare('SELECT * FROM legal_videos WHERE id = :id LIMIT 1');
             $stmt->execute([':id' => $id]);
@@ -565,6 +811,7 @@ try {
                 throw $txErr;
             }
 
+            log_security_event('site_settings_updated', 'admin', $admin['user_id'], $admin['email']);
             json_response(['success' => true]);
         }
 
@@ -575,6 +822,8 @@ try {
     // 4. GALLERY ITEMS
     // ========================================================================
     if ($resource === 'gallery') {
+        ensure_gallery_items_table($pdo);
+
         if ($method === 'GET') {
             $isAdmin = $scope === 'admin';
             if ($isAdmin) require_admin();
@@ -593,23 +842,40 @@ try {
             require_admin();
             $body = read_json_body(16384);
 
-            $id = sanitize_text((string)($body['id'] ?? ''), 100);
-            if ($id === '') $id = 'photo-' . bin2hex(random_bytes(6));
+            $rawId = sanitize_text((string)($body['id'] ?? ''), 100);
+            $isNew = $rawId === '';
+            $id = $isNew ? ('photo-' . bin2hex(random_bytes(6))) : $rawId;
             $title = sanitize_text((string)($body['title'] ?? ''), 240);
             $subtitle = sanitize_text((string)($body['subtitle'] ?? ''), 400);
             $category = sanitize_text((string)($body['category'] ?? 'Chambers'), 30);
             $src = trim((string)($body['src'] ?? ''));
-            $objPos = sanitize_text((string)($body['objectPosition'] ?? '50% 25%'), 40);
+            $objPosRaw = sanitize_text((string)($body['objectPosition'] ?? '50% 25%'), 40);
+            $objPos = is_safe_object_position($objPosRaw) ? $objPosRaw : '50% 25%';
             $objFit = in_array((string)($body['objectFit'] ?? 'cover'), ['cover', 'contain'], true) ? (string)$body['objectFit'] : 'cover';
             $aspect = in_array((string)($body['aspect'] ?? 'landscape'), ['landscape', 'portrait'], true) ? (string)$body['aspect'] : 'landscape';
-            $sortOrder = max(0, (int)($body['sortOrder'] ?? 0));
             $isPublished = !isset($body['isPublished']) || (bool)$body['isPublished'];
 
             if ($title === '' || !is_safe_url($src)) {
-                json_error('Gallery item title and valid image src are required.', 400);
+                json_error('Gallery item title and valid image are required.', 400);
             }
             if (!in_array($category, ['Tribute', 'Chambers', 'Leadership', 'Counsel'], true)) {
                 $category = 'Chambers';
+            }
+
+            $existing = null;
+            if (!$isNew) {
+                $exStmt = $pdo->prepare('SELECT * FROM gallery_items WHERE id = :id LIMIT 1');
+                $exStmt->execute([':id' => $id]);
+                $existing = $exStmt->fetch() ?: null;
+            }
+
+            if (isset($body['sortOrder']) && (int)$body['sortOrder'] > 0) {
+                $sortOrder = (int)$body['sortOrder'];
+            } elseif ($existing) {
+                $sortOrder = (int)($existing['sort_order'] ?? 0);
+            } else {
+                $maxOrder = (int)$pdo->query('SELECT COALESCE(MAX(sort_order), 0) FROM gallery_items')->fetchColumn();
+                $sortOrder = $maxOrder + 1;
             }
 
             $stmt = $pdo->prepare(
@@ -633,18 +899,39 @@ try {
                 ':pub' => $isPublished ? 1 : 0,
             ]);
 
+            if ($existing && isset($existing['src']) && (string)$existing['src'] !== $src) {
+                $oldUpload = extract_uploaded_image_storage_path((string)$existing['src']);
+                if ($oldUpload !== null) {
+                    delete_uploaded_file_safe($oldUpload);
+                }
+            }
+
             $fetch = $pdo->prepare('SELECT * FROM gallery_items WHERE id = :id LIMIT 1');
             $fetch->execute([':id' => $id]);
-            json_response(['success' => true, 'data' => format_gallery_row($fetch->fetch() ?: [])]);
+            json_response(['success' => true, 'data' => format_gallery_row($fetch->fetch() ?: [])], $existing ? 200 : 201);
         }
 
         if ($method === 'DELETE') {
-            require_admin();
+            $admin = require_admin_role(['super_admin', 'admin'], true);
             $body = read_json_body(4096);
             $id = sanitize_text((string)($body['id'] ?? $_GET['id'] ?? ''), 100);
             if ($id === '') json_error('Missing gallery item id.', 400);
+
+            $exStmt = $pdo->prepare('SELECT src FROM gallery_items WHERE id = :id LIMIT 1');
+            $exStmt->execute([':id' => $id]);
+            $existing = $exStmt->fetch() ?: null;
+
             $stmt = $pdo->prepare('DELETE FROM gallery_items WHERE id = :id');
             $stmt->execute([':id' => $id]);
+
+            if ($existing && !empty($existing['src'])) {
+                $uploadPath = extract_uploaded_image_storage_path((string)$existing['src']);
+                if ($uploadPath !== null) {
+                    delete_uploaded_file_safe($uploadPath);
+                }
+            }
+
+            log_security_event('site_settings_updated', 'admin', $admin['user_id'], $admin['email']);
             json_response(['success' => true]);
         }
 
@@ -676,7 +963,7 @@ try {
 
             if ($search !== '') {
                 $where[] = '(name LIKE :q1 OR address LIKE :q2 OR registration_no LIKE :q3 OR division LIKE :q4 OR district LIKE :q5 OR tehsil LIKE :q6 OR society_status LIKE :q7)';
-                $like = '%' . $search . '%';
+                $like = '%' . escape_like_pattern($search) . '%';
                 $params[':q1'] = $like;
                 $params[':q2'] = $like;
                 $params[':q3'] = $like;
@@ -908,7 +1195,7 @@ try {
         }
 
         if ($method === 'DELETE') {
-            require_admin();
+            $admin = require_admin_role(['super_admin', 'admin'], true);
             $body = read_json_body(4096);
             $id = sanitize_text((string)($body['id'] ?? $_GET['id'] ?? ''), 64);
             if ($id === '' || !is_valid_uuid($id)) {
@@ -916,6 +1203,7 @@ try {
             }
             $stmt = $pdo->prepare('DELETE FROM cooperative_societies WHERE id = :id');
             $stmt->execute([':id' => $id]);
+            log_security_event('site_settings_updated', 'admin', $admin['user_id'], $admin['email']);
             json_response(['success' => true]);
         }
 
@@ -941,8 +1229,8 @@ try {
             $pagePath = trim((string)($body['pagePath'] ?? ''));
             $blockKey = trim((string)($body['blockKey'] ?? ''));
             $tagName = sanitize_text((string)($body['tagName'] ?? 'text'), 40) ?: 'text';
-            $originalText = (string)($body['originalText'] ?? '');
-            $editedText = (string)($body['editedText'] ?? '');
+            $originalText = sanitize_multiline(isset($body['originalText']) ? (string)$body['originalText'] : '', 10000);
+            $editedText = sanitize_multiline(isset($body['editedText']) ? (string)$body['editedText'] : '', 10000);
 
             $validPath = $pagePath === '__global__' || (str_starts_with($pagePath, '/') && !str_starts_with($pagePath, '//'));
             if (!$validPath || strlen($pagePath) > 191 || $blockKey === '' || strlen($blockKey) > 255) {
@@ -1017,6 +1305,7 @@ try {
 
             $stmt = $pdo->prepare('DELETE FROM site_content_overrides WHERE page_path = :p AND block_key = :k');
             $stmt->execute([':p' => $pagePath, ':k' => $blockKey]);
+            log_security_event('site_settings_updated', 'admin', $admin['user_id'], $admin['email']);
             json_response(['success' => true]);
         }
 

@@ -97,6 +97,8 @@ export type SiteSettingsRow = {
   facebook_url: string;
   x_url: string;
   youtube_channel_url: string;
+  instagram_url?: string;
+  tiktok_url?: string;
   seo_default_title: string;
   seo_default_description: string;
   verification_notice: string;
@@ -296,6 +298,8 @@ export type Database = {
           facebook_url?: string;
           x_url?: string;
           youtube_channel_url?: string;
+          instagram_url?: string;
+          tiktok_url?: string;
           seo_default_title?: string;
           seo_default_description?: string;
           verification_notice?: string;
@@ -314,6 +318,8 @@ export type Database = {
           facebook_url?: string;
           x_url?: string;
           youtube_channel_url?: string;
+          instagram_url?: string;
+          tiktok_url?: string;
           seo_default_title?: string;
           seo_default_description?: string;
           verification_notice?: string;

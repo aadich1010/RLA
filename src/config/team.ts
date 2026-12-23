@@ -12,6 +12,8 @@ export interface TeamMember {
   designation: string;
   tier: "leadership" | "counsel";
   photo?: string;
+  photoWidth?: number;
+  photoHeight?: number;
   photoPosition?: string;
   initials: string;
   education?: string;
@@ -32,6 +34,8 @@ export const TEAM_MEMBERS: TeamMember[] = [
     designation: "Senior Partner • Advocate",
     tier: "leadership",
     photo: "/images/team/javaid-iqbal-qureshi.jpg",
+    photoWidth: 1064,
+    photoHeight: 1280,
     photoPosition: "50% 15%",
     initials: "JQ",
     education: "LLM",
@@ -51,6 +55,8 @@ export const TEAM_MEMBERS: TeamMember[] = [
     designation: "Managing Partner • Advocate",
     tier: "leadership",
     photo: "/images/team/shahid-iqbal-qureshi.jpg",
+    photoWidth: 1105,
+    photoHeight: 1424,
     photoPosition: "50% 15%",
     initials: "SQ",
     education: "Law Graduate (LLB)",
@@ -96,6 +102,8 @@ export const TEAM_MEMBERS: TeamMember[] = [
     designation: "Advocate",
     tier: "counsel",
     photo: "/images/team/waseem-qureshi.jpg",
+    photoWidth: 864,
+    photoHeight: 1152,
     photoPosition: "50% 15%",
     initials: "MW",
     education: "LLB",
@@ -111,6 +119,8 @@ export const TEAM_MEMBERS: TeamMember[] = [
     designation: "Advocate",
     tier: "counsel",
     photo: "/images/team/sajid-saleem.jpg",
+    photoWidth: 864,
+    photoHeight: 1152,
     photoPosition: "50% 15%",
     initials: "SS",
     education: "Law Graduate (LLB)",
@@ -126,6 +136,8 @@ export const TEAM_MEMBERS: TeamMember[] = [
     designation: "Advocate",
     tier: "counsel",
     photo: "/images/team/mudassar-nadeem.jpg",
+    photoWidth: 864,
+    photoHeight: 1152,
     photoPosition: "50% 15%",
     initials: "MN",
     education: "LLB",
@@ -141,6 +153,8 @@ export const TEAM_MEMBERS: TeamMember[] = [
     designation: "Advocate",
     tier: "counsel",
     photo: "/images/team/shabana-nasim.jpg",
+    photoWidth: 864,
+    photoHeight: 1152,
     photoPosition: "50% 15%",
     initials: "SN",
     education: "MA, LLB",
@@ -156,6 +170,8 @@ export const TEAM_MEMBERS: TeamMember[] = [
     designation: "Advocate",
     tier: "counsel",
     photo: "/images/team/sajawal-waseem.jpg",
+    photoWidth: 864,
+    photoHeight: 1152,
     photoPosition: "50% 15%",
     initials: "SW",
     education: "LLB & LLM",
@@ -171,6 +187,8 @@ export const TEAM_MEMBERS: TeamMember[] = [
     designation: "Advocate",
     tier: "counsel",
     photo: "/images/team/adnan-hameed.jpg",
+    photoWidth: 864,
+    photoHeight: 1152,
     photoPosition: "50% 15%",
     initials: "AH",
     education: "LLB",

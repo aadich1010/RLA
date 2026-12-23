@@ -24,9 +24,11 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "..");
 
-const REQUEST_TIMEOUT_MS = 14_000;
-const POLL_INTERVAL_MS = 1_000;
-const HEARTBEAT_INTERVAL_MS = 15_000;
+const REQUEST_TIMEOUT_MS = 6_000;
+const LOOKUP_BUDGET_MS = 12_000;
+const POLL_INTERVAL_MS = 2_000;
+const HEARTBEAT_INTERVAL_MS = 25_000;
+const API_TIMEOUT_MS = 15_000;
 
 const LHC_PORTAL_URLS = {
   last_hearing: "https://data.lhc.gov.pk/case_management/last_hearing_status",
@@ -66,6 +68,7 @@ function loadEnvFile(filePath) {
 }
 
 loadEnvFile(path.join(ROOT_DIR, ".env.worker"));
+loadEnvFile(path.join(ROOT_DIR, ".env.local"));
 
 const SITE_URL = (process.env.RLA_SITE_URL || "").trim().replace(/\/+$/, "");
 const DIRECT_KEY = (process.env.RLA_SYNC_WORKER_KEY || "").trim();
@@ -75,6 +78,17 @@ const WORKER_KEY =
   (JWT_SECRET
     ? crypto.createHmac("sha256", JWT_SECRET).update("rla-court-sync-worker-v1").digest("hex")
     : "");
+const ADMIN_EMAIL = (
+  process.env.RLA_ADMIN_EMAIL ||
+  process.env.COURT_SYNC_ADMIN_EMAIL ||
+  ""
+).trim();
+const ADMIN_PASSWORD = (
+  process.env.RLA_ADMIN_PASSWORD ||
+  process.env.COURT_SYNC_ADMIN_PASSWORD ||
+  ""
+).trim();
+let cachedAdminToken = "";
 
 const WORKER_ID =
   (process.env.RLA_WORKER_ID || "").trim() ||
@@ -82,6 +96,21 @@ const WORKER_ID =
 const WORKER_LABEL =
   (process.env.RLA_WORKER_LABEL || "").trim() ||
   `Lahore Chambers PC (${os.hostname()})`;
+
+const LOG_FILE_PATH = path.join(os.tmpdir(), "rla-court-sync-worker.log");
+
+function logInfo(msg) {
+  const line = `${new Date().toISOString()} ${msg}`;
+  console.log(line);
+  try {
+    if (fs.existsSync(LOG_FILE_PATH) && fs.statSync(LOG_FILE_PATH).size > 200_000) {
+      fs.writeFileSync(LOG_FILE_PATH, "", "utf8");
+    }
+    fs.appendFileSync(LOG_FILE_PATH, line + "\n", "utf8");
+  } catch {
+    // Ignore log write errors
+  }
+}
 
 function decodeHtmlEntities(str) {
   return String(str || "")
@@ -135,17 +164,49 @@ function buildLhcSearchToken(caseNumber, caseYear) {
   return cleaned;
 }
 
+function normalizeShortYearToken(token) {
+  const t = String(token || "").replace(/^[\[\s]+|[\]\s]+$/g, "").toUpperCase();
+  let m = t.match(/^(CM\/\d+\/\d+)\s*\/\s*(\d{2,4})$/i);
+  if (m) return `${m[1].toUpperCase()}/${m[2].slice(-2)}`;
+  m = t.match(/^(\d+-[A-Z])-(\d{2,4})$/i);
+  if (m) return `${m[1].toUpperCase()}-${m[2].slice(-2)}`;
+  m = t.match(/^(\d+)\s*\/\s*(\d{2,4})$/);
+  if (m) return `${m[1]}/${m[2].slice(-2)}`;
+  return t;
+}
+
+function extractLhcCaseIdentifier(candidate) {
+  const clean = String(candidate || "").replace(/[\[\]]/g, " ").replace(/\s+/g, " ").trim();
+  if (!clean) return "";
+  let m = clean.match(/(?:^|[\s(\[])(CM\/\d+\/\d+(?:-[A-Z])?(?:[\/\-]\d{2,4})?)(?:$|[\s)\]])/i);
+  if (m) return normalizeShortYearToken(m[1]);
+  m = clean.match(/(?:^|[\s(\[])(\d+-[A-Z]-\d{2,4})(?:$|[\s)\]])/i);
+  if (m) return normalizeShortYearToken(m[1]);
+  m = clean.match(/(?:^|[\s(\[])(\d+\/\d{2,4})(?:$|[\s)\]])/);
+  if (m) return normalizeShortYearToken(m[1]);
+  m = clean.match(/(?:^|[\s(\[])(\d+)(?:$|[\s)\]])/);
+  if (m) return m[1];
+  return clean.toUpperCase();
+}
+
 function matchesCaseToken(candidate, searchToken) {
-  const cleanCand = String(candidate || "").replace(/[\[\]]/g, " ").replace(/\s+/g, " ").trim();
-  const cleanToken = String(searchToken || "").replace(/^[\[\s]+|[\]\s]+$/g, "");
-  if (!cleanToken) return true;
-  const escaped = cleanToken.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  if (new RegExp(`(?:^|[\\s\\/\\[\\(])${escaped}(?:$|[\\s\\]\\)])`, "i").test(cleanCand)) {
-    return true;
+  const normToken = normalizeShortYearToken(searchToken);
+  if (!normToken) return true;
+
+  const extracted = extractLhcCaseIdentifier(candidate);
+  if (!extracted) return false;
+  if (extracted === normToken) return true;
+
+  const tokenHasYear = /(?:\/\d{2,4}|-[A-Z]-\d{2,4})$/i.test(normToken);
+  if (!tokenHasYear) {
+    const escaped = normToken.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (normToken.startsWith("CM/")) {
+      return new RegExp(`^${escaped}\\/\\d{2,4}$`, "i").test(extracted);
+    }
+    return new RegExp(`^${escaped}(?:\\/\\d{2,4}|-[A-Z]-\\d{2,4})$`, "i").test(extracted);
   }
-  const cCand = cleanCand.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
-  const cTok = cleanToken.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
-  return Boolean(cTok) && (cCand === cTok || cCand.endsWith(cTok));
+
+  return false;
 }
 
 function locationToCourtCode(location) {
@@ -306,7 +367,9 @@ function parseDiaryObjectionRows(html, diaryNeedle, benchLocation, isPartySearch
     const caseType = cleanHtmlText(tds[5], " ");
     const objection = cleanHtmlText(tds[6], " ");
     if (!diaryNo || !/\d/.test(diaryNo)) continue;
-    if (!isPartySearch && diaryNeedle && diaryNo !== diaryNeedle && !diaryNo.includes(diaryNeedle)) {
+    const cleanDiaryNo = diaryNo.trim().replace(/^#+\s*/, "").toUpperCase();
+    const cleanNeedle = String(diaryNeedle || "").trim().replace(/^#+\s*/, "").toUpperCase();
+    if (!isPartySearch && cleanNeedle && cleanDiaryNo !== cleanNeedle) {
       continue;
     }
     rows.push({
@@ -465,9 +528,10 @@ function mergeLhcResults(lastHearingRows, causeListRows, objectionRows, fallback
   };
 }
 
-async function fetchText(url) {
+async function fetchText(url, timeoutMs = REQUEST_TIMEOUT_MS) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const safeTimeout = Math.max(2_000, Math.min(timeoutMs, 10_000));
+  const timer = setTimeout(() => controller.abort(), safeTimeout);
   try {
     const res = await fetch(url, {
       signal: controller.signal,
@@ -475,13 +539,20 @@ async function fetchText(url) {
         "User-Agent":
           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         Accept: "text/html,application/xhtml+xml,*/*;q=0.8",
+        Connection: "keep-alive",
         Referer: "https://data.lhc.gov.pk/case_management/last_hearing_status",
       },
     });
-    if (!res.ok) return { ok: false, body: "" };
-    return { ok: true, body: await res.text() };
-  } catch {
-    return { ok: false, body: "" };
+    if (!res.ok) return { ok: false, body: "", status: res.status, networkError: false };
+    return { ok: true, body: await res.text(), status: res.status, networkError: false };
+  } catch (err) {
+    return {
+      ok: false,
+      body: "",
+      status: 0,
+      networkError: true,
+      error: err instanceof Error ? err.message : String(err),
+    };
   } finally {
     clearTimeout(timer);
   }
@@ -502,110 +573,168 @@ async function runLhcLookup(courtCode, caseNumber, caseYear) {
 
   const caseParam = isPartySearch ? "" : searchToken;
   const partyParam = isPartySearch ? searchToken : "";
+  const deadline = Date.now() + LOOKUP_BUDGET_MS;
 
-  const urls = {
-    last_hearing:
-      "https://data.lhc.gov.pk/dynamic/case_status_result.php?" +
-      new URLSearchParams({
-        courtName: "All Courts",
-        bench: seat.bench,
-        caseNumber: caseParam,
-        hearingDate: "",
-        partyName: partyParam,
-      }),
-    urgent:
+  // Order fastest cause lists first over Node's HTTP/1.1 Keep-Alive connection
+  // so we never burst 5-11 parallel sockets (which triggers LHC IPS drops).
+  const orderedEndpoints = [
+    [
+      "urgent",
+      5_000,
       "https://data.lhc.gov.pk/dynamic/cause_list_urgent2_result.php?" +
-      new URLSearchParams({
-        courtName: "All Courts",
-        bench: "",
-        location: seat.location,
-        caseNumber: caseParam,
-        lawyerCode: "",
-        lawyerName: "",
-        partyName: partyParam,
-        lawyer_cnic: "",
-        lawyer_mobile: "",
-      }),
-    supplementary:
+        new URLSearchParams({
+          courtName: "All Courts",
+          bench: "",
+          location: seat.location,
+          caseNumber: caseParam,
+          lawyerCode: "",
+          lawyerName: "",
+          partyName: partyParam,
+          lawyer_cnic: "",
+          lawyer_mobile: "",
+        }),
+    ],
+    [
+      "supplementary",
+      5_000,
       "https://data.lhc.gov.pk/dynamic/cause_list_supply_result.php?" +
-      new URLSearchParams({
-        format1: "court",
-        issueDate: "",
-        hearingDate: "",
-        courtName: "All Courts",
-        bench: "",
-        color: "0",
-        location: seat.location,
-        caseNumber: caseParam,
-        lawyerCode: "",
-        lawyerName: "",
-        partyName: partyParam,
-        lawyer_cnic: "",
-        lawyer_mobile: "",
-      }),
-    regular:
+        new URLSearchParams({
+          format1: "court",
+          issueDate: "",
+          hearingDate: "",
+          courtName: "All Courts",
+          bench: "",
+          color: "0",
+          location: seat.location,
+          caseNumber: caseParam,
+          lawyerCode: "",
+          lawyerName: "",
+          partyName: partyParam,
+          lawyer_cnic: "",
+          lawyer_mobile: "",
+        }),
+    ],
+    [
+      "regular",
+      5_000,
       "https://data.lhc.gov.pk/dynamic/cause_list_regular_result.php?" +
-      new URLSearchParams({
-        weekDay: "0",
-        courtName: "All Courts",
-        color: "0",
-        location: seat.location,
-        bench: "",
-        caseNumber: caseParam,
-        lawyerCode: "",
-        lawyerName: "",
-        partyName: partyParam,
-        lawyer_cnic: "",
-        lawyer_mobile: "",
-      }),
-    diary_objection:
+        new URLSearchParams({
+          weekDay: "0",
+          courtName: "All Courts",
+          color: "0",
+          location: seat.location,
+          bench: "",
+          caseNumber: caseParam,
+          lawyerCode: "",
+          lawyerName: "",
+          partyName: partyParam,
+          lawyer_cnic: "",
+          lawyer_mobile: "",
+        }),
+    ],
+    [
+      "diary_objection",
+      5_000,
       "https://data.lhc.gov.pk/dynamic/diary_objection_result.php?" +
-      new URLSearchParams({
-        bench: seat.bench,
-        diaryNumber: isPartySearch ? "" : diaryDigits,
-        diaryDate: "",
-        lawyerCode: "",
-        lawyerName: "",
-        partyName: partyParam,
-      }),
-  };
+        new URLSearchParams({
+          bench: seat.bench,
+          diaryNumber: isPartySearch ? "" : diaryDigits,
+          diaryDate: "",
+          lawyerCode: "",
+          lawyerName: "",
+          partyName: partyParam,
+        }),
+    ],
+    [
+      "last_hearing",
+      8_000,
+      "https://data.lhc.gov.pk/dynamic/case_status_result.php?" +
+        new URLSearchParams({
+          courtName: "All Courts",
+          bench: seat.bench,
+          caseNumber: caseParam,
+          hearingDate: "",
+          partyName: partyParam,
+        }),
+    ],
+  ];
 
-  const entries = await Promise.all(
-    Object.entries(urls).map(async ([k, u]) => [k, await fetchText(u)])
-  );
-  const resMap = Object.fromEntries(entries);
+  const resMap = {};
+  let anyOk = false;
+  let consecutiveNetErrors = 0;
+  let lastError = "";
 
-  let lastHearingRows = resMap.last_hearing.ok
+  for (let i = 0; i < orderedEndpoints.length; i++) {
+    const [key, maxMs, url] = orderedEndpoints[i];
+    const remaining = deadline - Date.now();
+    if (remaining < 1_500) break;
+
+    const r = await fetchText(url, Math.min(maxMs, remaining));
+    resMap[key] = r;
+    if (r.ok) {
+      anyOk = true;
+      consecutiveNetErrors = 0;
+    } else if (r.networkError) {
+      consecutiveNetErrors++;
+      lastError = r.error || "Network timeout";
+      if (i === 0 || consecutiveNetErrors >= 2) {
+        break;
+      }
+    } else {
+      consecutiveNetErrors = 0;
+    }
+  }
+
+  if (!anyOk) {
+    throw new Error(`LHC portal unreachable from sync worker (${lastError || "http_error"})`);
+  }
+
+  let lastHearingRows = resMap.last_hearing?.ok
     ? parseLastHearingRows(resMap.last_hearing.body, searchToken, isPartySearch)
     : [];
-  const urgentRows = resMap.urgent.ok
+  const urgentRows = resMap.urgent?.ok
     ? parseCauseListRows(resMap.urgent.body, searchToken, "Urgent", seat.label, LHC_PORTAL_URLS.urgent, isPartySearch)
     : [];
-  const supplyRows = resMap.supplementary.ok
+  const supplyRows = resMap.supplementary?.ok
     ? parseCauseListRows(resMap.supplementary.body, searchToken, "Supplementary", seat.label, LHC_PORTAL_URLS.supplementary, isPartySearch)
     : [];
-  const regularRows = resMap.regular.ok
+  const regularRows = resMap.regular?.ok
     ? parseCauseListRows(resMap.regular.body, searchToken, "Regular", seat.label, LHC_PORTAL_URLS.regular, isPartySearch)
     : [];
-  let objectionRows = resMap.diary_objection.ok
+  let objectionRows = resMap.diary_objection?.ok
     ? parseDiaryObjectionRows(resMap.diary_objection.body, diaryDigits, seat.label, isPartySearch)
     : [];
 
-  if (seat.fallbackBenches.length > 0 && lastHearingRows.length === 0) {
+  if (seat.fallbackBenches.length > 0 && lastHearingRows.length === 0 && deadline - Date.now() >= 2_500) {
     const benchLabels = { R: "Rawalpindi", M: "Multan", B: "Bahawalpur" };
-    const regEntries = await Promise.all(
-      seat.fallbackBenches.flatMap((rb) => [
-        fetchText(
-          "https://data.lhc.gov.pk/dynamic/case_status_result.php?" +
-            new URLSearchParams({
-              courtName: "All Courts",
-              bench: rb,
-              caseNumber: caseParam,
-              hearingDate: "",
-              partyName: partyParam,
-            })
-        ).then((r) => [`lh_${rb}`, r]),
-        fetchText(
+    for (const rb of seat.fallbackBenches) {
+      const remLh = deadline - Date.now();
+      if (remLh < 2_000) break;
+
+      const lhRes = await fetchText(
+        "https://data.lhc.gov.pk/dynamic/case_status_result.php?" +
+          new URLSearchParams({
+            courtName: "All Courts",
+            bench: rb,
+            caseNumber: caseParam,
+            hearingDate: "",
+            partyName: partyParam,
+          }),
+        Math.min(4_000, remLh)
+      );
+      if (lhRes.ok) {
+        const f = parseLastHearingRows(lhRes.body, searchToken, isPartySearch);
+        if (f.length > 0) {
+          lastHearingRows = f;
+          break;
+        }
+      } else if (lhRes.networkError) {
+        break;
+      }
+
+      const remObj = deadline - Date.now();
+      if (objectionRows.length === 0 && remObj >= 2_000) {
+        const objRes = await fetchText(
           "https://data.lhc.gov.pk/dynamic/diary_objection_result.php?" +
             new URLSearchParams({
               bench: rb,
@@ -614,19 +743,15 @@ async function runLhcLookup(courtCode, caseNumber, caseYear) {
               lawyerCode: "",
               lawyerName: "",
               partyName: partyParam,
-            })
-        ).then((r) => [`obj_${rb}`, r]),
-      ])
-    );
-    const regMap = Object.fromEntries(regEntries);
-    for (const rb of seat.fallbackBenches) {
-      if (lastHearingRows.length === 0 && regMap[`lh_${rb}`]?.ok) {
-        const f = parseLastHearingRows(regMap[`lh_${rb}`].body, searchToken, isPartySearch);
-        if (f.length > 0) lastHearingRows = f;
-      }
-      if (objectionRows.length === 0 && regMap[`obj_${rb}`]?.ok) {
-        const fo = parseDiaryObjectionRows(regMap[`obj_${rb}`].body, diaryDigits, benchLabels[rb] || "Lahore", isPartySearch);
-        if (fo.length > 0) objectionRows = fo;
+            }),
+          Math.min(4_000, remObj)
+        );
+        if (objRes.ok) {
+          const fo = parseDiaryObjectionRows(objRes.body, diaryDigits, benchLabels[rb] || "Lahore", isPartySearch);
+          if (fo.length > 0) objectionRows = fo;
+        } else if (objRes.networkError) {
+          break;
+        }
       }
     }
   }
@@ -661,7 +786,11 @@ async function runScpLookup(caseNumber, caseYear) {
       for (const item of sub.Cases || []) {
         const cNoRaw = String(item.CaseNo || "").replace(/\s+/g, " ").trim();
         const cNo = cNoRaw.replace(/[\s.]+/g, "").toUpperCase();
-        if (cNo && cNo.includes(needle) && (!caseYear || cNo.includes(caseYear))) {
+        const escNeedle = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const escYear = String(caseYear || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const needleMatch = cNo === needle || new RegExp(`(?:^|[^0-9])${escNeedle}(?:$|[^0-9])`, "i").test(cNo);
+        const yearOk = !caseYear || new RegExp(`(?:^|[^0-9])${escYear}(?:$|[^0-9])`).test(cNo);
+        if (cNo && needleMatch && yearOk) {
           const fixTime = String(item.FixTime || "").trim();
           const nextHearing = `${hDate}${fixTime ? ` at ${fixTime}` : ""}${listCode ? ` (${listCode})` : ""}`.trim();
           const sr = String(item.SNoDisp || "").trim();
@@ -682,15 +811,56 @@ async function runScpLookup(caseNumber, caseYear) {
   return null;
 }
 
-async function apiPost(action, body) {
-  const res = await fetch(`${SITE_URL}/api/cases.php?action=${encodeURIComponent(action)}`, {
+async function ensureAdminBearerToken(forceRefresh = false) {
+  if (!forceRefresh && cachedAdminToken) return cachedAdminToken;
+  if (!ADMIN_EMAIL || !ADMIN_PASSWORD) {
+    throw new Error("Admin credentials not configured.");
+  }
+  const res = await fetch(`${SITE_URL}/api/auth.php?action=login`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "X-Sync-Worker-Key": WORKER_KEY,
+      Accept: "application/json",
+      "X-Client-Mode": "worker",
     },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD }),
+    signal: AbortSignal.timeout(API_TIMEOUT_MS),
   });
+  const text = await res.text();
+  if (!res.ok) {
+    throw new Error(`Admin login failed (HTTP ${res.status}): ${text.slice(0, 200)}`);
+  }
+  const parsed = JSON.parse(text);
+  const token = parsed?.data?.token || "";
+  if (!token) {
+    throw new Error("Admin login succeeded but did not return a JWT token.");
+  }
+  cachedAdminToken = token;
+  return cachedAdminToken;
+}
+
+async function apiPost(action, body, allowRelogin = true) {
+  const headers = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  if (WORKER_KEY) {
+    headers["X-Sync-Worker-Key"] = WORKER_KEY;
+  } else {
+    const token = await ensureAdminBearerToken(false);
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const res = await fetch(`${SITE_URL}/api/cases.php?action=${encodeURIComponent(action)}`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(API_TIMEOUT_MS),
+  });
+  if (res.status === 401 && !WORKER_KEY && allowRelogin) {
+    await ensureAdminBearerToken(true);
+    return apiPost(action, body, false);
+  }
   const text = await res.text();
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}: ${text.slice(0, 200)}`);
@@ -734,29 +904,78 @@ async function processJob(job) {
   }
 }
 
+function acquireSingleInstanceLock() {
+  const lockPath = path.join(os.tmpdir(), "rla-court-sync-worker.pid");
+  if (fs.existsSync(lockPath)) {
+    const existingPid = Number(fs.readFileSync(lockPath, "utf8").trim());
+    if (Number.isInteger(existingPid) && existingPid > 0 && existingPid !== process.pid) {
+      try {
+        process.kill(existingPid, 0);
+        console.log(`Sync worker is already running (PID ${existingPid}). Exiting duplicate instance.`);
+        process.exit(0);
+      } catch {
+        // Stale PID file; take over lock
+      }
+    }
+  }
+  fs.writeFileSync(lockPath, String(process.pid), "utf8");
+  const cleanup = () => {
+    try {
+      if (fs.existsSync(lockPath) && fs.readFileSync(lockPath, "utf8").trim() === String(process.pid)) {
+        fs.unlinkSync(lockPath);
+      }
+    } catch {
+      // Ignore cleanup errors
+    }
+  };
+  process.on("exit", cleanup);
+  process.on("SIGINT", () => {
+    cleanup();
+    process.exit(0);
+  });
+  process.on("SIGTERM", () => {
+    cleanup();
+    process.exit(0);
+  });
+}
+
 async function main() {
-  if (!SITE_URL || !WORKER_KEY) {
+  const hasAuth = Boolean(WORKER_KEY || (ADMIN_EMAIL && ADMIN_PASSWORD));
+  if (!SITE_URL || !hasAuth) {
     console.error("====================================================================");
     console.error("MISSING CONFIGURATION FOR PAKISTAN CHAMBERS COURT SYNC WORKER");
     console.error("Create a file named `.env.worker` in the project folder with:");
     console.error("");
-    console.error("  RLA_SITE_URL=https://your-hostinger-domain.com");
-    console.error("  RLA_JWT_SECRET=<same JWT_SECRET from Hostinger api/config.php>");
-    console.error("  # (or RLA_SYNC_WORKER_KEY=<COURT_SYNC_WORKER_KEY from config.local.php>)");
+    console.error("  RLA_SITE_URL=https://rehmatlawassociates.com");
+    console.error("  RLA_ADMIN_EMAIL=superadmin@rehmatlaw.pk");
+    console.error("  RLA_ADMIN_PASSWORD=<your Counsel Portal password>");
+    console.error("  # OR instead of admin login:");
+    console.error("  # RLA_JWT_SECRET=<same JWT_SECRET from Hostinger api/config.local.php>");
     console.error("====================================================================");
     process.exit(1);
   }
 
-  console.log(`Rehmat Law Associates — Pakistan Chambers Court Sync Worker`);
-  console.log(`Target Site : ${SITE_URL}`);
-  console.log(`Worker ID   : ${WORKER_ID}`);
+  acquireSingleInstanceLock();
 
-  await sendHeartbeat();
-  console.log(`${new Date().toISOString()} -> Connected & heartbeat registered.`);
+  logInfo(`Rehmat Law Associates — Pakistan Chambers Court Sync Worker (PID ${process.pid})`);
+  logInfo(`Target Site : ${SITE_URL}`);
+  logInfo(`Worker ID   : ${WORKER_ID}`);
+
+  // Resilient startup connect loop (handles Windows boot before Wi-Fi/internet is ready)
+  while (true) {
+    try {
+      await sendHeartbeat();
+      logInfo("Connected & heartbeat registered.");
+      break;
+    } catch (err) {
+      logInfo(`Waiting for network/site (${err?.message || err}); retrying in 5s...`);
+      await new Promise((r) => setTimeout(r, 5_000));
+    }
+  }
 
   setInterval(() => {
     sendHeartbeat().catch((err) => {
-      console.error(`${new Date().toISOString()} -> Heartbeat error:`, err?.message || err);
+      logInfo(`Heartbeat error: ${err?.message || err}`);
     });
   }, HEARTBEAT_INTERVAL_MS);
 
@@ -764,11 +983,11 @@ async function main() {
     try {
       const resp = await apiPost("worker-poll", { workerId: WORKER_ID });
       const jobs = Array.isArray(resp?.jobs) ? resp.jobs : [];
-      if (jobs.length > 0) {
-        await Promise.all(jobs.map((job) => processJob(job)));
+      for (const job of jobs) {
+        await processJob(job);
       }
     } catch (err) {
-      console.error(`${new Date().toISOString()} -> Poll error:`, err?.message || err);
+      logInfo(`Poll error: ${err?.message || err}`);
     }
     await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
   }

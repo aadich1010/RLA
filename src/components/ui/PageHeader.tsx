@@ -18,12 +18,17 @@ export function PageHeader({
   actions,
 }: PageHeaderProps) {
   return (
-    <section className="relative overflow-hidden border-b border-champagne/35 bg-midnight pb-3.5 pt-[80px] sm:pb-4">
+    <section
+      data-pwa-page-header="true"
+      className="relative overflow-hidden border-b border-champagne/35 bg-midnight pb-3.5 pt-[80px] sm:pb-4"
+    >
       {/* Subtle architectural chambers backdrop with deep midnight editorial scrim */}
       <div className="pointer-events-none absolute inset-0" aria-hidden="true">
         <img
           src="/images/hero-chambers.jpg"
           alt=""
+          width={1376}
+          height={768}
           loading="eager"
           decoding="async"
           className="absolute inset-0 h-full w-full object-cover object-center opacity-[0.18]"

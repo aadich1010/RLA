@@ -290,8 +290,51 @@ function merge_court_list_items(array $rlaRows, array $trackedRows): array
     return $combined;
 }
 
+function normalize_short_year_token(string $token): string
+{
+    $t = strtoupper(trim($token, "[] \t\n\r"));
+    if (preg_match('/^(CM\/\d+\/\d+)\s*\/\s*(\d{2,4})$/i', $t, $m)) {
+        return strtoupper($m[1]) . '/' . substr($m[2], -2);
+    }
+    if (preg_match('/^(\d+-[A-Z])-(\d{2,4})$/i', $t, $m)) {
+        return strtoupper($m[1]) . '-' . substr($m[2], -2);
+    }
+    if (preg_match('/^(\d+)\s*\/\s*(\d{2,4})$/', $t, $m)) {
+        return $m[1] . '/' . substr($m[2], -2);
+    }
+    return $t;
+}
+
+function lhc_extract_case_identifier(string $candidate): string
+{
+    $clean = trim(str_replace(['[', ']'], ' ', (string)preg_replace('/\s+/', ' ', $candidate)));
+    if ($clean === '') return '';
+
+    // 1. CM format: CM/1/78808/26, CM/1/1918/2025, CM/1/68-B-25
+    if (preg_match('/(?:^|[\s(\[])(CM\/\d+\/\d+(?:-[A-Z])?(?:[\/\-]\d{2,4})?)(?:$|[\s)\]])/i', $clean, $m)) {
+        return normalize_short_year_token($m[1]);
+    }
+    // 2. Dash-branch format: 68-B-25 or 68-B-2025
+    if (preg_match('/(?:^|[\s(\[])(\d+-[A-Z]-\d{2,4})(?:$|[\s)\]])/i', $clean, $m)) {
+        return normalize_short_year_token($m[1]);
+    }
+    // 3. Standard number/year format: 1918/25 or 78821/2026
+    if (preg_match('/(?:^|[\s(\[])(\d+\/\d{2,4})(?:$|[\s)\]])/', $clean, $m)) {
+        return normalize_short_year_token($m[1]);
+    }
+    // 4. Plain digits token (no slash/CM prefix)
+    if (preg_match('/(?:^|[\s(\[])(\d+)(?:$|[\s)\]])/', $clean, $m)) {
+        return $m[1];
+    }
+    return strtoupper($clean);
+}
+
 /**
- * Matches a user search query against case number, year, party names, case title, or CNIC in summary/notes.
+ * Strict matcher:
+ * - For case numbers (queries containing digits), requires an exact case-number match
+ *   (no partial/substring matches like 61918/25 or CM/1/1918/25 when searching 1918/25).
+ * - For CNIC (13 digits), matches exact normalized digits.
+ * - For party names (letters only), matches case title / party names.
  */
 function score_case_match(
     string $queryRaw,
@@ -304,9 +347,11 @@ function score_case_match(
     $qNorm = strtoupper(trim((string)preg_replace('/\s+/', ' ', $queryRaw)));
     if ($qNorm === '') return 0;
 
-    $score = 0;
+    $queryHasDigits = (bool)preg_match('/\d/', $qNorm);
+    $qDigitsOnly = preg_replace('/\D+/', '', $qNorm) ?? '';
+    $isCnicQuery = (bool)preg_match('/^\d{5}-?\d{7}-?\d$/', $qNorm) || (strlen($qDigitsOnly) === 13 && !str_contains($qNorm, '/'));
 
-    if ($candidateCaseNumber !== null && trim($candidateCaseNumber) !== '') {
+    if ($candidateCaseNumber !== null && trim($candidateCaseNumber) !== '' && !$isCnicQuery) {
         $cNorm = strtoupper(trim((string)preg_replace('/\s+/', ' ', $candidateCaseNumber)));
         $candYear = trim((string)($candidateYear ?? ''));
         $qHasYear = has_explicit_year_suffix($qNorm);
@@ -333,46 +378,48 @@ function score_case_match(
             if ($candEffYear !== null && $candEffYear !== $qParsed['caseYear']) {
                 return 0;
             }
-            $escaped = preg_quote($qParsed['caseNumber'], '/');
-            if (preg_match('/(?:^|[^0-9A-Za-z])' . $escaped . '(?:$|[^0-9A-Za-z])/i', $cParsed['caseNumber'])) {
-                $score = max($score, 45);
-            }
-        } else {
-            if ($qNorm === $cParsed['caseNumber']) {
+            // Exact case-number identifier match ignoring optional case-type prefix (e.g. "1918/25" matches "W.P. 1918" + year 2025,
+            // but NEVER matches "61918/25" or "CM/1/1918/25")
+            $qIdent = lhc_extract_case_identifier($qNorm);
+            $cCombined = $cHasYear ? $cNorm : ($candEffYear !== null ? "{$cNorm}/{$candEffYear}" : $cNorm);
+            $cIdent = lhc_extract_case_identifier($cCombined);
+            if ($qIdent !== '' && $cIdent === $qIdent) {
                 return 85;
             }
-            if (compact_token($qNorm) === compact_token($cNorm) || compact_token($qNorm) === compact_token($cParsed['caseNumber'])) {
-                return 75;
-            }
-            $escaped = preg_quote($qNorm, '/');
-            if (preg_match('/(?:^|[^0-9A-Za-z])' . $escaped . '(?:$|[^0-9A-Za-z])/i', $cNorm)
-                || preg_match('/(?:^|[^0-9A-Za-z])' . $escaped . '(?:$|[^0-9A-Za-z])/i', $cParsed['caseNumber'])
-            ) {
-                $score = max($score, 50);
-            } elseif (strlen($qNorm) >= 3 && str_contains($cNorm, $qNorm)) {
-                $score = max($score, 20);
-            }
+            return 0;
+        }
+
+        if ($qNorm === $cParsed['caseNumber']) {
+            return 85;
+        }
+        if (compact_token($qNorm) === compact_token($cNorm) || compact_token($qNorm) === compact_token($cParsed['caseNumber'])) {
+            return 80;
+        }
+        // Strict identifier match without year (e.g. "1918" matches "W.P. 1918/25", NEVER "61918/25" or "CM/1/1918/25")
+        if ($queryHasDigits && lhc_matches_case_token($cNorm, $qNorm)) {
+            return 75;
         }
     }
 
-    // Party name / CNIC / Case title matching (supports searching by Party Name or CNIC)
-    if ($score === 0 && strlen($qNorm) >= 3) {
+    // CNIC exact 13-digit match
+    if ($isCnicQuery) {
+        $haystack = strtoupper(trim(($candidateTitle ?? '') . ' ' . ($candidateParties ?? '') . ' ' . ($candidateExtra ?? '')));
+        $hDigits = preg_replace('/\D+/', '', $haystack) ?? '';
+        if ($hDigits !== '' && str_contains($hDigits, $qDigitsOnly)) {
+            return 90;
+        }
+        return 0;
+    }
+
+    // Party name search (only when query contains no digits, so numeric case searches stay strictly exact)
+    if (!$queryHasDigits && strlen($qNorm) >= 3) {
         $haystack = strtoupper(trim(($candidateTitle ?? '') . ' ' . ($candidateParties ?? '') . ' ' . ($candidateExtra ?? '')));
         if ($haystack !== '' && str_contains($haystack, $qNorm)) {
-            $score = 30;
-        } else {
-            // Normalized digits match for CNIC (e.g. 35202-1234567-1 vs 3520212345671)
-            $qDigits = preg_replace('/\D+/', '', $qNorm) ?? '';
-            if (strlen($qDigits) >= 7) {
-                $hDigits = preg_replace('/\D+/', '', $haystack) ?? '';
-                if ($hDigits !== '' && str_contains($hDigits, $qDigits)) {
-                    $score = 35;
-                }
-            }
+            return 30;
         }
     }
 
-    return $score;
+    return 0;
 }
 
 function pick_top_matches(array $rows, string $queryRaw, callable $extractor): array
@@ -449,30 +496,229 @@ const LHC_PORTAL_URLS = [
     'roster' => 'https://data.lhc.gov.pk/case_management/roster_of_sittings',
 ];
 
-function create_court_curl_handle(string $url, ?array $postFields = null, int $timeoutSec = 14)
+const LHC_FALLBACK_IPV4 = '103.226.217.162';
+const LHC_DNS_CACHE_TTL_SECONDS = 21600; // 6 hours
+const LHC_DIRECT_BLOCK_TTL_SECONDS = 600; // 10 minutes negative reachability cache
+
+function lhc_dns_cache_file(): string
 {
-    $ch = curl_init($url);
+    return rtrim(sys_get_temp_dir(), "\\/") . DIRECTORY_SEPARATOR . 'rla_lhc_dns_v1_' . substr(md5(__DIR__), 0, 8) . '.json';
+}
+
+/**
+ * Resolves data.lhc.gov.pk via DNS-over-HTTPS (Google DoH / Cloudflare DoH) with a 6-hour
+ * local cache and verified fallback IP. Fixes Hostinger's local DNS resolver timing out on
+ * ns1.pitb.gov.pk while keeping full TLS SNI + DigiCert certificate verification via CURLOPT_RESOLVE.
+ */
+function resolve_lhc_host_ipv4(bool $forceRefresh = false): string
+{
+    static $memoIp = null;
+    if (!$forceRefresh && $memoIp !== null) {
+        return $memoIp;
+    }
+
+    $cacheFile = lhc_dns_cache_file();
+    if (!$forceRefresh && is_file($cacheFile)) {
+        $raw = @file_get_contents($cacheFile);
+        if (is_string($raw) && $raw !== '') {
+            $cached = json_decode($raw, true);
+            if (
+                is_array($cached) &&
+                !empty($cached['ip']) &&
+                filter_var((string)$cached['ip'], FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) &&
+                isset($cached['expiresAt']) &&
+                (int)$cached['expiresAt'] > time()
+            ) {
+                $memoIp = (string)$cached['ip'];
+                return $memoIp;
+            }
+        }
+    }
+
+    $resolved = '';
+    if (function_exists('curl_init')) {
+        $dohProviders = [
+            ['https://dns.google/resolve?name=data.lhc.gov.pk&type=A', ['Accept: application/dns-json']],
+            ['https://cloudflare-dns.com/dns-query?name=data.lhc.gov.pk&type=A', ['Accept: application/dns-json']],
+        ];
+        foreach ($dohProviders as [$dohUrl, $dohHeaders]) {
+            $ch = curl_init($dohUrl);
+            $opts = [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_CONNECTTIMEOUT => 2,
+                CURLOPT_TIMEOUT => 3,
+                CURLOPT_NOSIGNAL => true,
+                CURLOPT_SSL_VERIFYPEER => true,
+                CURLOPT_HTTPHEADER => $dohHeaders,
+            ];
+            if (defined('CURL_IPRESOLVE_V4')) {
+                $opts[CURLOPT_IPRESOLVE] = CURL_IPRESOLVE_V4;
+            }
+            if (defined('CURLSSLOPT_NATIVE_CA') && empty(ini_get('curl.cainfo')) && empty(ini_get('openssl.cafile'))) {
+                $opts[CURLOPT_SSL_OPTIONS] = CURLSSLOPT_NATIVE_CA;
+            }
+            curl_setopt_array($ch, $opts);
+            $resp = curl_exec($ch);
+            $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+
+            if (is_string($resp) && $code >= 200 && $code < 300) {
+                $json = json_decode($resp, true);
+                if (is_array($json) && !empty($json['Answer']) && is_array($json['Answer'])) {
+                    foreach ($json['Answer'] as $ans) {
+                        if (is_array($ans) && (int)($ans['type'] ?? 0) === 1 && !empty($ans['data'])) {
+                            $candidate = trim((string)$ans['data']);
+                            if (filter_var($candidate, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                                $resolved = $candidate;
+                                break 2;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    $ttl = $resolved !== '' ? LHC_DNS_CACHE_TTL_SECONDS : 600;
+    $finalIp = $resolved !== '' ? $resolved : LHC_FALLBACK_IPV4;
+    $payload = json_encode([
+        'ip' => $finalIp,
+        'source' => $resolved !== '' ? 'doh' : 'fallback',
+        'expiresAt' => time() + $ttl,
+    ]);
+    if (is_string($payload)) {
+        @file_put_contents($cacheFile, $payload, LOCK_EX);
+    }
+
+    $memoIp = $finalIp;
+    return $finalIp;
+}
+
+function has_configured_court_relay(): bool
+{
+    return defined('COURT_RELAY_URL')
+        && trim((string)COURT_RELAY_URL) !== ''
+        && is_safe_url((string)COURT_RELAY_URL)
+        && !str_starts_with(trim((string)COURT_RELAY_URL), '/');
+}
+
+function has_configured_court_proxy(): bool
+{
+    if (!defined('COURT_PROXY_URL')) {
+        return false;
+    }
+    $proxy = trim((string)COURT_PROXY_URL);
+    return $proxy !== '' && (bool)preg_match('#^(https?|socks5h?|socks4a?)://#i', $proxy);
+}
+
+function has_pakistan_bridge_config(): bool
+{
+    return has_configured_court_relay() || has_configured_court_proxy();
+}
+
+function resolve_court_fetch_url(string $targetUrl): string
+{
+    if (!has_configured_court_relay()) {
+        return $targetUrl;
+    }
+    $relayBase = trim((string)COURT_RELAY_URL);
+    $sep = str_contains($relayBase, '?') ? '&' : '?';
+    return $relayBase . $sep . 'url=' . rawurlencode($targetUrl);
+}
+
+function lhc_direct_block_cache_file(): string
+{
+    return rtrim(sys_get_temp_dir(), "\\/") . DIRECTORY_SEPARATOR . 'rla_lhc_direct_block_v2_' . substr(md5(__DIR__), 0, 8) . '.json';
+}
+
+function is_lhc_direct_temporarily_blocked(): bool
+{
+    if (has_pakistan_bridge_config()) {
+        return false;
+    }
+    $file = lhc_direct_block_cache_file();
+    if (!is_file($file)) {
+        return false;
+    }
+    $raw = @file_get_contents($file);
+    if (!is_string($raw) || $raw === '') {
+        return false;
+    }
+    $data = json_decode($raw, true);
+    return is_array($data) && isset($data['blockedUntil']) && (int)$data['blockedUntil'] > time();
+}
+
+function mark_lhc_direct_blocked(int $errno, string $detail): void
+{
+    if (has_pakistan_bridge_config()) {
+        return;
+    }
+    $payload = json_encode([
+        'blockedAt' => time(),
+        'blockedUntil' => time() + LHC_DIRECT_BLOCK_TTL_SECONDS,
+        'errno' => $errno,
+        'detail' => substr($detail, 0, 200),
+    ]);
+    if (is_string($payload)) {
+        @file_put_contents(lhc_direct_block_cache_file(), $payload, LOCK_EX);
+    }
+}
+
+function clear_lhc_direct_blocked(): void
+{
+    $file = lhc_direct_block_cache_file();
+    if (is_file($file)) {
+        @unlink($file);
+    }
+}
+
+function create_court_curl_handle(string $url, ?array $postFields = null, int $timeoutSec = 8, int $connectTimeoutSec = 4)
+{
+    $effectiveUrl = resolve_court_fetch_url($url);
+    $ch = curl_init($effectiveUrl);
     $headers = [
         'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         'Accept-Language: en-US,en;q=0.9',
         'Cache-Control: no-cache',
+        'Connection: keep-alive',
     ];
+    if (has_configured_court_relay() && defined('COURT_RELAY_KEY') && trim((string)COURT_RELAY_KEY) !== '') {
+        $headers[] = 'X-Court-Relay-Key: ' . trim((string)COURT_RELAY_KEY);
+    }
     if (stripos($url, 'data.lhc.gov.pk') !== false) {
         $headers[] = 'Referer: https://data.lhc.gov.pk/case_management/last_hearing_status';
     }
+    $safeTimeout = max(2, $timeoutSec);
+    $safeConnectTimeout = max(1, min($connectTimeoutSec, $safeTimeout));
     $opts = [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_FOLLOWLOCATION => true,
         CURLOPT_MAXREDIRS => 3,
-        CURLOPT_CONNECTTIMEOUT => 8,
-        CURLOPT_TIMEOUT => $timeoutSec,
+        CURLOPT_CONNECTTIMEOUT => $safeConnectTimeout,
+        CURLOPT_TIMEOUT => $safeTimeout,
+        CURLOPT_NOSIGNAL => true,
         CURLOPT_SSL_VERIFYPEER => true,
         CURLOPT_ENCODING => '',
         CURLOPT_USERAGENT => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
         CURLOPT_HTTPHEADER => $headers,
     ];
+    if (defined('CURL_HTTP_VERSION_1_1')) {
+        $opts[CURLOPT_HTTP_VERSION] = CURL_HTTP_VERSION_1_1;
+    }
     if (defined('CURL_IPRESOLVE_V4')) {
         $opts[CURLOPT_IPRESOLVE] = CURL_IPRESOLVE_V4;
+    }
+    if (has_configured_court_proxy() && !has_configured_court_relay()) {
+        $opts[CURLOPT_PROXY] = trim((string)COURT_PROXY_URL);
+    }
+    if (!has_pakistan_bridge_config() && stripos($url, 'data.lhc.gov.pk') !== false && defined('CURLOPT_RESOLVE')) {
+        $lhcIp = resolve_lhc_host_ipv4();
+        if ($lhcIp !== '') {
+            $opts[CURLOPT_RESOLVE] = [
+                "data.lhc.gov.pk:443:{$lhcIp}",
+                "data.lhc.gov.pk:80:{$lhcIp}",
+            ];
+        }
     }
     if (defined('CURLSSLOPT_NATIVE_CA') && empty(ini_get('curl.cainfo')) && empty(ini_get('openssl.cafile'))) {
         $opts[CURLOPT_SSL_OPTIONS] = CURLSSLOPT_NATIVE_CA;
@@ -502,12 +748,12 @@ function evaluate_court_curl_response($body, int $errno, int $httpCode, bool $al
     return ['ok' => true, 'reason' => 'ok', 'body' => $strBody, 'errno' => 0, 'httpCode' => $httpCode, 'error' => ''];
 }
 
-function http_fetch_court_portal(string $url, ?array $postFields = null, int $timeoutSec = 14, bool $allowRecaptchaScript = false): array
+function http_fetch_court_portal(string $url, ?array $postFields = null, int $timeoutSec = 8, bool $allowRecaptchaScript = false, int $connectTimeoutSec = 4): array
 {
     if (!function_exists('curl_init')) {
         return ['ok' => false, 'reason' => 'http_error', 'body' => '', 'errno' => -1, 'httpCode' => 0, 'error' => 'PHP cURL extension unavailable'];
     }
-    $ch = create_court_curl_handle($url, $postFields, $timeoutSec);
+    $ch = create_court_curl_handle($url, $postFields, $timeoutSec, $connectTimeoutSec);
     $body = curl_exec($ch);
     $errno = curl_errno($ch);
     $errorText = curl_error($ch);
@@ -518,31 +764,128 @@ function http_fetch_court_portal(string $url, ?array $postFields = null, int $ti
 }
 
 /**
- * Fetches multiple court URLs simultaneously via curl_multi so all 5 LHC lists complete in ~1 second.
+ * Fetches court portal URLs sequentially over a single reused HTTP/1.1 Keep-Alive
+ * cURL handle within a strict wall-clock deadline.
+ *
+ * Why single-socket Keep-Alive instead of 5-11 simultaneous curl_multi sockets?
+ *   1. data.lhc.gov.pk runs Apache with `Connection: Keep-Alive (max=500)`, so
+ *      reusing 1 TCP+TLS socket finishes all 5 LHC queries in ~2.5-3.5s total.
+ *   2. Bursting 5+ concurrent sockets triggers LHC's perimeter firewall/IPS to
+ *      drop TCP SYN packets for ~2 minutes.
+ *   3. Failing fast on the very first connect error/timeout caps unreachable
+ *      hosting environments at ~4s total — preventing HTTP 504 Gateway Timeouts.
  */
-function http_fetch_court_urls_parallel(array $urlMap, int $timeoutSec = 14): array
-{
-    if (!function_exists('curl_multi_init') || count($urlMap) === 0) {
+function http_fetch_court_urls_keepalive(
+    array $urlMap,
+    float $deadline,
+    int $connectTimeoutSec = 4,
+    array $perKeyMaxTimeout = [],
+    bool $failFastOnFirstConnectError = true,
+    &$sharedCh = null
+): array {
+    if (!function_exists('curl_init') || count($urlMap) === 0) {
         $out = [];
-        foreach ($urlMap as $key => $url) {
-            $out[$key] = http_fetch_court_portal($url, null, $timeoutSec);
+        foreach ($urlMap as $key => $_url) {
+            $out[$key] = ['ok' => false, 'reason' => 'http_error', 'body' => '', 'errno' => -1, 'httpCode' => 0, 'error' => 'PHP cURL extension unavailable'];
         }
         return $out;
+    }
+
+    $results = [];
+    $attemptCount = 0;
+    $consecutiveNetFailures = 0;
+
+    foreach ($urlMap as $key => $url) {
+        $remaining = $deadline - microtime(true);
+        if ($remaining < 1.5) {
+            $results[$key] = [
+                'ok' => false,
+                'reason' => 'timeout',
+                'body' => '',
+                'errno' => 28,
+                'httpCode' => 0,
+                'error' => 'Live lookup time budget exhausted',
+            ];
+            break;
+        }
+
+        $attemptCount++;
+        $reqMax = isset($perKeyMaxTimeout[$key]) ? (int)$perKeyMaxTimeout[$key] : 6;
+        $reqTimeout = max(2, min($reqMax, (int)ceil($remaining)));
+        $reqConnect = max(1, min($connectTimeoutSec, $reqTimeout));
+
+        if ($sharedCh === null) {
+            $sharedCh = create_court_curl_handle($url, null, $reqTimeout, $reqConnect);
+        } else {
+            curl_setopt($sharedCh, CURLOPT_URL, resolve_court_fetch_url($url));
+            curl_setopt($sharedCh, CURLOPT_CONNECTTIMEOUT, $reqConnect);
+            curl_setopt($sharedCh, CURLOPT_TIMEOUT, $reqTimeout);
+        }
+
+        $body = curl_exec($sharedCh);
+        $errno = curl_errno($sharedCh);
+        $errorText = curl_error($sharedCh);
+        $httpCode = (int)curl_getinfo($sharedCh, CURLINFO_HTTP_CODE);
+        $eval = evaluate_court_curl_response($body, $errno, $httpCode, false, $errorText);
+        $results[$key] = $eval;
+
+        if ($httpCode === 0 && !$eval['ok']) {
+            $consecutiveNetFailures++;
+            // Reset broken socket before any further attempt
+            curl_close($sharedCh);
+            $sharedCh = null;
+
+            // Fail fast if the very first probe could not connect or timed out without an HTTP response
+            if ($failFastOnFirstConnectError && $attemptCount === 1) {
+                break;
+            }
+            if ($consecutiveNetFailures >= 2) {
+                break;
+            }
+        } else {
+            $consecutiveNetFailures = 0;
+        }
+    }
+
+    return $results;
+}
+
+/**
+ * Fetches multiple court URLs simultaneously via curl_multi with a strict deadline.
+ */
+function http_fetch_court_urls_parallel(array $urlMap, int $timeoutSec = 8): array
+{
+    if (!function_exists('curl_multi_init') || count($urlMap) === 0) {
+        $deadline = microtime(true) + max(4, $timeoutSec);
+        $ch = null;
+        try {
+            return http_fetch_court_urls_keepalive($urlMap, $deadline, 4, [], true, $ch);
+        } finally {
+            if ($ch !== null) {
+                curl_close($ch);
+            }
+        }
     }
 
     $mh = curl_multi_init();
     $handles = [];
     foreach ($urlMap as $key => $url) {
-        $ch = create_court_curl_handle($url, null, $timeoutSec);
+        $ch = create_court_curl_handle($url, null, $timeoutSec, 4);
         curl_multi_add_handle($mh, $ch);
         $handles[$key] = $ch;
     }
 
     $running = null;
+    $deadline = microtime(true) + $timeoutSec + 1.0;
     do {
         $status = curl_multi_exec($mh, $running);
         if ($running > 0) {
-            curl_multi_select($mh, 0.25);
+            if (microtime(true) >= $deadline) {
+                break;
+            }
+            if (curl_multi_select($mh, 0.25) === -1) {
+                usleep(10000);
+            }
         }
     } while ($running > 0 && $status === CURLM_OK);
 
@@ -604,19 +947,29 @@ function build_lhc_search_token(string $caseNumber, string $caseYear): string
 
 function lhc_matches_case_token(string $candidate, string $searchToken): bool
 {
-    $cleanCand = trim((string)preg_replace('/\s+/', ' ', $candidate));
-    $cleanCandNoBrackets = trim(str_replace(['[', ']'], ' ', $cleanCand));
-    $cleanToken = trim($searchToken, "[] \t\n\r");
-    if ($cleanToken === '') return true;
+    $normToken = normalize_short_year_token($searchToken);
+    if ($normToken === '') return true;
 
-    $quoted = preg_quote($cleanToken, '/');
-    if (preg_match('/(?:^|[\s\/\[\(])' . $quoted . '(?:$|[\s\]\)])/i', $cleanCandNoBrackets)) {
+    $extracted = lhc_extract_case_identifier($candidate);
+    if ($extracted === '') return false;
+
+    // Exact full identifier match (e.g., "1918/25" === "1918/25", "CM/1/78808/26" === "CM/1/78808/26", "68-B-25" === "68-B-25")
+    if ($extracted === $normToken) {
         return true;
     }
-    // Also match slash vs dash variant (e.g. 68/25 vs 68-B-25 or 68-25)
-    $compactCand = strtoupper((string)preg_replace('/[^A-Z0-9]/i', '', $cleanCandNoBrackets));
-    $compactToken = strtoupper((string)preg_replace('/[^A-Z0-9]/i', '', $cleanToken));
-    return $compactToken !== '' && ($compactCand === $compactToken || str_ends_with($compactCand, $compactToken));
+
+    // If user searched WITHOUT an explicit year suffix (e.g. "1918" or "CM/1/78808"),
+    // allow exact base + any year suffix ONLY (NEVER "61918/25" and NEVER "CM/1/1918/25" for "1918")
+    $tokenHasYear = (bool)preg_match('/(?:\/\d{2,4}|-[A-Z]-\d{2,4})$/i', $normToken);
+    if (!$tokenHasYear) {
+        $quoted = preg_quote($normToken, '/');
+        if (str_starts_with($normToken, 'CM/')) {
+            return (bool)preg_match('/^' . $quoted . '\/\d{2,4}$/i', $extracted);
+        }
+        return (bool)preg_match('/^' . $quoted . '(?:\/\d{2,4}|-[A-Z]-\d{2,4})$/i', $extracted);
+    }
+
+    return false;
 }
 
 function lhc_location_to_court_code(string $location): string
@@ -833,7 +1186,9 @@ function lhc_parse_diary_objection_rows(string $html, string $diaryNeedle, strin
         $againstOrder = lhc_clean_html_text((string)$dom->saveHTML($tds->item(3)), ' ');
 
         if ($diaryNo === '' || !preg_match('/\d/', $diaryNo)) continue;
-        if (!$isPartySearch && $diaryNeedle !== '' && !str_contains(strtoupper($diaryNo), strtoupper($diaryNeedle))) {
+        $cleanDiaryNo = ltrim(strtoupper(trim($diaryNo)), '# ');
+        $cleanNeedle = ltrim(strtoupper(trim($diaryNeedle)), '# ');
+        if (!$isPartySearch && $cleanNeedle !== '' && $cleanDiaryNo !== $cleanNeedle) {
             continue;
         }
 
@@ -1011,7 +1366,8 @@ function attempt_live_court_lookup(
     string $courtCode,
     string $caseNumber,
     string $caseYear,
-    string $lhcListFilter = 'all'
+    string $lhcListFilter = 'all',
+    float $maxBudgetSec = 14.0
 ): array {
     $catalog = get_courts_catalog();
     $portalUrl = $catalog[$courtCode]['portal'] ?? null;
@@ -1020,7 +1376,10 @@ function attempt_live_court_lookup(
         return ['success' => false, 'reason' => 'disabled_by_config', 'officialPortalUrl' => $portalUrl, 'data' => null];
     }
 
-    // 1. Lahore High Court — Live 5-Source Parallel Adapter:
+    $budget = max(4.0, min(16.0, $maxBudgetSec));
+    $deadline = microtime(true) + $budget;
+
+    // 1. Lahore High Court — Live 5-Source Keep-Alive Adapter:
     //    Urgent Cause List + Supplementary Cause List + Regular Cause List + Diary Objection Cases + Last Hearing Status
     $lhcSeatConfig = [
         'LHC' => ['bench' => 'L', 'location' => 'All', 'label' => 'Lahore', 'fallbackBenches' => ['R', 'M', 'B']],
@@ -1046,6 +1405,17 @@ function attempt_live_court_lookup(
             return ['success' => false, 'reason' => 'case_not_found_in_html', 'officialPortalUrl' => $activePortalUrl, 'data' => null];
         }
 
+        // Fast-fail in <1ms when this overseas hosting server was recently confirmed blocked by LHC geo-firewall,
+        // allowing the frontend to load the live official LHC portal directly via the visitor's browser immediately.
+        if (is_lhc_direct_temporarily_blocked()) {
+            return [
+                'success' => false,
+                'reason' => 'host_geo_blocked',
+                'officialPortalUrl' => $activePortalUrl,
+                'data' => null,
+            ];
+        }
+
         // Extract primary digits for Diary Objection search (e.g. CM/1/44082/24 -> 44082)
         $diaryDigits = '';
         if (!$isPartySearch) {
@@ -1061,16 +1431,10 @@ function attempt_live_court_lookup(
         $locParam = $seat['location'];
         $primaryBench = $seat['bench'];
 
+        // Order fastest cause lists first so TCP/TLS reachability is verified in ~200ms
+        // (or fails fast in <=4s if geo-blocked), then reuse the warm Keep-Alive socket
+        // for the heavier historical last_hearing query.
         $batchUrls = [];
-        if ($listMode === 'all' || $listMode === 'last_hearing') {
-            $batchUrls['last_hearing'] = 'https://data.lhc.gov.pk/dynamic/case_status_result.php?' . http_build_query([
-                'courtName' => 'All Courts',
-                'bench' => $primaryBench,
-                'caseNumber' => $caseParam,
-                'hearingDate' => '',
-                'partyName' => $partyParam,
-            ]);
-        }
         if ($listMode === 'all' || $listMode === 'urgent') {
             $batchUrls['urgent'] = 'https://data.lhc.gov.pk/dynamic/cause_list_urgent2_result.php?' . http_build_query([
                 'courtName' => 'All Courts',
@@ -1126,110 +1490,149 @@ function attempt_live_court_lookup(
                 'partyName' => $partyParam,
             ]);
         }
-
-        $responses = http_fetch_court_urls_parallel($batchUrls, 14);
-
-        $anyOk = false;
-        $firstErrorReason = 'http_error';
-        $firstErrorDetail = '';
-        foreach ($responses as $r) {
-            if ($r['ok']) {
-                $anyOk = true;
-            } else {
-                $firstErrorReason = $r['reason'];
-                if ($firstErrorDetail === '' && !empty($r['error'])) {
-                    $firstErrorDetail = (string)$r['error'];
-                }
-            }
+        if ($listMode === 'all' || $listMode === 'last_hearing') {
+            $batchUrls['last_hearing'] = 'https://data.lhc.gov.pk/dynamic/case_status_result.php?' . http_build_query([
+                'courtName' => 'All Courts',
+                'bench' => $primaryBench,
+                'caseNumber' => $caseParam,
+                'hearingDate' => '',
+                'partyName' => $partyParam,
+            ]);
         }
 
-        // If parallel curl_multi was rejected/throttled by LHC Apache, retry primary endpoints sequentially once
-        if (!$anyOk && count($batchUrls) > 1) {
-            $fallbackOrder = ['last_hearing', 'supplementary', 'regular'];
-            foreach ($fallbackOrder as $fk) {
-                if (!isset($batchUrls[$fk])) continue;
-                $seq = http_fetch_court_portal($batchUrls[$fk], null, 12);
-                $responses[$fk] = $seq;
-                if ($seq['ok']) {
+        $perKeyMaxTimeout = [
+            'urgent' => 5,
+            'supplementary' => 5,
+            'regular' => 5,
+            'diary_objection' => 5,
+            'last_hearing' => 8,
+        ];
+        $connectTimeout = $budget <= 6.0 ? 3 : 4;
+        $sharedCh = null;
+
+        try {
+            $responses = http_fetch_court_urls_keepalive(
+                $batchUrls,
+                $deadline,
+                $connectTimeout,
+                $perKeyMaxTimeout,
+                true,
+                $sharedCh
+            );
+
+            $anyOk = false;
+            $firstErrorReason = 'http_error';
+            $firstErrorDetail = '';
+            $firstErrno = 0;
+            $firstHttpCode = 0;
+            foreach ($responses as $r) {
+                if ($r['ok']) {
                     $anyOk = true;
-                } elseif (!empty($seq['error'])) {
-                    $firstErrorReason = $seq['reason'];
-                    $firstErrorDetail = (string)$seq['error'];
-                }
-            }
-        }
-
-        if (!$anyOk) {
-            error_log("[RLA LHC Live] All endpoints failed ({$firstErrorReason}): {$firstErrorDetail}");
-            return [
-                'success' => false,
-                'reason' => $firstErrorReason,
-                'detail' => $firstErrorDetail,
-                'officialPortalUrl' => $activePortalUrl,
-                'data' => null,
-            ];
-        }
-
-        $lastHearingRows = (!empty($responses['last_hearing']['ok']))
-            ? lhc_parse_last_hearing_rows($responses['last_hearing']['body'], $searchToken, $isPartySearch)
-            : [];
-        $urgentRows = (!empty($responses['urgent']['ok']))
-            ? lhc_parse_cause_list_rows($responses['urgent']['body'], $searchToken, 'Urgent', $seat['label'], LHC_PORTAL_URLS['urgent'], $isPartySearch)
-            : [];
-        $supplyRows = (!empty($responses['supplementary']['ok']))
-            ? lhc_parse_cause_list_rows($responses['supplementary']['body'], $searchToken, 'Supplementary', $seat['label'], LHC_PORTAL_URLS['supplementary'], $isPartySearch)
-            : [];
-        $regularRows = (!empty($responses['regular']['ok']))
-            ? lhc_parse_cause_list_rows($responses['regular']['body'], $searchToken, 'Regular', $seat['label'], LHC_PORTAL_URLS['regular'], $isPartySearch)
-            : [];
-        $objectionRows = (!empty($responses['diary_objection']['ok']))
-            ? lhc_parse_diary_objection_rows($responses['diary_objection']['body'], $diaryDigits, $seat['label'], $isPartySearch)
-            : [];
-
-        // If "Lahore High Court" (All Benches) selected and Last Hearing / Diary Objection had no hit on Principal Seat (L),
-        // check regional benches R, M, B in parallel!
-        if (
-            !empty($seat['fallbackBenches']) &&
-            count($lastHearingRows) === 0 &&
-            ($listMode === 'all' || $listMode === 'last_hearing' || $listMode === 'diary_objection')
-        ) {
-            $benchLabels = ['R' => 'Rawalpindi', 'M' => 'Multan', 'B' => 'Bahawalpur'];
-            $regionalUrls = [];
-            foreach ($seat['fallbackBenches'] as $rb) {
-                if ($listMode === 'all' || $listMode === 'last_hearing') {
-                    $regionalUrls["lh_{$rb}"] = 'https://data.lhc.gov.pk/dynamic/case_status_result.php?' . http_build_query([
-                        'courtName' => 'All Courts',
-                        'bench' => $rb,
-                        'caseNumber' => $caseParam,
-                        'hearingDate' => '',
-                        'partyName' => $partyParam,
-                    ]);
-                }
-                if ($listMode === 'diary_objection' || ($listMode === 'all' && count($objectionRows) === 0)) {
-                    $regionalUrls["obj_{$rb}"] = 'https://data.lhc.gov.pk/dynamic/diary_objection_result.php?' . http_build_query([
-                        'bench' => $rb,
-                        'diaryNumber' => $isPartySearch ? '' : $diaryDigits,
-                        'diaryDate' => '',
-                        'lawyerCode' => '',
-                        'lawyerName' => '',
-                        'partyName' => $partyParam,
-                    ]);
-                }
-            }
-            $regResponses = http_fetch_court_urls_parallel($regionalUrls, 7);
-            foreach ($seat['fallbackBenches'] as $rb) {
-                if (count($lastHearingRows) === 0 && !empty($regResponses["lh_{$rb}"]['ok'])) {
-                    $found = lhc_parse_last_hearing_rows($regResponses["lh_{$rb}"]['body'], $searchToken, $isPartySearch);
-                    if (count($found) > 0) {
-                        $lastHearingRows = $found;
+                } else {
+                    $firstErrorReason = $r['reason'];
+                    if ($firstErrno === 0) {
+                        $firstErrno = (int)($r['errno'] ?? 0);
+                        $firstHttpCode = (int)($r['httpCode'] ?? 0);
+                    }
+                    if ($firstErrorDetail === '' && !empty($r['error'])) {
+                        $firstErrorDetail = (string)$r['error'];
                     }
                 }
-                if (count($objectionRows) === 0 && !empty($regResponses["obj_{$rb}"]['ok'])) {
-                    $foundObj = lhc_parse_diary_objection_rows($regResponses["obj_{$rb}"]['body'], $diaryDigits, $benchLabels[$rb] ?? 'Lahore', $isPartySearch);
-                    if (count($foundObj) > 0) {
-                        $objectionRows = $foundObj;
+            }
+
+            if (!$anyOk) {
+                if ($firstHttpCode === 0 && in_array($firstErrno, [6, 7, 28], true)) {
+                    mark_lhc_direct_blocked($firstErrno, $firstErrorDetail);
+                    $firstErrorReason = 'host_geo_blocked';
+                }
+                error_log("[RLA LHC Live] Endpoints failed ({$firstErrorReason}): {$firstErrorDetail}");
+                return [
+                    'success' => false,
+                    'reason' => $firstErrorReason,
+                    'detail' => $firstErrorDetail,
+                    'officialPortalUrl' => $activePortalUrl,
+                    'data' => null,
+                ];
+            }
+
+            clear_lhc_direct_blocked();
+
+            $lastHearingRows = (!empty($responses['last_hearing']['ok']))
+                ? lhc_parse_last_hearing_rows($responses['last_hearing']['body'], $searchToken, $isPartySearch)
+                : [];
+            $urgentRows = (!empty($responses['urgent']['ok']))
+                ? lhc_parse_cause_list_rows($responses['urgent']['body'], $searchToken, 'Urgent', $seat['label'], LHC_PORTAL_URLS['urgent'], $isPartySearch)
+                : [];
+            $supplyRows = (!empty($responses['supplementary']['ok']))
+                ? lhc_parse_cause_list_rows($responses['supplementary']['body'], $searchToken, 'Supplementary', $seat['label'], LHC_PORTAL_URLS['supplementary'], $isPartySearch)
+                : [];
+            $regularRows = (!empty($responses['regular']['ok']))
+                ? lhc_parse_cause_list_rows($responses['regular']['body'], $searchToken, 'Regular', $seat['label'], LHC_PORTAL_URLS['regular'], $isPartySearch)
+                : [];
+            $objectionRows = (!empty($responses['diary_objection']['ok']))
+                ? lhc_parse_diary_objection_rows($responses['diary_objection']['body'], $diaryDigits, $seat['label'], $isPartySearch)
+                : [];
+
+            // If "Lahore High Court" (All Benches) selected and Last Hearing / Diary Objection had no hit on Principal Seat (L),
+            // check regional benches R, M, B politely on the same Keep-Alive socket while time budget allows.
+            if (
+                !empty($seat['fallbackBenches']) &&
+                count($lastHearingRows) === 0 &&
+                ($listMode === 'all' || $listMode === 'last_hearing' || $listMode === 'diary_objection') &&
+                ($deadline - microtime(true)) >= 2.5
+            ) {
+                $benchLabels = ['R' => 'Rawalpindi', 'M' => 'Multan', 'B' => 'Bahawalpur'];
+                foreach ($seat['fallbackBenches'] as $rb) {
+                    if (($deadline - microtime(true)) < 2.0) {
+                        break;
+                    }
+                    if ($listMode === 'all' || $listMode === 'last_hearing') {
+                        $lhUrl = 'https://data.lhc.gov.pk/dynamic/case_status_result.php?' . http_build_query([
+                            'courtName' => 'All Courts',
+                            'bench' => $rb,
+                            'caseNumber' => $caseParam,
+                            'hearingDate' => '',
+                            'partyName' => $partyParam,
+                        ]);
+                        $regRes = http_fetch_court_urls_keepalive(["lh_{$rb}" => $lhUrl], $deadline, 3, ["lh_{$rb}" => 4], false, $sharedCh);
+                        if (!empty($regRes["lh_{$rb}"]['ok'])) {
+                            $found = lhc_parse_last_hearing_rows($regRes["lh_{$rb}"]['body'], $searchToken, $isPartySearch);
+                            if (count($found) > 0) {
+                                $lastHearingRows = $found;
+                                break;
+                            }
+                        } elseif (($regRes["lh_{$rb}"]['httpCode'] ?? 0) === 0) {
+                            break;
+                        }
+                    }
+                    if (
+                        count($objectionRows) === 0 &&
+                        ($listMode === 'diary_objection' || $listMode === 'all') &&
+                        ($deadline - microtime(true)) >= 2.0
+                    ) {
+                        $objUrl = 'https://data.lhc.gov.pk/dynamic/diary_objection_result.php?' . http_build_query([
+                            'bench' => $rb,
+                            'diaryNumber' => $isPartySearch ? '' : $diaryDigits,
+                            'diaryDate' => '',
+                            'lawyerCode' => '',
+                            'lawyerName' => '',
+                            'partyName' => $partyParam,
+                        ]);
+                        $objRes = http_fetch_court_urls_keepalive(["obj_{$rb}" => $objUrl], $deadline, 3, ["obj_{$rb}" => 4], false, $sharedCh);
+                        if (!empty($objRes["obj_{$rb}"]['ok'])) {
+                            $foundObj = lhc_parse_diary_objection_rows($objRes["obj_{$rb}"]['body'], $diaryDigits, $benchLabels[$rb] ?? 'Lahore', $isPartySearch);
+                            if (count($foundObj) > 0) {
+                                $objectionRows = $foundObj;
+                            }
+                        } elseif (($objRes["obj_{$rb}"]['httpCode'] ?? 0) === 0) {
+                            break;
+                        }
                     }
                 }
+            }
+        } finally {
+            if ($sharedCh !== null) {
+                curl_close($sharedCh);
             }
         }
 
@@ -1251,7 +1654,8 @@ function attempt_live_court_lookup(
 
     // 2. Supreme Court of Pakistan active cause list JSON in hidden input #MainContent_hfJsonData
     if ($courtCode === 'SCP') {
-        $resp = http_fetch_court_portal('https://scp.gov.pk/CauseListSearch', null, 8, true);
+        $scpTimeout = max(4, min(8, (int)floor($budget)));
+        $resp = http_fetch_court_portal('https://scp.gov.pk/CauseListSearch', null, $scpTimeout, true, 4);
         if (!$resp['ok']) {
             return ['success' => false, 'reason' => $resp['reason'], 'officialPortalUrl' => $portalUrl, 'data' => null];
         }
@@ -1269,7 +1673,9 @@ function attempt_live_court_lookup(
                         foreach ($sub['Cases'] ?? [] as $item) {
                             $cNoRaw = trim((string)preg_replace('/\s+/', ' ', (string)($item['CaseNo'] ?? '')));
                             $cNo = compact_token($cNoRaw);
-                            if ($cNo !== '' && str_contains($cNo, $needle) && ($caseYear === '' || str_contains($cNo, $caseYear))) {
+                            $needleRegex = '/(?:^|[^0-9])' . preg_quote($needle, '/') . '(?:$|[^0-9])/i';
+                            $yearOk = $caseYear === '' || (bool)preg_match('/(?:^|[^0-9])' . preg_quote($caseYear, '/') . '(?:$|[^0-9])/', $cNo);
+                            if ($cNo !== '' && ($cNo === $needle || preg_match($needleRegex, $cNo)) && $yearOk) {
                                 $fixTime = trim((string)($item['FixTime'] ?? ''));
                                 $nextHearing = trim($hDate . ($fixTime !== '' ? " at {$fixTime}" : '') . ($listCode !== '' ? " ({$listCode})" : ''));
                                 $sr = trim((string)($item['SNoDisp'] ?? ''));
@@ -1431,9 +1837,9 @@ function dispatch_live_lookup_via_worker(
             ':req_by' => $requestedBy,
         ]);
 
-        // Poll up to 10 seconds (40 x 250ms) for the Lahore Chambers PC worker to complete
+        // Poll up to 9 seconds (36 x 250ms) for the Lahore Chambers PC worker to complete
         $poll = $pdo->prepare('SELECT status, result_payload, error_message FROM court_sync_jobs WHERE id = :id LIMIT 1');
-        $deadline = microtime(true) + 10.0;
+        $deadline = microtime(true) + 9.0;
         while (microtime(true) < $deadline) {
             usleep(250000);
             $poll->execute([':id' => $jobId]);
@@ -1482,11 +1888,27 @@ function run_live_court_lookup_with_worker(
     string $lhcListFilter = 'all',
     ?string $requestedBy = null
 ): array {
+    $startedAt = microtime(true);
     $workerResult = dispatch_live_lookup_via_worker($pdo, $courtCode, $caseNumber, $caseYear, $lhcListFilter, $requestedBy);
     if ($workerResult !== null) {
         return $workerResult;
     }
-    return attempt_live_court_lookup($courtCode, $caseNumber, $caseYear, $lhcListFilter);
+
+    // Enforce a strict combined 15s wall-clock budget across worker + direct lookup
+    // so shared-hosting gateways (30s timeout) never return HTTP 504.
+    $elapsed = microtime(true) - $startedAt;
+    $remainingBudget = 15.0 - $elapsed;
+    if ($remainingBudget < 4.0) {
+        $catalog = get_courts_catalog();
+        return [
+            'success' => false,
+            'reason' => 'timeout',
+            'officialPortalUrl' => $catalog[$courtCode]['portal'] ?? null,
+            'data' => null,
+        ];
+    }
+
+    return attempt_live_court_lookup($courtCode, $caseNumber, $caseYear, $lhcListFilter, $remainingBudget);
 }
 
 // ============================================================================
@@ -1494,12 +1916,14 @@ function run_live_court_lookup_with_worker(
 // ============================================================================
 try {
     // ========================================================================
-    // 0. DIAGNOSTIC HEALTH CHECK (?action=lhc-health)
+    // 0. DIAGNOSTIC HEALTH CHECK (?action=lhc-health — Admin RBAC Protected)
     // ========================================================================
     if ($action === 'lhc-health' && $method === 'GET') {
+        require_admin_role(['super_admin', 'admin'], false);
         $pdoOpt = get_db_optional();
         $workerOnline = is_court_sync_worker_online($pdoOpt);
         $startedAt = microtime(true);
+        $resolvedLhcIp = resolve_lhc_host_ipv4(true);
         $probeUrl = 'https://data.lhc.gov.pk/dynamic/case_status_result.php?' . http_build_query([
             'courtName' => 'All Courts',
             'bench' => 'L',
@@ -1507,18 +1931,22 @@ try {
             'hearingDate' => '',
             'partyName' => '',
         ]);
-        $probe = http_fetch_court_portal($probeUrl, null, 10);
+        $probe = http_fetch_court_portal($probeUrl, null, 8, false, 5);
         $latencyMs = (int)round((microtime(true) - $startedAt) * 1000);
+        if ($probe['ok']) {
+            clear_lhc_direct_blocked();
+        }
 
         $recommendation = $probe['ok']
             ? 'Direct LHC live lookup from this web server is operational.'
             : ($workerOnline
                 ? 'Direct LHC connection from this server failed, but Pakistan Chambers Sync Worker is ONLINE and handling live lookups.'
-                : 'This hosting server cannot reach data.lhc.gov.pk directly (likely Pakistan geo-firewall). Run start-court-sync.bat on your Lahore office PC to bridge live lookups.');
+                : 'This hosting server cannot reach data.lhc.gov.pk directly (Pakistan geo-firewall). Visitors automatically see the live official LHC portal directly via their browser, and you may optionally run start-court-sync.bat or configure COURT_RELAY_URL for server-side caching.');
 
         json_response([
             'success' => true,
             'directLhcReachable' => (bool)$probe['ok'],
+            'resolvedLhcIp' => $resolvedLhcIp,
             'reason' => $probe['reason'],
             'httpCode' => $probe['httpCode'] ?? 0,
             'curlErrno' => $probe['errno'] ?? 0,
@@ -1629,6 +2057,9 @@ try {
     // A. PUBLIC CASE TRACKING (?action=track)
     // ========================================================================
     if ($action === 'track' && ($method === 'POST' || $method === 'GET')) {
+        if ($method === 'POST') {
+            verify_csrf_and_origin(false);
+        }
         $pdo = get_db_optional();
 
         if ($pdo !== null) {
@@ -2018,7 +2449,7 @@ try {
 
         // Not found vs Live Portal Unreachable
         $liveReason = (string)($liveResult['reason'] ?? '');
-        $portalUnreachable = in_array($liveReason, ['timeout', 'http_error', 'captcha_or_blocked'], true);
+        $portalUnreachable = in_array($liveReason, ['timeout', 'http_error', 'captcha_or_blocked', 'host_geo_blocked'], true);
         $notFoundNotice = $portalUnreachable
             ? "Could not reach the official {$courtMeta['name']} live portal from the web hosting server right now ({$liveReason}). This usually happens when the court server restricts overseas hosting IPs or is temporarily busy. Use the Official Court Portal button below, or ensure the Lahore Chambers Sync Worker is running."
             : "No matching record was found for \"{$rawCaseNumber}\" under {$courtMeta['name']}. Leave Case Number blank to browse all registered {$courtMeta['name']} cases or contact our chambers clerk.";
@@ -2130,7 +2561,7 @@ try {
             $params = [];
 
             if ($search !== '') {
-                $like = '%' . str_replace(['%', '_'], ['\\%', '\\_'], $search) . '%';
+                $like = '%' . escape_like_pattern($search) . '%';
                 $where[] = '(case_number LIKE :s1 OR case_title LIKE :s2 OR petitioner_name LIKE :s3 OR respondent_name LIKE :s4 OR referred_by_name LIKE :s5 OR referred_by_phone LIKE :s6)';
                 $params[':s1'] = $like;
                 $params[':s2'] = $like;
@@ -2375,14 +2806,26 @@ try {
         }
 
         if ($method === 'DELETE') {
+            $admin = require_admin_role(['super_admin', 'admin'], true);
+            $pwBucket = 'admin-verify-pw:' . $admin['user_id'] . ':' . extract_client_ip();
+            $pwRate = check_rate_limit($pwBucket, 5, 900, false);
+            if (!$pwRate['allowed']) {
+                header('Retry-After: ' . (int)$pwRate['retryAfterSeconds']);
+                json_error('Too many incorrect password attempts. Please wait before retrying.', 429, [
+                    'retryAfterSeconds' => (int)$pwRate['retryAfterSeconds'],
+                ]);
+            }
+
             $body = read_json_body(8192);
             $id = trim((string)($body['id'] ?? $_GET['id'] ?? ''));
             $adminPassword = (string)($body['adminPassword'] ?? '');
 
             if (!is_valid_uuid($id)) json_error('Invalid RLA case identifier.', 400);
             if (!verify_admin_password_for_user($admin['user_id'], $adminPassword)) {
+                check_rate_limit($pwBucket, 5, 900, true);
                 json_error('Incorrect administrator password. Delete cancelled.', 403);
             }
+            clear_rate_limit($pwBucket);
 
             $stmt = $pdo->prepare('SELECT * FROM rla_cases WHERE id = :id LIMIT 1');
             $stmt->execute([':id' => $id]);
@@ -2458,9 +2901,9 @@ try {
             }
 
             if ($search !== '') {
-                $like = '%' . str_replace(['%', '_'], ['\\%', '\\_'], $search) . '%';
+                $like = '%' . escape_like_pattern($search) . '%';
                 if (preg_match('#^(.+?)\s*/\s*(\d{2}|\d{4})$#', $search, $m)) {
-                    $baseLike = '%' . str_replace(['%', '_'], ['\\%', '\\_'], trim($m[1])) . '%';
+                    $baseLike = '%' . escape_like_pattern(trim($m[1])) . '%';
                     $where[] = '(case_number LIKE :s1 OR case_number LIKE :s2 OR case_title LIKE :s3 OR petitioner_vs_respondent LIKE :s4 OR bench_judge LIKE :s5)';
                     $params[':s1'] = $like;
                     $params[':s2'] = $baseLike;
@@ -2791,14 +3234,26 @@ try {
         }
 
         if ($method === 'DELETE') {
+            $admin = require_admin_role(['super_admin', 'admin'], true);
+            $pwBucket = 'admin-verify-pw:' . $admin['user_id'] . ':' . extract_client_ip();
+            $pwRate = check_rate_limit($pwBucket, 5, 900, false);
+            if (!$pwRate['allowed']) {
+                header('Retry-After: ' . (int)$pwRate['retryAfterSeconds']);
+                json_error('Too many incorrect password attempts. Please wait before retrying.', 429, [
+                    'retryAfterSeconds' => (int)$pwRate['retryAfterSeconds'],
+                ]);
+            }
+
             $body = read_json_body(8192);
             $id = trim((string)($body['id'] ?? $_GET['id'] ?? ''));
             $adminPassword = (string)($body['adminPassword'] ?? '');
 
             if (!is_valid_uuid($id)) json_error('Invalid tracked case identifier.', 400);
             if (!verify_admin_password_for_user($admin['user_id'], $adminPassword)) {
+                check_rate_limit($pwBucket, 5, 900, true);
                 json_error('Incorrect administrator password. Delete cancelled.', 403);
             }
+            clear_rate_limit($pwBucket);
 
             $stmt = $pdo->prepare('SELECT * FROM tracked_cases WHERE id = :id LIMIT 1');
             $stmt->execute([':id' => $id]);
@@ -3024,14 +3479,26 @@ try {
         }
 
         if ($method === 'DELETE') {
+            $admin = require_admin_role(['super_admin', 'admin'], true);
+            $pwBucket = 'admin-verify-pw:' . $admin['user_id'] . ':' . extract_client_ip();
+            $pwRate = check_rate_limit($pwBucket, 5, 900, false);
+            if (!$pwRate['allowed']) {
+                header('Retry-After: ' . (int)$pwRate['retryAfterSeconds']);
+                json_error('Too many incorrect password attempts. Please wait before retrying.', 429, [
+                    'retryAfterSeconds' => (int)$pwRate['retryAfterSeconds'],
+                ]);
+            }
+
             $body = read_json_body(8192);
             $deletedId = trim((string)($body['id'] ?? $_GET['id'] ?? ''));
             $adminPassword = (string)($body['adminPassword'] ?? '');
 
             if (!is_valid_uuid($deletedId)) json_error('Invalid deleted record identifier.', 400);
             if (!verify_admin_password_for_user($admin['user_id'], $adminPassword)) {
+                check_rate_limit($pwBucket, 5, 900, true);
                 json_error('Incorrect administrator password. Permanent delete cancelled.', 403);
             }
+            clear_rate_limit($pwBucket);
 
             $stmt = $pdo->prepare('SELECT record_data FROM deleted_records WHERE id = :id LIMIT 1');
             $stmt->execute([':id' => $deletedId]);

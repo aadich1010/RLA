@@ -121,7 +121,9 @@ export function VideoGallerySection({
                       {resolvedThumb ? (
                         <img
                           src={resolvedThumb}
-                          alt={video.title}
+                          alt={`${video.title} — Legal insight video by Rehmat Law Associates, Lahore`}
+                          width={480}
+                          height={360}
                           loading="lazy"
                           decoding="async"
                           className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"

@@ -56,9 +56,9 @@ export function ConsultationForm({ defaultPracticeArea = "" }: ConsultationFormP
         <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-full border border-champagne/40 bg-ivory text-champagne">
           <CheckCircle2 className="h-7 w-7" />
         </div>
-        <h3 className="font-serif text-2xl font-medium text-midnight">
+        <h2 className="font-serif text-2xl font-medium text-midnight">
           Consultation Request Received
-        </h3>
+        </h2>
         <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-mutedslate">
           Thank you for contacting Rehmat Law Associates. Your inquiry has been
           securely logged for confidential review by our legal team. We will
@@ -125,7 +125,7 @@ export function ConsultationForm({ defaultPracticeArea = "" }: ConsultationFormP
 
         <div>
           <label htmlFor="phone" className="form-label">
-            Phone / WhatsApp Number <span className="text-red-800">*</span>
+            Phone Number <span className="text-red-800">*</span>
           </label>
           <input
             id="phone"

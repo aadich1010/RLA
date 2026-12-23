@@ -34,10 +34,12 @@ export function VideosPage() {
   });
 
   usePageMeta({
-    title: "Legal Insights & Video Briefings",
+    fullTitle: "Lahore Legal Insights & Videos | Rehmat Law Associates",
     description:
-      "Watch legal briefings, corporate compliance explanations, property law guidance, and Pakistani statutory insights published by Rehmat Law Associates.",
+      "Watch legal briefings by Lahore advocates on Pakistani corporate compliance, property disputes, family law & tax updates. Contact us for legal advice.",
+    path: "/videos",
     firmName: config.firmName,
+    siteUrl: config.siteUrl,
   });
 
   useEffect(() => {
@@ -80,13 +82,14 @@ export function VideosPage() {
   return (
     <>
       <JsonLd
+        id="ld-breadcrumb"
         data={buildBreadcrumbJsonLd(config.siteUrl, [
           { name: "Home", path: "/" },
           { name: "Legal Insights", path: "/videos" },
         ])}
       />
       {result.items.length > 0 && (
-        <JsonLd data={buildVideoObjectsJsonLd(result.items, config)} />
+        <JsonLd id="ld-videos" data={buildVideoObjectsJsonLd(result.items, config)} />
       )}
 
       <PageHeader

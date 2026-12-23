@@ -13,15 +13,18 @@ export function ContactPage() {
   const practiceArea = searchParams.get("practiceArea") ?? "";
 
   usePageMeta({
-    title: "Contact & Confidential Consultation",
+    fullTitle: "Contact Lawyers in Lahore | Rehmat Law Associates",
     description:
-      "Schedule a confidential legal consultation with Rehmat Law Associates in Lahore, Pakistan. Contact our chambers by consultation form, telephone, or WhatsApp.",
+      "Book a confidential legal consultation with Rehmat Law Associates in Lahore via online inquiry or phone for corporate, civil, family & High Court cases.",
+    path: "/contact",
     firmName: config.firmName,
+    siteUrl: config.siteUrl,
   });
 
   return (
     <>
       <JsonLd
+        id="ld-breadcrumb"
         data={buildBreadcrumbJsonLd(config.siteUrl, [
           { name: "Home", path: "/" },
           { name: "Contact", path: "/contact" },

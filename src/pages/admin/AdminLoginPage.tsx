@@ -52,9 +52,9 @@ export function AdminLoginPage() {
           <div className="mt-3 flex items-start gap-2 border-t border-midnight/10 pt-2.5 text-[10.5px] leading-snug text-mutedslate">
             <Shield className="mt-0.5 h-3.5 w-3.5 shrink-0 text-champagne" />
             <p>
-              Protected by signed JWT authentication and strict server-side role
-              verification (<code className="font-data">admin_users</code>).
-              Unauthorized login attempts are rejected automatically.
+              Protected by HttpOnly signed session cookies, brute-force lockout
+              protection, and strict server-side role verification.
+              Unauthorized login attempts are logged and rejected automatically.
             </p>
           </div>
         </div>

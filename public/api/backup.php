@@ -22,7 +22,8 @@ if ($method === 'OPTIONS') {
     apply_api_headers(false);
 }
 
-$admin = require_admin();
+// Enforce RBAC: Backup Export & Database Restore restricted to super_admin and admin only
+$admin = require_admin_role(['super_admin', 'admin'], true);
 
 function collect_backup_payload(PDO $pdo, string $exportedBy): array
 {
@@ -142,6 +143,64 @@ function xml_escape(string $val): string
     return htmlspecialchars($clean, ENT_XML1 | ENT_QUOTES, 'UTF-8');
 }
 
+/**
+ * Neutralizes spreadsheet formula injection (CSV/Excel DDE attacks) while keeping
+ * legitimate numeric phone numbers like "+92 300 4580897" readable.
+ */
+function neutralize_spreadsheet_formula(string $val): string
+{
+    if ($val === '') {
+        return $val;
+    }
+    if (preg_match('/^(?:[=@\t\r]|[+-](?:[a-zA-Z(]|.*[\+\-\*\/\^\(=]))/', $val)) {
+        return "'" . $val;
+    }
+    return $val;
+}
+
+/**
+ * Parses XML safely with XXE and DTD / Billion Laughs protection.
+ */
+function safe_load_xml_string(string $xml): ?SimpleXMLElement
+{
+    if (strlen($xml) > 10 * 1024 * 1024) {
+        throw new InvalidArgumentException('Backup spreadsheet XML exceeds allowed memory size.');
+    }
+    if (preg_match('/<!(?:DOCTYPE|ENTITY)\b/i', $xml)) {
+        throw new InvalidArgumentException('Backup file contains disallowed XML directives.');
+    }
+    $prevUseErrors = libxml_use_internal_errors(true);
+    try {
+        $el = simplexml_load_string($xml, SimpleXMLElement::class, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+        return $el instanceof SimpleXMLElement ? $el : null;
+    } finally {
+        libxml_clear_errors();
+        libxml_use_internal_errors($prevUseErrors);
+    }
+}
+
+function sanitize_backup_url(?string $raw, int $maxLength = 1000): ?string
+{
+    $clean = sanitize_nullable($raw, $maxLength);
+    if ($clean === null) {
+        return null;
+    }
+    return is_safe_url($clean) ? $clean : null;
+}
+
+function sanitize_backup_storage_path(?string $raw): ?string
+{
+    $clean = sanitize_nullable($raw, 500);
+    if ($clean === null) {
+        return null;
+    }
+    $norm = ltrim(str_replace('\\', '/', $clean), '/');
+    if (str_contains($norm, '..')) {
+        return null;
+    }
+    return preg_match('#^(pdfs|videos|images|judgments)/[a-z0-9][a-z0-9._-]*\.[a-z0-9]{2,5}$#i', $norm) ? $norm : null;
+}
+
 function col_letter(int $index): string
 {
     $n = $index + 1;
@@ -185,7 +244,7 @@ function build_worksheet_xml(array $headers, array $rows): string
             } elseif (is_int($val) || is_float($val)) {
                 $cells[] = '<c r="' . $ref . '" s="2"><v>' . $val . '</v></c>';
             } else {
-                $str = is_bool($val) ? ($val ? 'true' : 'false') : (string)$val;
+                $str = is_bool($val) ? ($val ? 'true' : 'false') : neutralize_spreadsheet_formula((string)$val);
                 $cells[] = '<c r="' . $ref . '" t="inlineStr" s="2"><is><t xml:space="preserve">' . xml_escape($str) . '</t></is></c>';
             }
         }
@@ -269,13 +328,15 @@ function build_xlsx_file(array $backup): string
             'headers' => [
                 'id', 'firm_name', 'tagline', 'phone', 'whatsapp_number', 'email', 'office_address',
                 'office_hours', 'google_maps_embed_url', 'linkedin_url', 'facebook_url', 'x_url',
-                'youtube_channel_url', 'seo_default_title', 'seo_default_description', 'verification_notice',
+                'youtube_channel_url', 'instagram_url', 'tiktok_url', 'seo_default_title',
+                'seo_default_description', 'verification_notice',
             ],
             'rows' => array_map(fn($r) => [
                 $r['id'], $r['firm_name'], $r['tagline'], $r['phone'], $r['whatsapp_number'], $r['email'],
                 $r['office_address'], $r['office_hours'], $r['google_maps_embed_url'], $r['linkedin_url'],
-                $r['facebook_url'], $r['x_url'], $r['youtube_channel_url'], $r['seo_default_title'],
-                $r['seo_default_description'], $r['verification_notice'],
+                $r['facebook_url'], $r['x_url'], $r['youtube_channel_url'], $r['instagram_url'] ?? '',
+                $r['tiktok_url'] ?? '', $r['seo_default_title'], $r['seo_default_description'],
+                $r['verification_notice'],
             ], $d['site_settings']),
         ],
     ];
@@ -343,13 +404,30 @@ function parse_xlsx_file(string $tmpPath): array
     }
     $zip = new ZipArchive();
     if ($zip->open($tmpPath) !== true) {
-        throw new RuntimeException('Invalid or corrupted Excel (.xlsx) file.');
+        throw new InvalidArgumentException('Invalid or corrupted Excel (.xlsx) file.');
+    }
+
+    // Zip Bomb protection: bound entry count and total uncompressed size
+    if ($zip->numFiles > 64) {
+        $zip->close();
+        throw new InvalidArgumentException('Excel archive contains too many internal entries.');
+    }
+    $totalUncompressed = 0;
+    for ($i = 0; $i < $zip->numFiles; $i++) {
+        $stat = $zip->statIndex($i);
+        if (is_array($stat)) {
+            $totalUncompressed += (int)($stat['size'] ?? 0);
+            if ($totalUncompressed > 25 * 1024 * 1024) {
+                $zip->close();
+                throw new InvalidArgumentException('Excel backup exceeds the maximum allowed uncompressed size.');
+            }
+        }
     }
 
     $sharedStrings = [];
     $ssXml = $zip->getFromName('xl/sharedStrings.xml');
     if (is_string($ssXml) && $ssXml !== '') {
-        $ss = @simplexml_load_string($ssXml);
+        $ss = safe_load_xml_string($ssXml);
         if ($ss) {
             foreach ($ss->si as $si) {
                 $txt = '';
@@ -369,15 +447,18 @@ function parse_xlsx_file(string $tmpPath): array
     $wbXml = $zip->getFromName('xl/workbook.xml');
     if (!is_string($relsXml) || !is_string($wbXml)) {
         $zip->close();
-        throw new RuntimeException('Invalid Excel workbook structure.');
+        throw new InvalidArgumentException('Invalid Excel workbook structure.');
     }
 
     $relMap = [];
-    $rels = @simplexml_load_string($relsXml);
+    $rels = safe_load_xml_string($relsXml);
     if ($rels) {
         foreach ($rels->Relationship as $rel) {
             $id = (string)$rel['Id'];
             $target = ltrim((string)$rel['Target'], '/');
+            if (str_contains($target, '..')) {
+                continue;
+            }
             if (!str_starts_with($target, 'xl/')) {
                 $target = 'xl/' . ltrim($target, './');
             }
@@ -385,7 +466,7 @@ function parse_xlsx_file(string $tmpPath): array
         }
     }
 
-    $wb = @simplexml_load_string($wbXml);
+    $wb = safe_load_xml_string($wbXml);
     $sheets = [];
     if ($wb && isset($wb->sheets->sheet)) {
         foreach ($wb->sheets->sheet as $sh) {
@@ -396,7 +477,7 @@ function parse_xlsx_file(string $tmpPath): array
             $sheetXml = $sheetPath !== '' ? $zip->getFromName($sheetPath) : false;
             if (!is_string($sheetXml)) continue;
 
-            $sx = @simplexml_load_string($sheetXml);
+            $sx = safe_load_xml_string($sheetXml);
             if (!$sx || !isset($sx->sheetData->row)) continue;
 
             $matrix = [];
@@ -452,16 +533,19 @@ function parse_xlsx_file(string $tmpPath): array
 function parse_uploaded_backup(array $file): array
 {
     if ((int)($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-        throw new RuntimeException('Backup file upload failed.');
+        throw new InvalidArgumentException('Backup file upload failed.');
     }
     $size = (int)($file['size'] ?? 0);
     if ($size <= 0 || $size > 4 * 1024 * 1024) {
-        throw new RuntimeException('Backup file must be non-empty and under 4 MB.');
+        throw new InvalidArgumentException('Backup file must be non-empty and under 4 MB.');
     }
 
     $name = (string)($file['name'] ?? '');
     $lower = strtolower(trim($name));
     $tmpPath = (string)($file['tmp_name'] ?? '');
+    if ($tmpPath === '' || !is_uploaded_file($tmpPath)) {
+        throw new InvalidArgumentException('Invalid uploaded backup file.');
+    }
 
     $raw = [
         'rla_cases' => [],
@@ -476,7 +560,7 @@ function parse_uploaded_backup(array $file): array
     if (str_ends_with($lower, '.json')) {
         $decoded = json_decode((string)file_get_contents($tmpPath), true);
         if (!is_array($decoded)) {
-            throw new RuntimeException('Invalid JSON backup file.');
+            throw new InvalidArgumentException('Invalid JSON backup file.');
         }
         $src = is_array($decoded['data'] ?? null) ? $decoded['data'] : $decoded;
         $exportedAt = isset($decoded['exportedAt']) && is_string($decoded['exportedAt']) ? $decoded['exportedAt'] : null;
@@ -487,6 +571,13 @@ function parse_uploaded_backup(array $file): array
         }
         $fmt = 'json';
     } elseif (str_ends_with($lower, '.xlsx')) {
+        // Verify PK zip magic signature before handing to ZipArchive
+        $fh = @fopen($tmpPath, 'rb');
+        $sig = $fh ? (string)fread($fh, 4) : '';
+        if ($fh) fclose($fh);
+        if ($sig !== "PK\x03\x04") {
+            throw new InvalidArgumentException('File failed Excel (.xlsx) binary signature verification.');
+        }
         $sheets = parse_xlsx_file($tmpPath);
         $raw['rla_cases'] = $sheets['rla cases'] ?? ($sheets['rla_cases'] ?? []);
         $raw['tracked_cases'] = $sheets['tracked cases'] ?? ($sheets['tracked_cases'] ?? []);
@@ -496,7 +587,7 @@ function parse_uploaded_backup(array $file): array
         $raw['site_settings'] = $sheets['site settings'] ?? ($sheets['site_settings'] ?? []);
         $fmt = 'excel';
     } else {
-        throw new RuntimeException('Please upload a valid .json or .xlsx backup file exported from Counsel Portal.');
+        throw new InvalidArgumentException('Please upload a valid .json or .xlsx backup file exported from Counsel Portal.');
     }
 
     $counts = [
@@ -522,11 +613,25 @@ try {
     $pdo = get_db();
 
     if ($method === 'GET') {
+        $expRate = check_rate_limit('backup-export:' . $admin['user_id'], 10, 900, true);
+        if (!$expRate['allowed']) {
+            apply_api_headers(false);
+            header('Retry-After: ' . (int)$expRate['retryAfterSeconds']);
+            json_error('Too many backup exports requested. Please wait a few minutes.', 429);
+        }
+
         $backup = collect_backup_payload($pdo, $admin['email']);
         $stamp = gmdate('Y-m-d');
+        log_security_event('backup_exported', 'admin', $admin['user_id'], $admin['email'], ['format' => $format]);
 
         if ($format === 'excel') {
             $xlsxBinary = build_xlsx_file($backup);
+            if (function_exists('header_remove')) @header_remove('X-Powered-By');
+            header('X-Content-Type-Options: nosniff');
+            header('X-Frame-Options: DENY');
+            if (is_https_request()) {
+                header('Strict-Transport-Security: max-age=31536000; includeSubDomains; preload');
+            }
             header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
             header('Content-Disposition: attachment; filename="rla-backup-' . $stamp . '.xlsx"');
             header('Cache-Control: no-store, no-cache, must-revalidate');
@@ -550,6 +655,11 @@ try {
 
     if ($method === 'POST') {
         apply_api_headers(false);
+        $restRate = check_rate_limit('backup-restore:' . $admin['user_id'], 10, 900, true);
+        if (!$restRate['allowed']) {
+            header('Retry-After: ' . (int)$restRate['retryAfterSeconds']);
+            json_error('Too many backup upload attempts. Please wait a few minutes.', 429);
+        }
         $file = $_FILES['file'] ?? null;
         $mode = strtolower(trim((string)($_POST['mode'] ?? 'preview')));
         if (!is_array($file)) {
@@ -641,8 +751,8 @@ try {
                     ':cat' => sanitize_nullable(isset($row['category']) ? (string)$row['category'] : null, 120),
                     ':sum' => sanitize_nullable(isset($row['summary']) ? (string)$row['summary'] : null, 4000),
                     ':out' => sanitize_nullable(isset($row['outcome']) ? (string)$row['outcome'] : null, 500),
-                    ':purl' => sanitize_nullable(isset($row['pdf_url']) ? (string)$row['pdf_url'] : null, 1000),
-                    ':ppath' => sanitize_nullable(isset($row['pdf_storage_path']) ? (string)$row['pdf_storage_path'] : null, 500),
+                    ':purl' => sanitize_backup_url(isset($row['pdf_url']) ? (string)$row['pdf_url'] : null, 1000),
+                    ':ppath' => sanitize_backup_storage_path(isset($row['pdf_storage_path']) ? (string)$row['pdf_storage_path'] : null),
                     ':pub' => !isset($row['is_published']) || filter_var($row['is_published'], FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
                     ':bj' => sanitize_nullable(isset($row['bench_judge']) ? (string)$row['bench_judge'] : null, 200),
                     ':cs' => sanitize_nullable(isset($row['case_status']) ? (string)$row['case_status'] : null, 200),
@@ -684,7 +794,7 @@ try {
                     ':bj' => sanitize_nullable(isset($row['bench_judge']) ? (string)$row['bench_judge'] : null, 200),
                     ':cs' => sanitize_nullable(isset($row['case_status']) ? (string)$row['case_status'] : null, 200),
                     ':st' => ($row['source_type'] ?? '') === 'court_portal' ? 'court_portal' : 'manual',
-                    ':spu' => sanitize_nullable(isset($row['source_portal_url']) ? (string)$row['source_portal_url'] : null, 500),
+                    ':spu' => sanitize_backup_url(isset($row['source_portal_url']) ? (string)$row['source_portal_url'] : null, 500),
                     ':notes' => sanitize_nullable(isset($row['clerk_notes']) ? (string)$row['clerk_notes'] : null, 2000),
                     ':synced' => gmdate('Y-m-d H:i:s'),
                     ':uid' => $admin['user_id'],
@@ -738,8 +848,8 @@ try {
                     ':title' => sanitize_text((string)($row['title'] ?? ''), 240),
                     ':yt' => $ytUrl,
                     ':ytid' => $ytId,
-                    ':vurl' => sanitize_nullable(isset($row['video_url']) ? (string)$row['video_url'] : null, 1000),
-                    ':vpath' => sanitize_nullable(isset($row['video_storage_path']) ? (string)$row['video_storage_path'] : null, 500),
+                    ':vurl' => sanitize_backup_url(isset($row['video_url']) ? (string)$row['video_url'] : null, 1000),
+                    ':vpath' => sanitize_backup_storage_path(isset($row['video_storage_path']) ? (string)$row['video_storage_path'] : null),
                     ':cat' => sanitize_nullable(isset($row['category']) ? (string)$row['category'] : null, 120),
                     ':descr' => sanitize_nullable(isset($row['description']) ? (string)$row['description'] : null, 3000),
                     ':pub' => !isset($row['is_published']) || filter_var($row['is_published'], FILTER_VALIDATE_BOOLEAN) ? 1 : 0,
@@ -749,42 +859,96 @@ try {
             }
 
             // 5. Site Settings
+            $existingSettingsCols = [];
+            try {
+                $colList = $pdo->query('SHOW COLUMNS FROM `site_settings`')->fetchAll(PDO::FETCH_COLUMN);
+                $existingSettingsCols = array_flip(array_map('strtolower', array_map('strval', $colList)));
+            } catch (Throwable) {
+                $existingSettingsCols = [];
+            }
+            $hasExtendedSocial = isset($existingSettingsCols['instagram_url'], $existingSettingsCols['tiktok_url']);
+
             foreach ($parsed['raw']['site_settings'] as $row) {
-                $sStmt = $pdo->prepare(
-                    "INSERT INTO site_settings
-                     (id, firm_name, tagline, phone, whatsapp_number, email, office_address, office_hours,
-                      google_maps_embed_url, linkedin_url, facebook_url, x_url, youtube_channel_url,
-                      seo_default_title, seo_default_description, verification_notice, updated_by)
-                     VALUES
-                     ('default', :fn, :tag, :ph, :wa, :em, :addr, :hrs, :maps, :li, :fb, :x, :yt, :st, :sd, :vn, :uid)
-                     ON DUPLICATE KEY UPDATE
-                      firm_name = VALUES(firm_name), tagline = VALUES(tagline), phone = VALUES(phone),
-                      whatsapp_number = VALUES(whatsapp_number), email = VALUES(email),
-                      office_address = VALUES(office_address), office_hours = VALUES(office_hours),
-                      google_maps_embed_url = VALUES(google_maps_embed_url), linkedin_url = VALUES(linkedin_url),
-                      facebook_url = VALUES(facebook_url), x_url = VALUES(x_url),
-                      youtube_channel_url = VALUES(youtube_channel_url), seo_default_title = VALUES(seo_default_title),
-                      seo_default_description = VALUES(seo_default_description),
-                      verification_notice = VALUES(verification_notice), updated_by = VALUES(updated_by)"
-                );
-                $sStmt->execute([
-                    ':fn' => sanitize_text((string)($row['firm_name'] ?? 'Rehmat Law Associates'), 160),
-                    ':tag' => sanitize_text((string)($row['tagline'] ?? ''), 300),
-                    ':ph' => sanitize_text((string)($row['phone'] ?? ''), 40),
-                    ':wa' => sanitize_text((string)($row['whatsapp_number'] ?? ''), 30),
-                    ':em' => sanitize_text((string)($row['email'] ?? ''), 254),
-                    ':addr' => sanitize_text((string)($row['office_address'] ?? ''), 400),
-                    ':hrs' => sanitize_text((string)($row['office_hours'] ?? ''), 160),
-                    ':maps' => trim((string)($row['google_maps_embed_url'] ?? '')),
-                    ':li' => trim((string)($row['linkedin_url'] ?? '')),
-                    ':fb' => trim((string)($row['facebook_url'] ?? '')),
-                    ':x' => trim((string)($row['x_url'] ?? '')),
-                    ':yt' => trim((string)($row['youtube_channel_url'] ?? '')),
-                    ':st' => sanitize_text((string)($row['seo_default_title'] ?? ''), 200),
-                    ':sd' => sanitize_text((string)($row['seo_default_description'] ?? ''), 400),
-                    ':vn' => sanitize_text((string)($row['verification_notice'] ?? ''), 500),
-                    ':uid' => $admin['user_id'],
-                ]);
+                if ($hasExtendedSocial) {
+                    $sStmt = $pdo->prepare(
+                        "INSERT INTO site_settings
+                         (id, firm_name, tagline, phone, whatsapp_number, email, office_address, office_hours,
+                          google_maps_embed_url, linkedin_url, facebook_url, x_url, youtube_channel_url,
+                          instagram_url, tiktok_url,
+                          seo_default_title, seo_default_description, verification_notice, updated_by)
+                         VALUES
+                         ('default', :fn, :tag, :ph, :wa, :em, :addr, :hrs, :maps, :li, :fb, :x, :yt, :ig, :tt, :st, :sd, :vn, :uid)
+                         ON DUPLICATE KEY UPDATE
+                          firm_name = VALUES(firm_name), tagline = VALUES(tagline), phone = VALUES(phone),
+                          whatsapp_number = VALUES(whatsapp_number), email = VALUES(email),
+                          office_address = VALUES(office_address), office_hours = VALUES(office_hours),
+                          google_maps_embed_url = VALUES(google_maps_embed_url), linkedin_url = VALUES(linkedin_url),
+                          facebook_url = VALUES(facebook_url), x_url = VALUES(x_url),
+                          youtube_channel_url = VALUES(youtube_channel_url),
+                          instagram_url = VALUES(instagram_url), tiktok_url = VALUES(tiktok_url),
+                          seo_default_title = VALUES(seo_default_title),
+                          seo_default_description = VALUES(seo_default_description),
+                          verification_notice = VALUES(verification_notice), updated_by = VALUES(updated_by)"
+                    );
+                    $sStmt->execute([
+                        ':fn' => sanitize_text((string)($row['firm_name'] ?? 'Rehmat Law Associates'), 160),
+                        ':tag' => sanitize_text((string)($row['tagline'] ?? ''), 300),
+                        ':ph' => sanitize_text((string)($row['phone'] ?? ''), 40),
+                        ':wa' => sanitize_text((string)($row['whatsapp_number'] ?? ''), 30),
+                        ':em' => sanitize_text((string)($row['email'] ?? ''), 254),
+                        ':addr' => sanitize_text((string)($row['office_address'] ?? ''), 400),
+                        ':hrs' => sanitize_text((string)($row['office_hours'] ?? ''), 160),
+                        ':maps' => is_safe_google_maps_embed_url(isset($row['google_maps_embed_url']) ? (string)$row['google_maps_embed_url'] : null)
+                            ? substr(trim((string)$row['google_maps_embed_url']), 0, 1000) : '',
+                        ':li' => is_safe_url(isset($row['linkedin_url']) ? (string)$row['linkedin_url'] : null) ? substr(trim((string)$row['linkedin_url']), 0, 500) : '',
+                        ':fb' => is_safe_url(isset($row['facebook_url']) ? (string)$row['facebook_url'] : null) ? substr(trim((string)$row['facebook_url']), 0, 500) : '',
+                        ':x' => is_safe_url(isset($row['x_url']) ? (string)$row['x_url'] : null) ? substr(trim((string)$row['x_url']), 0, 500) : '',
+                        ':yt' => is_safe_url(isset($row['youtube_channel_url']) ? (string)$row['youtube_channel_url'] : null) ? substr(trim((string)$row['youtube_channel_url']), 0, 500) : '',
+                        ':ig' => is_safe_url(isset($row['instagram_url']) ? (string)$row['instagram_url'] : null) ? substr(trim((string)$row['instagram_url']), 0, 500) : '',
+                        ':tt' => is_safe_url(isset($row['tiktok_url']) ? (string)$row['tiktok_url'] : null) ? substr(trim((string)$row['tiktok_url']), 0, 500) : '',
+                        ':st' => sanitize_text((string)($row['seo_default_title'] ?? ''), 200),
+                        ':sd' => sanitize_text((string)($row['seo_default_description'] ?? ''), 400),
+                        ':vn' => sanitize_text((string)($row['verification_notice'] ?? ''), 500),
+                        ':uid' => $admin['user_id'],
+                    ]);
+                } else {
+                    $sStmt = $pdo->prepare(
+                        "INSERT INTO site_settings
+                         (id, firm_name, tagline, phone, whatsapp_number, email, office_address, office_hours,
+                          google_maps_embed_url, linkedin_url, facebook_url, x_url, youtube_channel_url,
+                          seo_default_title, seo_default_description, verification_notice, updated_by)
+                         VALUES
+                         ('default', :fn, :tag, :ph, :wa, :em, :addr, :hrs, :maps, :li, :fb, :x, :yt, :st, :sd, :vn, :uid)
+                         ON DUPLICATE KEY UPDATE
+                          firm_name = VALUES(firm_name), tagline = VALUES(tagline), phone = VALUES(phone),
+                          whatsapp_number = VALUES(whatsapp_number), email = VALUES(email),
+                          office_address = VALUES(office_address), office_hours = VALUES(office_hours),
+                          google_maps_embed_url = VALUES(google_maps_embed_url), linkedin_url = VALUES(linkedin_url),
+                          facebook_url = VALUES(facebook_url), x_url = VALUES(x_url),
+                          youtube_channel_url = VALUES(youtube_channel_url), seo_default_title = VALUES(seo_default_title),
+                          seo_default_description = VALUES(seo_default_description),
+                          verification_notice = VALUES(verification_notice), updated_by = VALUES(updated_by)"
+                    );
+                    $sStmt->execute([
+                        ':fn' => sanitize_text((string)($row['firm_name'] ?? 'Rehmat Law Associates'), 160),
+                        ':tag' => sanitize_text((string)($row['tagline'] ?? ''), 300),
+                        ':ph' => sanitize_text((string)($row['phone'] ?? ''), 40),
+                        ':wa' => sanitize_text((string)($row['whatsapp_number'] ?? ''), 30),
+                        ':em' => sanitize_text((string)($row['email'] ?? ''), 254),
+                        ':addr' => sanitize_text((string)($row['office_address'] ?? ''), 400),
+                        ':hrs' => sanitize_text((string)($row['office_hours'] ?? ''), 160),
+                        ':maps' => is_safe_google_maps_embed_url(isset($row['google_maps_embed_url']) ? (string)$row['google_maps_embed_url'] : null)
+                            ? substr(trim((string)$row['google_maps_embed_url']), 0, 1000) : '',
+                        ':li' => is_safe_url(isset($row['linkedin_url']) ? (string)$row['linkedin_url'] : null) ? substr(trim((string)$row['linkedin_url']), 0, 500) : '',
+                        ':fb' => is_safe_url(isset($row['facebook_url']) ? (string)$row['facebook_url'] : null) ? substr(trim((string)$row['facebook_url']), 0, 500) : '',
+                        ':x' => is_safe_url(isset($row['x_url']) ? (string)$row['x_url'] : null) ? substr(trim((string)$row['x_url']), 0, 500) : '',
+                        ':yt' => is_safe_url(isset($row['youtube_channel_url']) ? (string)$row['youtube_channel_url'] : null) ? substr(trim((string)$row['youtube_channel_url']), 0, 500) : '',
+                        ':st' => sanitize_text((string)($row['seo_default_title'] ?? ''), 200),
+                        ':sd' => sanitize_text((string)($row['seo_default_description'] ?? ''), 400),
+                        ':vn' => sanitize_text((string)($row['verification_notice'] ?? ''), 500),
+                        ':uid' => $admin['user_id'],
+                    ]);
+                }
                 $restored['siteSettings']++;
                 break;
             }
@@ -794,6 +958,11 @@ try {
             $pdo->rollBack();
             throw $txErr;
         }
+
+        log_security_event('backup_restored', 'admin', $admin['user_id'], $admin['email'], [
+            'format' => $parsed['format'],
+            'totalRestored' => array_sum($restored),
+        ]);
 
         json_response([
             'success' => true,
@@ -805,8 +974,11 @@ try {
 
     apply_api_headers(false);
     json_error('Method not allowed.', 405);
+} catch (InvalidArgumentException $e) {
+    apply_api_headers(false);
+    json_error($e->getMessage(), 400);
 } catch (Throwable $e) {
     apply_api_headers(false);
     error_log('[RLA API backup.php] ' . $e->getMessage());
-    json_error($e->getMessage() ?: 'Unable to process backup request.', 400);
+    json_error('Unable to process backup request.', 500);
 }

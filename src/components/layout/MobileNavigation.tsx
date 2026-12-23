@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
-import { X, ArrowRight, Scale, ChevronDown, Pencil, UserPen, Smartphone } from "lucide-react";
-import { PUBLIC_HEADER_NAV_ITEMS } from "@/config/site";
+import { X, ArrowRight, Scale, ChevronDown, Pencil, UserPen, Smartphone, Download } from "lucide-react";
+import {
+  ANDROID_APK_DOWNLOAD_URL,
+  ANDROID_APK_FILENAME,
+  PUBLIC_HEADER_NAV_ITEMS,
+} from "@/config/site";
 import { APP_VERSION_LABEL } from "@/config/version";
 import { cn } from "@/lib/utils/cn";
 import { useLiveContentEditor } from "@/components/editor/LiveContentEditorProvider";
@@ -175,6 +179,22 @@ export function MobileNavigation({
                             </li>
                           );
                         })}
+                        {item.label === "About" && (
+                          <li>
+                            <a
+                              href={ANDROID_APK_DOWNLOAD_URL}
+                              download={ANDROID_APK_FILENAME}
+                              onClick={handleClose}
+                              className="flex items-center justify-between py-2.5 text-[13px] font-semibold tracking-wide text-champagne transition-colors hover:text-imperial"
+                            >
+                              <span>Download Android APK</span>
+                              <Download
+                                className="h-3.5 w-3.5 shrink-0"
+                                aria-hidden="true"
+                              />
+                            </a>
+                          </li>
+                        )}
                       </ul>
                     )}
                   </li>
@@ -261,18 +281,28 @@ export function MobileNavigation({
             </span>
           </div>
           {!isInstalled && (
-            <button
-              type="button"
-              data-rla-editor-ui="true"
-              onClick={() => {
-                handleClose();
-                void promptInstall();
-              }}
-              className="mb-3 flex w-full items-center justify-center gap-2 rounded-sm border border-champagne/45 bg-champagne/10 px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-champagne transition-colors hover:bg-champagne/20"
-            >
-              <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
-              Install Mobile App
-            </button>
+            <div data-rla-editor-ui="true" className="mb-3 space-y-2">
+              <a
+                href={ANDROID_APK_DOWNLOAD_URL}
+                download={ANDROID_APK_FILENAME}
+                onClick={handleClose}
+                className="flex w-full items-center justify-center gap-2 rounded-sm border border-champagne bg-champagne/20 px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-champagne transition-colors hover:bg-champagne hover:text-midnight"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Download Android APK
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  handleClose();
+                  void promptInstall();
+                }}
+                className="flex w-full items-center justify-center gap-2 rounded-sm border border-champagne/45 bg-champagne/10 px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-champagne transition-colors hover:bg-champagne/20"
+              >
+                <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+                Install Mobile Web App
+              </button>
+            </div>
           )}
           <Link
             to="/contact"

@@ -27,6 +27,39 @@ export function isSafeHttpUrl(raw: string | null | undefined): boolean {
 }
 
 /**
+ * Normalizes an external social/profile URL entered by an admin.
+ * Automatically prepends `https://` when the protocol is omitted (e.g. `www.facebook.com/...`),
+ * rejects unsafe schemes (`javascript:`, `data:`, etc.), and returns "" if empty or invalid.
+ */
+export function normalizeExternalUrl(raw: string | null | undefined): string {
+  if (!raw) return "";
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+
+  // Reject protocol-relative or whitespace-containing invalid inputs
+  if (trimmed.startsWith("//") || /\s/.test(trimmed)) {
+    return "";
+  }
+
+  // If a scheme is already present, only permit http:// or https://
+  const schemeMatch = trimmed.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):/);
+  const candidate = schemeMatch ? trimmed : `https://${trimmed}`;
+
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return "";
+    }
+    if (!parsed.hostname || !parsed.hostname.includes(".")) {
+      return "";
+    }
+    return parsed.toString();
+  } catch {
+    return "";
+  }
+}
+
+/**
  * Validates that a Google Maps embed iframe URL genuinely belongs to Google Maps.
  */
 export function isSafeGoogleMapsEmbedUrl(raw: string | null | undefined): boolean {

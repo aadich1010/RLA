@@ -17,6 +17,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/mailer.php';
 
 apply_api_headers(false);
 
@@ -45,11 +46,12 @@ function send_optional_consultation_alert(array $data): void
     if (NOTIFICATION_ADMIN_EMAIL === '' || !filter_var(NOTIFICATION_ADMIN_EMAIL, FILTER_VALIDATE_EMAIL)) {
         return;
     }
-    $subject = '[Rehmat Law Associates] New Consultation Inquiry — ' . $data['full_name'];
+    $safeName = trim((string)preg_replace('/[\r\n]+/', ' ', (string)($data['full_name'] ?? 'Client')));
+    $subject = '[Rehmat Law Associates] New Consultation Inquiry — ' . $safeName;
     $body = implode("\n", [
         'A new consultation inquiry has been received via the Rehmat Law Associates website.',
         '',
-        'Client Name   : ' . $data['full_name'],
+        'Client Name   : ' . $safeName,
         'Phone         : ' . $data['phone'],
         'Email         : ' . ($data['email'] ?? 'Not provided'),
         'Practice Area : ' . ($data['practice_area'] ?? 'General Inquiry'),
@@ -58,14 +60,12 @@ function send_optional_consultation_alert(array $data): void
         'Message:',
         $data['message'],
     ]);
-    $headers = [
-        'From: ' . NOTIFICATION_FROM_EMAIL,
-        'Content-Type: text/plain; charset=UTF-8',
-    ];
-    if (!empty($data['email']) && filter_var($data['email'], FILTER_VALIDATE_EMAIL)) {
-        $headers[] = 'Reply-To: ' . $data['email'];
-    }
-    @mail(NOTIFICATION_ADMIN_EMAIL, $subject, $body, implode("\r\n", $headers));
+    $safeReplyEmail = trim((string)preg_replace('/[\r\n]+/', '', (string)($data['email'] ?? '')));
+    $replyTo = ($safeReplyEmail !== '' && filter_var($safeReplyEmail, FILTER_VALIDATE_EMAIL)) ? $safeReplyEmail : null;
+    $htmlBody = '<pre style="font-family:Segoe UI,Arial,sans-serif;white-space:pre-wrap;color:#0A1128;">'
+        . htmlspecialchars($body, ENT_QUOTES | ENT_HTML5, 'UTF-8')
+        . '</pre>';
+    send_transactional_email(NOTIFICATION_ADMIN_EMAIL, $subject, $htmlBody, $body, $replyTo);
 }
 
 try {
@@ -91,7 +91,7 @@ try {
         }
 
         if ($search !== '') {
-            $like = '%' . str_replace(['%', '_'], ['\\%', '\\_'], $search) . '%';
+            $like = '%' . escape_like_pattern($search) . '%';
             $where[] = '(full_name LIKE :s1 OR phone LIKE :s2 OR email LIKE :s3 OR practice_area LIKE :s4 OR message LIKE :s5)';
             $params[':s1'] = $like;
             $params[':s2'] = $like;
@@ -192,14 +192,17 @@ try {
             ], 201);
         }
 
-        // Public Consultation Intake
+        // Public Consultation Intake (Origin/CSRF verified + Rate limited)
+        verify_csrf_and_origin(true);
         $clientIp = extract_client_ip();
         $rate = check_rate_limit('inquiry:' . $clientIp, 5, 900, true);
         if (!$rate['allowed']) {
             $mins = (int)ceil($rate['retryAfterSeconds'] / 60);
+            header('Retry-After: ' . (int)$rate['retryAfterSeconds']);
             json_error(
                 "Too many consultation requests submitted recently. Please try again in {$mins} minute(s).",
-                429
+                429,
+                ['retryAfterSeconds' => (int)$rate['retryAfterSeconds'], 'lockedUntil' => $rate['lockedUntil']]
             );
         }
 
@@ -297,10 +300,19 @@ try {
     }
 
     // ------------------------------------------------------------------------
-    // ADMIN: PASSWORD-VERIFIED ARCHIVE & DELETE INQUIRY
+    // ADMIN: PASSWORD-VERIFIED ARCHIVE & DELETE INQUIRY (RBAC: admin/super_admin)
     // ------------------------------------------------------------------------
     if ($method === 'DELETE') {
-        $admin = require_admin();
+        $admin = require_admin_role(['super_admin', 'admin'], true);
+        $pwBucket = 'admin-verify-pw:' . $admin['user_id'] . ':' . extract_client_ip();
+        $pwRate = check_rate_limit($pwBucket, 5, 900, false);
+        if (!$pwRate['allowed']) {
+            header('Retry-After: ' . (int)$pwRate['retryAfterSeconds']);
+            json_error('Too many incorrect password attempts. Please wait before retrying.', 429, [
+                'retryAfterSeconds' => (int)$pwRate['retryAfterSeconds'],
+            ]);
+        }
+
         $body = read_json_body(8192);
         $id = trim((string)($body['id'] ?? $_GET['id'] ?? ''));
         $adminPassword = (string)($body['adminPassword'] ?? '');
@@ -309,8 +321,10 @@ try {
             json_error('Invalid inquiry identifier.', 400);
         }
         if (!verify_admin_password_for_user($admin['user_id'], $adminPassword)) {
+            check_rate_limit($pwBucket, 5, 900, true);
             json_error('Incorrect administrator password. Delete cancelled.', 403);
         }
+        clear_rate_limit($pwBucket);
 
         $pdo = get_db();
         $stmt = $pdo->prepare('SELECT * FROM inquiries WHERE id = :id LIMIT 1');
