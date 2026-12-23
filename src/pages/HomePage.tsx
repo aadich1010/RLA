@@ -19,6 +19,8 @@ import {
   Users,
 } from "lucide-react";
 import { HeroSection } from "@/components/home/HeroSection";
+import { AILegalWarRoom } from "@/components/chamber/AILegalWarRoom";
+import { DigitalChamberToolsSection } from "@/components/chamber/DigitalChamberToolsSection";
 import { VideoGallerySection } from "@/components/videos/VideoGallerySection";
 import { HomeSocialSection } from "@/components/social/SocialProfiles";
 import { AndroidAppBanner } from "@/components/pwa/AndroidAppBanner";
@@ -253,7 +255,13 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* 5. RESPONSIVE 3-COLUMN VIDEO GALLERY SECTION (#videos-section) */}
+      {/* 5. FLAGSHIP AI LEGAL WAR-ROOM & CASE READINESS SIMULATOR */}
+      <AILegalWarRoom />
+
+      {/* 6. INSTANT LEGAL NOTICE GENERATOR & PAKISTAN BARE ACTS DIGITAL LIBRARY */}
+      <DigitalChamberToolsSection />
+
+      {/* 7. RESPONSIVE 3-COLUMN VIDEO GALLERY SECTION (#videos-section) */}
       <VideoGallerySection videos={galleryVideos} viewAllHref="/videos" />
 
       {/* 6. OFFICIAL SOCIAL MEDIA CHANNELS (AUTO-LINKED FROM SITE SETTINGS) */}

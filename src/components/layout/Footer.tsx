@@ -5,6 +5,7 @@ import { APP_VERSION_LABEL } from "@/config/version";
 import { PRACTICE_AREAS } from "@/config/practice-areas";
 import { usePwaInstall } from "@/contexts/PwaInstallContext";
 import { FooterSocialIcons } from "@/components/social/SocialProfiles";
+import { DeveloperAgencyBadge } from "@/components/layout/DeveloperAgencyBadge";
 import { buildTelUrl } from "@/lib/utils/format";
 import type { ResolvedFirmConfig } from "@/types";
 
@@ -156,6 +157,9 @@ export function Footer({ config }: FooterProps) {
               </button>
             )}
           </div>
+
+          {/* Luxury Architect & Digital Chamber Lead-Magnet Badge */}
+          <DeveloperAgencyBadge />
         </div>
       </div>
     </footer>

@@ -144,6 +144,51 @@
   animation: lock-shackle-cycle 2.8s ease-in-out infinite;
 }
 
+@keyframes chamber-flow-dash {
+  0% {
+    stroke-dashoffset: 32;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes chamber-glow-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes chamber-panel-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-chamber-dash {
+  stroke-dasharray: 5 6;
+  animation: chamber-flow-dash 1.35s linear infinite;
+}
+
+.animate-chamber-glow {
+  animation: chamber-glow-pulse 2.6s ease-in-out infinite;
+}
+
+.animate-chamber-enter {
+  animation: chamber-panel-enter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 /* Visual cue when Member Live Website Editor is active */
 html[data-rla-live-edit="true"] body {
   padding-bottom: 4.5rem;
