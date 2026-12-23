@@ -32,15 +32,16 @@ const BG_FRAGMENT_SHADER = `
   uniform sampler2D uCleanDome;
   uniform float uTime;
   uniform vec2 uCanvasSize;
-  uniform vec2 uImageSize;
+  uniform float uImageAspect;
   uniform vec2 uObjectPos;
 
   varying vec2 vScreenUv;
 
+  const vec2 REF_SIZE = vec2(2560.0, 1428.0);
+
   // Exact CSS object-cover + object-position UV projection
-  vec2 projectObjectCover(vec2 screenUv, vec2 canvasSize, vec2 imageSize, vec2 objPos) {
+  vec2 projectObjectCover(vec2 screenUv, vec2 canvasSize, float imageAspect, vec2 objPos) {
     float canvasAspect = canvasSize.x / max(canvasSize.y, 1.0);
-    float imageAspect = imageSize.x / max(imageSize.y, 1.0);
     vec2 uv = screenUv;
 
     if (canvasAspect > imageAspect) {
@@ -54,8 +55,8 @@ const BG_FRAGMENT_SHADER = `
   }
 
   void main() {
-    vec2 uv = projectObjectCover(vScreenUv, uCanvasSize, uImageSize, uObjectPos);
-    vec2 px = uv * uImageSize;
+    vec2 uv = projectObjectCover(vScreenUv, uCanvasSize, uImageAspect, uObjectPos);
+    vec2 px = uv * REF_SIZE;
 
     // ------------------------------------------------------------------------
     // 1. SEAMLESS CLEAN WHITE DOME PATCH BEHIND THE 3D PAKISTANI FLAG
@@ -164,7 +165,7 @@ const BG_FRAGMENT_SHADER = `
       pixelOffset *= (3.2 / mag);
     }
 
-    vec2 rawUvOffset = pixelOffset / uImageSize;
+    vec2 rawUvOffset = pixelOffset / REF_SIZE;
 
     // Double-lock sample protection: attenuate if displaced lookup exits green canopy into red-brick arches
     float dstMask = texture2D(uMask, uv - rawUvOffset).g;
@@ -188,12 +189,14 @@ const FLAG_VERTEX_SHADER = `
 
   uniform float uTime;
   uniform vec2 uCanvasSize;
-  uniform vec2 uImageSize;
+  uniform float uImageAspect;
   uniform vec2 uObjectPos;
 
   varying vec2 vUv;
   varying vec3 vNormal;
   varying float vFoldDepth;
+
+  const vec2 REF_SIZE = vec2(2560.0, 1428.0);
 
   // Evaluate true 3D cloth point in image-pixel coordinates (X, Y) + out-of-plane depth (Z)
   vec3 evalClothPoint(float u, float v, float t) {
@@ -229,10 +232,9 @@ const FLAG_VERTEX_SHADER = `
   }
 
   // Exact inverse of CSS object-cover + object-position -> WebGL NDC [-1, +1]
-  vec2 imagePixelToNdc(vec2 px, vec2 canvasSize, vec2 imageSize, vec2 objPos) {
-    vec2 imgUv = px / imageSize;
+  vec2 imagePixelToNdc(vec2 px, vec2 canvasSize, float imageAspect, vec2 objPos) {
+    vec2 imgUv = px / REF_SIZE;
     float canvasAspect = canvasSize.x / max(canvasSize.y, 1.0);
-    float imageAspect = imageSize.x / max(imageSize.y, 1.0);
 
     vec2 screenUv = imgUv;
     if (canvasAspect > imageAspect) {
@@ -263,7 +265,7 @@ const FLAG_VERTEX_SHADER = `
     vNormal = normal;
     vFoldDepth = p.z;
 
-    vec2 ndc = imagePixelToNdc(p.xy, uCanvasSize, uImageSize, uObjectPos);
+    vec2 ndc = imagePixelToNdc(p.xy, uCanvasSize, uImageAspect, uObjectPos);
     gl_Position = vec4(ndc, 0.0, 1.0);
   }
 `;
@@ -469,7 +471,7 @@ export function AnimatedHeroStage({
       uCleanDome: gl.getUniformLocation(bgProgram, "uCleanDome"),
       uTime: gl.getUniformLocation(bgProgram, "uTime"),
       uCanvasSize: gl.getUniformLocation(bgProgram, "uCanvasSize"),
-      uImageSize: gl.getUniformLocation(bgProgram, "uImageSize"),
+      uImageAspect: gl.getUniformLocation(bgProgram, "uImageAspect"),
       uObjectPos: gl.getUniformLocation(bgProgram, "uObjectPos"),
     };
 
@@ -479,7 +481,7 @@ export function AnimatedHeroStage({
       uFlagTex: gl.getUniformLocation(flagProgram, "uFlagTex"),
       uTime: gl.getUniformLocation(flagProgram, "uTime"),
       uCanvasSize: gl.getUniformLocation(flagProgram, "uCanvasSize"),
-      uImageSize: gl.getUniformLocation(flagProgram, "uImageSize"),
+      uImageAspect: gl.getUniformLocation(flagProgram, "uImageAspect"),
       uObjectPos: gl.getUniformLocation(flagProgram, "uObjectPos"),
     };
 
@@ -491,8 +493,7 @@ export function AnimatedHeroStage({
     let maskTex: WebGLTexture | null = null;
     let cleanDomeTex: WebGLTexture | null = null;
     let flagTex: WebGLTexture | null = null;
-    let imgNaturalW = width;
-    let imgNaturalH = height;
+    let imgAspect = width / Math.max(1, height);
 
     const syncCanvasSize = () => {
       if (disposed) return;
@@ -540,7 +541,7 @@ export function AnimatedHeroStage({
 
       gl.uniform1f(bgLoc.uTime, elapsedSeconds);
       gl.uniform2f(bgLoc.uCanvasSize, canvas.width, canvas.height);
-      gl.uniform2f(bgLoc.uImageSize, imgNaturalW, imgNaturalH);
+      gl.uniform1f(bgLoc.uImageAspect, imgAspect);
       gl.uniform2f(bgLoc.uObjectPos, 0.5, 0.64);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
 
@@ -558,7 +559,7 @@ export function AnimatedHeroStage({
 
       gl.uniform1f(flagLoc.uTime, elapsedSeconds);
       gl.uniform2f(flagLoc.uCanvasSize, canvas.width, canvas.height);
-      gl.uniform2f(flagLoc.uImageSize, imgNaturalW, imgNaturalH);
+      gl.uniform1f(flagLoc.uImageAspect, imgAspect);
       gl.uniform2f(flagLoc.uObjectPos, 0.5, 0.64);
       gl.drawArrays(gl.TRIANGLES, 0, clothVertexCount);
 
@@ -593,8 +594,9 @@ export function AnimatedHeroStage({
       loadedCount += 1;
       if (loadedCount < 4) return;
 
-      imgNaturalW = heroImg.naturalWidth || width;
-      imgNaturalH = heroImg.naturalHeight || height;
+      const nw = heroImg.naturalWidth || width;
+      const nh = heroImg.naturalHeight || height;
+      imgAspect = nw / Math.max(1, nh);
       heroTex = uploadTexture(gl, 0, heroImg);
       maskTex = uploadTexture(gl, 1, maskImg);
       cleanDomeTex = uploadTexture(gl, 2, domeImg);
@@ -685,7 +687,7 @@ export function AnimatedHeroStage({
   }, [cleanDomeSrc, flagTexSrc, height, imageSrc, maskSrc, width]);
 
   return (
-    <div ref={containerRef} className="relative h-full w-full">
+    <div ref={containerRef} data-rla-editor-ui="true" className="relative h-full w-full">
       {/* Instant LCP static photographic layer & graceful fallback */}
       <img
         src={imageSrc}
@@ -702,6 +704,7 @@ export function AnimatedHeroStage({
         ref={canvasRef}
         aria-hidden="true"
         data-hero-cinemagraph={webglReady ? "active" : "loading"}
+        style={{ opacity: webglReady ? 1 : 0 }}
         className={`pointer-events-none absolute inset-0 h-full w-full transition-opacity duration-500 ${
           webglReady ? "opacity-100" : "opacity-0"
         }`}
