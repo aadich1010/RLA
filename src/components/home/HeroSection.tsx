@@ -6,6 +6,7 @@ import {
   SearchCheck,
   ShieldCheck,
 } from "lucide-react";
+import { AnimatedHeroStage } from "./AnimatedHeroStage";
 
 export function HeroSection() {
   return (
@@ -16,15 +17,14 @@ export function HeroSection() {
     >
       {/* 1. FULL-BLEED PARTNERS & LAHORE HIGH COURT HERO WITH INTEGRATED LOWER-TABLE EDITORIAL OVERLAY */}
       <div className="relative mx-auto w-full max-w-[1920px] overflow-hidden bg-midnight">
-        {/* Photographic Stage */}
+        {/* Photographic Stage (Pixel-Locked WebGL Cinemagraph: Flag & Courtyard Palms) */}
         <div className="relative w-full lg:h-[calc(100svh-148px)] lg:min-h-[560px] lg:max-h-[900px] 2xl:min-h-[680px]">
-          <img
-            src="/images/hero-partners-uhd.jpg"
+          <AnimatedHeroStage
+            imageSrc="/images/hero-partners-uhd.jpg"
+            maskSrc="/images/hero-motion-mask.png"
             alt="Rehmat Law Associates Legal Partners in Chambers overlooking Lahore High Court"
             width={2560}
             height={1428}
-            fetchPriority="high"
-            decoding="async"
             className="block h-auto w-full object-cover object-[50%_64%] lg:h-full"
           />
 
