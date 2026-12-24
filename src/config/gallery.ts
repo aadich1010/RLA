@@ -124,7 +124,7 @@ export const GALLERY_PHOTOS: GalleryPhotoItem[] = [
   },
   {
     id: "sajawal-waseem",
-    title: "Sajawal Waseem",
+    title: "Sajawal Ali Waseem",
     subtitle: "Advocate",
     category: "Counsel",
     src: "/images/team/sajawal-waseem.jpg",

@@ -844,7 +844,7 @@ export function generateChatbotReply(
     const forumsText = REPRESENTATION_FORUMS.map((f) => f.name).join(", ");
     if (lang === "roman-urdu" || lang === "urdu") {
       return {
-        text: `**${firmName}** Lahore mein qaim aik motabar law firm hai, jo Senior Partner **Muhammad Javed Iqbal Qureshi** (26 saal tajurba, LLM) aur Managing Partner **Muhammad Shahid Iqbal Qureshi** (23 saal tajurba, LLB) ki qayadat mein kaam karti hai.\n\n**Representation Forums:** ${forumsText}.`,
+        text: `**${firmName}** Lahore mein qaim aik motabar law firm hai, jo Senior Partner **Muhammad Javed Iqbal Qureshi** (26 saal tajurba, LLM) aur Managing Partner **Muhammad Shahid Iqbal Qureshi** (23 saal tajurba, Law Graduate (LLB)) ki qayadat mein kaam karti hai.\n\n**Representation Forums:** ${forumsText}.`,
         actions: [
           { label: "About Chambers & Team", href: "/about" },
           { label: "Book Consultation", href: "/contact" },
@@ -854,7 +854,7 @@ export function generateChatbotReply(
     }
 
     return {
-      text: `**${firmName}** is a Lahore-based law firm led by Senior Partner **Muhammad Javed Iqbal Qureshi** (26 years standing, LLM) and Managing Partner **Muhammad Shahid Iqbal Qureshi** (23 years standing, LLB), supported by dedicated advocates.\n\n**Representation Forums:** ${forumsText}.`,
+      text: `**${firmName}** is a Lahore-based law firm led by Senior Partner **Muhammad Javed Iqbal Qureshi** (26 years standing, LLM) and Managing Partner **Muhammad Shahid Iqbal Qureshi** (23 years standing, Law Graduate (LLB)), supported by dedicated advocates.\n\n**Representation Forums:** ${forumsText}.`,
       actions: [
         { label: "About Chambers & Team", href: "/about" },
         { label: "Book Consultation", href: "/contact" },
