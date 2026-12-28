@@ -7,8 +7,8 @@
  * - Strictly bypasses /api/, /uploads/, /.well-known/, robots.txt & sitemap.xml.
  * ========================================================================== */
 
-const SHELL_CACHE = "rla-shell-v6";
-const STATIC_CACHE = "rla-static-v6";
+const SHELL_CACHE = "rla-shell-v7";
+const STATIC_CACHE = "rla-static-v7";
 const ALLOWED_CACHES = new Set([SHELL_CACHE, STATIC_CACHE]);
 
 const PRECACHE_URLS = [

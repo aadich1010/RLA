@@ -39,7 +39,7 @@ export const GALLERY_PHOTOS: GalleryPhotoItem[] = [
     title: "Principal Partners — Rehmat Law Associates",
     subtitle: "Senior & Managing Partners at our Lahore Chambers",
     category: "Chambers",
-    src: "/images/hero-partners-uhd.jpg",
+    src: "/images/hero-partners-uhd.jpg?v=5.6",
     width: 2560,
     height: 1428,
     objectPosition: "50% 25%",

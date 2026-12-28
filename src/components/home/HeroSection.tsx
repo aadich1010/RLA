@@ -20,7 +20,7 @@ export function HeroSection() {
         {/* Photographic Stage (Pixel-Locked WebGL Cinemagraph: Flag & Courtyard Palms) */}
         <div className="relative w-full lg:h-[calc(100svh-148px)] lg:min-h-[560px] lg:max-h-[900px] 2xl:min-h-[680px]">
           <AnimatedHeroStage
-            imageSrc="/images/hero-partners-uhd.jpg"
+            imageSrc="/images/hero-partners-uhd.jpg?v=5.6"
             maskSrc="/images/hero-motion-mask.png"
             alt="Rehmat Law Associates Legal Partners in Chambers overlooking Lahore High Court"
             width={2560}

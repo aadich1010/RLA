@@ -1,8 +1,8 @@
 {
-  "version": "5.5",
+  "version": "5.6",
   "major": 5,
-  "minor": 5,
-  "step": 55,
-  "fingerprint": "5deb10c34400453d523ab0d3695ee11b401be6e41e4ed6e443823d446487a192",
-  "updatedAt": "2026-12-28T07:32:24.147Z"
+  "minor": 6,
+  "step": 56,
+  "fingerprint": "0787b5d09be6bae7f721f9d10d51d7323667c02dbcad2adda241dcd177086516",
+  "updatedAt": "2026-12-28T08:30:01.319Z"
 }
