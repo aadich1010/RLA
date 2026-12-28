@@ -79,6 +79,17 @@ export const GALLERY_PHOTOS: GalleryPhotoItem[] = [
     aspect: "portrait",
   },
   {
+    id: "malik-shahzaib-asghar",
+    title: "Malik Shahzaib Asghar",
+    subtitle: "Advocate",
+    category: "Counsel",
+    src: "/images/team/malik-shahzaib-asghar.jpg",
+    width: 864,
+    height: 1152,
+    objectPosition: "50% 15%",
+    aspect: "portrait",
+  },
+  {
     id: "waseem-qureshi",
     title: "Muhammad Waseem",
     subtitle: "Advocate",
